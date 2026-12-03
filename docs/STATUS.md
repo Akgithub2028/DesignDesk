@@ -1,13 +1,13 @@
 # Development status
 
-- Stage: M0 — awaiting approved specification handoff.
-- Application implementation: not started.
-- Specifications: not yet present or verified.
-- Reported handoff size: 12 documents / 67 features; exact contents not inspected.
-- Tests: none run for DesignDesk.
-- License: Apache-2.0 intended; audit pending.
-- Deployment: not started.
-- Next: upload and review the handoff, reconcile feature inventory, create feature issues and plan architecture.
+## 4 December 2026
 
-## Session log
-Record date, issue and feature IDs, changes, commit/PR references, actual test commands/results, blockers and next task. Never mark a feature complete without evidence.
+- **Intake** completed the local review for [#1](https://github.com/Akgithub2028/DesignDesk/issues/1). All 12 handoff documents, 67 exact IDs, 67 acceptance checks and 16 workflows were reconciled. The [review](SPECIFICATION_REVIEW.md) records scope limits, priority differences, circular dependencies and release decisions.
+- **GitHub** verified 67 new feature and scope issues (#9–#75), eight milestones and six tracking labels. The original eight roadmap epics remain open. The GitHub integration denied Projects board access. Use issues and the [implementation tracker](../IMPLEMENTATION_TRACKER.md) for work status.
+- **M1** built the typed service, local SQLite migrations, storage probes, npm lockfile, CI and test harness for [#2](https://github.com/Akgithub2028/DesignDesk/issues/2). OPS-01 [#10](https://github.com/Akgithub2028/DesignDesk/issues/10) still needs backup/restore and full offline editing verification.
+- **M2** started ACC-01 [#11](https://github.com/Akgithub2028/DesignDesk/issues/11). The first workflow creates and signs into an account, opens an owned canvas or creates a private canvas with a starting page, renames it, then signs out and resumes an authorized link. It also covers initial paths for COL-01 [#12](https://github.com/Akgithub2028/DesignDesk/issues/12), APP-01 [#17](https://github.com/Akgithub2028/DesignDesk/issues/17) and CAN-01 [#18](https://github.com/Akgithub2028/DesignDesk/issues/18). Their exact issue links and remaining acceptance cases are in the tracker.
+- **Actual checks** `npm ci`, lint, type checking and compile passed. `npm test` passed 4 tests. Chromium passed 1 browser test after correcting the form Origin failure. The compiled-service smoke check passed. The npm audit reported 0 known advisories. See [test report](../TEST_REPORT.md).
+- **Remaining scope** five features have tested partial paths. Sixty features are pending. AI-06 [#72](https://github.com/Akgithub2028/DesignDesk/issues/72) needs supported provider terms and enrollment. IO-08 [#9](https://github.com/Akgithub2028/DesignDesk/issues/9) records the hosted-only exclusion. Production, recovery, full license and provider verification remain open.
+- **Next task** finish ACC-01 verified registration. Add a durable one-use verification challenge, an opt-in mail delivery adapter and an independent expiry/resend browser fixture that preserves authorized return context. Then implement explicit roles and revocable grants for COL-01 before shared canvas discovery and realtime work.
+
+The work is on `feat/2-development-foundation` based on DesignDesk's main branch. Existing local and remote work was preserved. No merge, deployment or release publication took place.

@@ -101,3 +101,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 | M | Running production-build HTTP smoke with local fixture account, canvas/frame save/read, signed-out denial and PNG export. |
 
 Selection totals were 285 passing tests in 23 server/unit files, 15 passing tests in two additional unit files and 208 passing tests in eight Chromium files. The renderer smoke and browser tests used the environment-provided Chromium in a disposable command sandbox, with Chromium’s own sandbox disabled for these local fixtures after the default launch failed. External-provider deliveries, signed mobile/desktop apps, hosted-only features and full-suite results remain unverified.
+
+## DesignDesk implementation evidence
+
+Use the [implementation tracker](../../IMPLEMENTATION_TRACKER.md) for the current issue, roadmap phase, implementation state and independent DesignDesk test result for every ID. See the [test report](../../TEST_REPORT.md) for actual commands, conditions and remaining coverage.
