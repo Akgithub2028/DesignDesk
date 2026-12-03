@@ -113,3 +113,5 @@ PR #77 verified AC-ACC-01 (password path) and AC-WSP-01 with independent HTTP an
 AC-ACC-02 password recovery has independent SMTP, database and Chromium evidence in the [test report](../../TEST_REPORT.md). Provider identity linking and the conflicting verification-state case remain open under [#13](https://github.com/Akgithub2028/DesignDesk/issues/13).
 
 The browser linking portion of AC-ACC-02 now has a signed-provider HTTP fixture in `test/oidc.test.ts`. The fixture rejects unverified claims for an existing password account and accepts a matching verified identity after explicit linking.
+
+AC-ACC-03 has independent HTTP acceptance coverage in `test/profile.test.ts` for confirmed email replacement, collisions, account deletion and preservation of team and shared canvases.

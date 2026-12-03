@@ -35,3 +35,7 @@ Owners manage the current share link through `GET /api/v1/canvas/:id/share` and 
 - `POST /api/v1/workspace/:id/delete` accepts `{ "confirm": true }` only from the owner. Canvases return to their owners, with their pages and direct grants preserved.
 
 Workspace membership gives edit access to its canvases. Managers can administer direct canvas grants. Removing a workspace membership ends its derived access immediately while preserving any explicit grant. Local accounts without email verification can be added after they register. Pending email-based invitations require proof before they are consumed.
+
+### Account settings
+
+`GET /account` requires a session. `POST /account` accepts the `profile`, `email`, `remove-avatar` and `delete` form actions. Avatar upload uses a bounded multipart PNG at `POST /account/avatar` and the current user's avatar is served at `GET /account/avatar`. SMTP email changes need the current password and a 30-minute mailbox proof confirmed while signed in. A successful address change revokes all sessions and linked provider identities. Deletion requires the current password and literal confirmation. Workspace ownership transfers to an admin or member when available. Shared personal canvases require a direct editor to accept ownership. A missing eligible editor aborts deletion without partial transfers.

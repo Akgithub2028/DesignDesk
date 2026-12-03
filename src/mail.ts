@@ -2,7 +2,7 @@ import nodemailer from 'nodemailer'
 import type { Config } from './config.js'
 
 export type SendVerificationMail = (recipient: string, link: URL) => Promise<void>
-type MailPurpose = 'verify' | 'reset'
+type MailPurpose = 'verify' | 'reset' | 'change'
 
 export function createMailer(config: Config['mail']) {
   if (!config) return undefined
@@ -26,12 +26,17 @@ export function createMailer(config: Config['mail']) {
   })
 
   return async (recipient: string, link: URL, purpose: MailPurpose = 'verify') => {
+    const message = {
+      verify: { subject: 'Verify your DesignDesk email', instruction: 'Open this link and enter the password you chose at signup:' },
+      reset: { subject: 'Reset your DesignDesk password', instruction: 'Open this link to choose a new password:' },
+      change: { subject: 'Confirm your new DesignDesk email', instruction: 'Open this link to confirm your new email address:' },
+    }[purpose]
     // Keep the proof out of message subjects, transport logs and application errors.
     await transport.sendMail({
       from: { name: 'DesignDesk', address: from },
       to: { name: '', address: recipient },
-      subject: purpose === 'reset' ? 'Reset your DesignDesk password' : 'Verify your DesignDesk email',
-      text: `${purpose === 'reset' ? 'Open this link to choose a new password:' : 'Open this link and enter the password you chose at signup:'}\n\n${link.href}\n\nThe link expires in 30 minutes. If you did not request this email, you can ignore it.`,
+      subject: message.subject,
+      text: `${message.instruction}\n\n${link.href}\n\nThe link expires in 30 minutes. If you did not request this email, you can ignore it.`,
     })
   }
 }

@@ -52,15 +52,57 @@ export function authPage(options: {
   </div>`)
 }
 
-export function identityPage(email: string, canUseOidc: boolean) {
+export function identityPage(name: string, email: string, hasAvatar: boolean, canUseOidc: boolean, canChangeEmail: boolean, sent: boolean) {
   return html('Account', `<header class="topbar">${brand}</header>
     <main id="main" class="auth-form"><h1>Account</h1><p>${escape(email)}</p>
+    <form method="post" action="/account">
+      <input type="hidden" name="action" value="profile">
+      <label>Name<input name="name" value="${escape(name)}" maxlength="80" required></label>
+      <button type="submit">Save name</button>
+    </form>
+    ${hasAvatar ? `<img src="/account/avatar" alt="Your avatar" width="64" height="64">
+      <form method="post" action="/account"><input type="hidden" name="action" value="remove-avatar">
+        <button type="submit">Remove avatar</button>
+      </form>` : ''}
+    <form method="post" action="/account/avatar" enctype="multipart/form-data">
+      <label>Avatar PNG<input name="avatar" type="file" accept="image/png" required></label>
+      <small>Up to 128 KiB and 512 by 512 pixels.</small>
+      <button type="submit">Save avatar</button>
+    </form>
+    ${sent ? '<p role="status">Check your new mailbox to confirm the change.</p>' : ''}
+    ${canChangeEmail ? `<form method="post" action="/account">
+      <input type="hidden" name="action" value="email">
+      <label>New email<input type="email" name="email" maxlength="254" required></label>
+      <label>Current password<input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Send email confirmation</button>
+    </form>` : ''}
+
     ${canUseOidc ? `<form method="post" action="/auth/oidc">
       <input type="hidden" name="action" value="link">
       <label>Current password<input name="password" type="password" autocomplete="current-password" required></label>
       <button class="primary" type="submit">Connect identity provider</button>
     </form>` : ''}
+    <details><summary>Delete account</summary>
+      <p>Private canvases will be deleted. Canvases and workspaces with other members will transfer to an eligible collaborator. Existing share links on transferred canvases will expire.</p>
+      <form method="post" action="/account">
+        <input type="hidden" name="action" value="delete">
+        <label>Current password<input name="password" type="password" autocomplete="current-password" required></label>
+        <label>Type delete to confirm<input name="confirm" required></label>
+        <button type="submit">Delete account permanently</button>
+      </form>
+    </details>
     <a href="/">Back to canvases</a></main>`)
+}
+
+export function confirmEmailPage(email: string | undefined) {
+  return html('Confirm email change', `<header class="topbar">${brand}</header>
+    <main id="main" class="auth-form"><h1>Confirm email change</h1>
+    ${email ? `<p>Change your account email to ${escape(email)}.</p>
+      <form method="post" action="/account/confirm-email">
+        <label>Current password<input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary" type="submit">Confirm email change</button>
+      </form>` : '<p>This email change link is unavailable.</p>'}
+    <a href="/account">Back to account</a></main>`)
 }
 
 export function passwordRecoveryPage(sent: boolean) {

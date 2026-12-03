@@ -34,3 +34,5 @@ Share links are bearer URLs. Exclude the `/share/` token segment and sign-in ret
 Configure an HTTPS issuer, client ID and protected client secret using `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. Register the exact `APP_ORIGIN` plus `/auth/oidc/callback` as the redirect URI. The provider must support authorization code with S256 PKCE, signed ID tokens with verified email claims, and client secret POST authentication. Treat the configured issuer as trusted and exclude callback query strings from request logs.
 
 Users sign in with their password first, open Account, confirm their password and connect an identity with the same verified email. Future browser sign-ins can use that issuer and subject. The integration has deterministic signed-provider fixture coverage. Live provider setup and native handoff still need verification.
+
+Email changes use the same SMTP config. Keep query strings for `/account/confirm-email` out of proxy and observability logs.
