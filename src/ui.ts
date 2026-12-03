@@ -1,3 +1,4 @@
+import type { Publication } from './gallery.js'
 import { canComment } from './comments.js'
 import type { CanvasComment } from './comments.js'
 import type { Canvas, CanvasMember, MemberRole, Page } from './canvases.js'
@@ -160,7 +161,7 @@ function shell(title: string, name: string, main: string, sidebar = '') {
       <div class="account"><a href="/account">${escape(name)}</a><form method="post" action="/signout"><button type="submit">Sign out</button></form></div>
     </header>
     <div class="workspace">
-      <aside><nav aria-label="Workspace"><a href="/">All canvases</a><a href="/workspace">Workspaces</a></nav>${sidebar}</aside>
+      <aside><nav aria-label="Workspace"><a href="/">All canvases</a><a href="/workspace">Workspaces</a><a href="/gallery">Gallery</a></nav>${sidebar}</aside>
       ${main}
     </div>`)
 }
@@ -281,9 +282,9 @@ export function sharedCanvasPage(canvas: Canvas & { pages: Page[] }, path: strin
 
 export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, options: {
   error?: string, pendingTitle?: string, members?: CanvasMember[], accessOpen?: boolean,
-  shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[], comments?: CanvasComment[],
+  shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[], comments?: CanvasComment[], publication?: boolean,
 } = {}) {
-  const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces, comments = [] } = options
+  const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces, comments = [], publication } = options
   const sidebar = `<h2>Pages</h2><ul class="pages">${canvas.pages.map(page => `<li>${escape(page.title)}</li>`).join('')}</ul>`
   return shell(canvas.title, name, `<main id="main" class="canvas" data-live-canvas="${canvas.role}" aria-label="${escape(canvas.title)}">
     <div class="canvas-toolbar">
@@ -297,6 +298,12 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     ${feedback(error)}
     ${members ? accessPanel(canvas.id, members, accessOpen ?? false) : ''}
     ${shareRole !== undefined ? sharingPanel(canvas.id, shareRole, shareOpen ?? false) : ''}
+    ${publication !== undefined ? `<details class="canvas-access"><summary>Gallery listing</summary>
+      <p>${publication ? 'Listed in the gallery.' : 'Publish the canvas title to the gallery.'}</p>
+      <form action="/canvas/${canvas.id}/publication" method="post">
+        <button type="submit" name="action" value="${publication ? 'unpublish' : 'publish'}">${publication ? 'Remove listing' : 'Publish listing'}</button>
+      </form>
+    </details>` : ''}
     ${workspaces && (workspaces.length || canvas.workspace_id) ? `<details class="canvas-access">
       <summary>Move canvas</summary>
       <form class="access-grant" action="/canvas/${canvas.id}/move" method="post">
@@ -309,6 +316,13 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     <div class="board"><div class="blank-frame">${escape(canvas.pages[0]?.title ?? 'Canvas')}</div></div>
     ${commentPanel(canvas, `/canvas/${canvas.id}`, comments)}
   </main>${liveScript}`, sidebar)
+}
+
+export function galleryPage(name: string, publications: Publication[]) {
+  return shell('Gallery', name, `<main id="main" class="gallery"><h1>Gallery</h1>
+    ${publications.length ? `<ul class="members">${publications.map(item => `<li>${escape(item.title)}</li>`).join('')}</ul>`
+      : '<p>No published canvases.</p>'}
+  </main>`)
 }
 
 const workspaceLabels = { owner: 'Owner', admin: 'Admin', member: 'Member' }
@@ -336,6 +350,7 @@ export function workspacePage(name: string, team: Workspace, canvases: Canvas[],
   ] : []
   return shell(team.name, name, `<main id="main" class="gallery">
     <div class="title-row"><h1>${escape(team.name)}</h1><span class="count">${workspaceLabels[team.role]}</span></div>
+    <p>${team.can_publish_library ? 'You are eligible to publish workspace libraries.' : 'Workspace policy limits library publishing to owners and admins.'}</p>
     <section aria-labelledby="workspace-canvases">
       <h2 id="workspace-canvases">Canvases</h2>
       <form method="post" action="${path}/canvases" class="access-grant">

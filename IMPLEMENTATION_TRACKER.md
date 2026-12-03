@@ -2,7 +2,7 @@
 
 The 67 reconciled entries include 66 snapshot-evidenced requirements and one explicit hosted-only scope record. Every row links to its GitHub issue and uses the supplied dependency text. Related dependencies can be delivered in smaller increments as described in the [specification review](docs/SPECIFICATION_REVIEW.md).
 
-OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. ACC-03 and COL-01 passed their acceptance fixtures. Four other features have tested partial implementations, 56 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
+OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. ACC-03, COL-01 and WSP-02 passed their acceptance fixtures. Four other features have tested partial implementations, 55 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
@@ -42,7 +42,7 @@ OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fi
 | COL-03 | [#27](https://github.com/Akgithub2028/DesignDesk/issues/27) | M3 | P0 | COL-01, COL-02, AI-01. | Pending | Unrun. |
 | COL-04 | [#29](https://github.com/Akgithub2028/DesignDesk/issues/29) | M3 | P1 | COL-02, COL-03, OPS-03. | Pending | Unrun. |
 | COL-05 | [#30](https://github.com/Akgithub2028/DesignDesk/issues/30) | M3 | P1 | CAN-04, CAN-09, AUT-01. | Pending | Unrun. |
-| COL-06 | [#38](https://github.com/Akgithub2028/DesignDesk/issues/38) | M4 | P2 | CAN-01, COL-01, WSP-02. | Pending | Unrun. |
+| COL-06 | [#38](https://github.com/Akgithub2028/DesignDesk/issues/38) | M4 | P2 | CAN-01, COL-01, WSP-02. | Owner opt-in and title listings honor workspace policy. Gallery previews and copying remain. | HTTP verified publish, withdraw and suppression by policy. Full AC unrun. |
 | INT-01 | [#58](https://github.com/Akgithub2028/DesignDesk/issues/58) | M5 | P2 | ACC-01, OPS-01. | Pending | Unrun. |
 | INT-02 | [#59](https://github.com/Akgithub2028/DesignDesk/issues/59) | M5 | P2 | INT-01, AI-01, AUT-02. | Pending | Unrun. |
 | INT-03 | [#60](https://github.com/Akgithub2028/DesignDesk/issues/60) | M5 | P2 | INT-01, AI-01, AUT-02. | Pending | Unrun. |
@@ -71,5 +71,5 @@ OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fi
 | PRT-01 | [#31](https://github.com/Akgithub2028/DesignDesk/issues/31) | M3 | P1 | CAN-02, CAN-04. | Pending | Unrun. |
 | PRT-02 | [#32](https://github.com/Akgithub2028/DesignDesk/issues/32) | M3 | P1 | PRT-01, COL-02, COL-03. | Pending | Unrun. |
 | WSP-01 | [#15](https://github.com/Akgithub2028/DesignDesk/issues/15) | M2 | P1 | ACC-01, CAN-01, COL-01, WSP-03. | Teams, Owner/Admin/Member roles, verified email invitations, scoped editing and workspace deletion. Billed-seat limits follow WSP-03. | AC-WSP-01 passed. HTTP verified case-insensitive invite matching, privilege boundaries, access loss and canvas preservation. Chromium workspace creation passed. |
-| WSP-02 | [#16](https://github.com/Akgithub2028/DesignDesk/issues/16) | M2 | P1 | COL-01, COL-06, WSP-01, LIB-03. | Workspace-wide link controls, policy-aware canvas moves and a saved publisher restriction. Workspace policy ends live link-only views. Gallery and library enforcement remain. | HTTP verified revocation and non-revival, including moves. Chromium verified guest-link denial after a policy change. |
+| WSP-02 | [#16](https://github.com/Akgithub2028/DesignDesk/issues/16) | M2 | P1 | COL-01, COL-06, WSP-01, LIB-03. | Workspace policy ends live links, withdraws gallery listings, rejects publication in restricted workspaces and derives library publisher eligibility from current role and policy. | AC-WSP-02 passed. HTTP verified publication and publisher policy, revocation and non-revival on toggles and moves. Chromium verified immediate live guest revocation. |
 | WSP-03 | [#71](https://github.com/Akgithub2028/DesignDesk/issues/71) | M5 | P2 | WSP-01, WSP-02, Stripe. | Pending | Unrun. |

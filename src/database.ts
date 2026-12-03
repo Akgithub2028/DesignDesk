@@ -114,6 +114,11 @@ const migrations = [
     body TEXT NOT NULL
   ) STRICT;
   CREATE INDEX canvas_comments_canvas ON canvas_comments(canvas_id, id DESC);`,
+  `CREATE TABLE gallery_listings (
+    canvas_id TEXT PRIMARY KEY REFERENCES canvases(id) ON DELETE CASCADE,
+    published_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX gallery_listings_date ON gallery_listings(published_at DESC, canvas_id);`,
 ]
 
 export function openDatabase(path: string) {

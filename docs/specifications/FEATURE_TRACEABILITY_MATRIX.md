@@ -117,3 +117,5 @@ The browser linking portion of AC-ACC-02 now has a signed-provider HTTP fixture 
 AC-ACC-03 has independent HTTP acceptance coverage in `test/profile.test.ts` for confirmed email replacement, collisions, account deletion and preservation of team and shared canvases.
 
 AC-COL-01 has browser acceptance coverage in `test/browser.test.ts` for guest write denial, commenter-only access and concurrent live link revocation. AC-WSP-02 now also has browser evidence for revoking a connected guest through workspace policy.
+
+AC-WSP-02 passed in the team HTTP and workspace Chromium fixtures covering connected guest revocation, publication denial, removal of active listings, and moves into a restricted workspace.

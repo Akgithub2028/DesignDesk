@@ -9,18 +9,20 @@ import { createCanvases } from './canvases.js'
 import type { Config } from './config.js'
 import { verifyWritable } from './database.js'
 import { json, readBody, readBytes, RequestError, send } from './http.js'
+import { createGallery } from './gallery.js'
 import { createProfiles } from './profile.js'
 import { createOidc } from './oidc.js'
 import type { CustomFetch } from 'openid-client'
 import { createMailer } from './mail.js'
 import { canManageWorkspace, createWorkspaces } from './workspaces.js'
 import type { SendVerificationMail } from './mail.js'
-import { identityPage, confirmEmailPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
+import { identityPage, confirmEmailPage, galleryPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const liveScript = readFileSync(new URL('../../public/canvas-live.js', import.meta.url), 'utf8')
 const commentRoute = /^\/(?:api\/v1\/)?(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/comments$/
 const eventsRoute = /^\/(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/events$/
+const publicationRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/publication$/
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
 const accessRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/access$/
 const shareRoute = /^\/share\/([a-f0-9]{64})$/
@@ -30,7 +32,7 @@ const moveRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/move$/
 const returnRoute = /^\/(?:canvas|workspace)\/[a-f0-9-]{36}$/
 
 function returnPath(value: unknown) {
-  return typeof value === 'string' && (value === '/workspace' || returnRoute.test(value) || shareRoute.test(value)) ? value : '/'
+  return typeof value === 'string' && (value === '/workspace' || value === '/gallery' || returnRoute.test(value) || shareRoute.test(value)) ? value : '/'
 }
 
 function redirect(response: ServerResponse, location: string) {
@@ -107,6 +109,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   }
   const canvases = createCanvases(database)
   const comments = createComments(database)
+  const gallery = createGallery(database)
   const streamCanvas = createLiveCanvases()
   const workspaces = createWorkspaces(database)
 
@@ -327,6 +330,25 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return redirect(response, '/signin')
     }
 
+    if ((path === '/gallery' || path === '/api/v1/gallery') && method === 'GET') {
+      if (!account) {
+        if (api) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to browse published canvases.')
+        return redirect(response, '/signin?next=%2Fgallery')
+      }
+      const publications = gallery.list()
+      return api ? json(response, 200, { publications }) : html(response, galleryPage(account.name, publications))
+    }
+
+    const publicationId = publicationRoute.exec(path)?.[1]
+    if (publicationId && post) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage publication.')
+      const fields = await readBody(request)
+      if (!accounts.find(token)) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage publication.')
+      gallery.change(account.id, publicationId, fields.action)
+      return api ? json(response, 200, { published: gallery.isPublished(publicationId) })
+        : redirect(response, '/canvas/' + publicationId)
+    }
+
     const workspaceMatch = workspaceRoute.exec(path)
     if (workspaceMatch && (method === 'GET' || post)) {
       const id = workspaceMatch[1]
@@ -533,6 +555,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           shareOpen: url.searchParams.get('share') === '1',
           workspaces: result.role === 'owner' ? workspaces.list(account.id) : undefined,
           comments: comments.list(result),
+          publication: result.role === 'owner' ? gallery.isPublished(result.id) : undefined,
         }))
       }
       const fields = await readBody(request)

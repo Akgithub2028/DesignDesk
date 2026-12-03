@@ -88,23 +88,44 @@ test('verified workspace invitations, role isolation and link policies survive r
   const link = new URL((await createdLink.json()).link).pathname
   assert.equal((await request(link)).status, 200)
 
+  const listings = async (cookie: string) => (await (await request('/api/v1/gallery', cookie)).json()).publications
+  assert.equal((await request('/api/v1/gallery')).status, 401)
+  assert.equal((await (await request(team, visitor)).json()).workspace.can_publish_library, 0)
+  assert.equal((await (await request(team, admin)).json()).workspace.can_publish_library, 1)
+  assert.equal((await request(team + '/policy', admin, { allowLinks: true, libraryPublishers: 'members' })).status, 200)
+  assert.equal((await (await request(team, visitor)).json()).workspace.can_publish_library, 1)
+  assert.equal((await request(canvasApi + '/publication', admin, { action: 'publish' })).status, 404)
+  assert.equal((await request(canvasApi + '/publication', owner, { action: 'publish' })).status, 200)
+  assert.deepEqual((await listings(visitor)).map((item: { id: string }) => item.id), [canvas.id])
+
   const setPolicy = (cookie: string, allowLinks: boolean) =>
     request(team + '/policy', cookie, { allowLinks, libraryPublishers: 'managers' })
   assert.equal((await setPolicy(visitor, false)).status, 403)
   assert.equal((await setPolicy(admin, false)).status, 200)
   assert.equal((await request(link)).status, 404)
+  assert.deepEqual(await listings(visitor), [])
+  assert.equal((await (await request(team, visitor)).json()).workspace.can_publish_library, 0)
+  assert.equal((await request(canvasApi + '/publication', owner, { action: 'publish' })).status, 403)
   assert.equal((await request(canvasApi, visitor)).status, 200)
   assert.equal((await request(canvasApi + '/share', owner, { action: 'generate', role: 'view' })).status, 403)
 
   const privateResult = await request('/api/v1/canvas', owner, { title: 'Moving concept' })
   const moving = '/api/v1/canvas/' + (await privateResult.json()).canvas.id
   assert.equal((await request(moving, visitor)).status, 404)
+  assert.equal((await request(moving + '/publication', owner, { action: 'publish' })).status, 200)
+  assert.equal((await listings(visitor)).length, 1)
   const movingLink = await request(moving + '/share', owner, { action: 'generate', role: 'view' })
   const movingPath = new URL((await movingLink.json()).link).pathname
   assert.equal((await request(movingPath)).status, 200)
   assert.equal((await request(moving + '/move', owner, { workspace: workspace.id })).status, 200)
   assert.equal((await request(movingPath)).status, 404)
+  assert.deepEqual(await listings(visitor), [])
   assert.equal((await setPolicy(owner, true)).status, 200)
+  assert.deepEqual(await listings(visitor), [])
+  assert.equal((await request(canvasApi + '/publication', owner, { action: 'publish' })).status, 200)
+  assert.equal((await listings(visitor)).length, 1)
+  assert.equal((await request(canvasApi + '/publication', owner, { action: 'unpublish' })).status, 200)
+  assert.deepEqual(await listings(visitor), [])
   assert.equal((await request(link)).status, 404)
   assert.equal((await request(movingPath)).status, 404)
 
