@@ -1,6 +1,7 @@
 import type { Publication } from './gallery.js'
 import { canComment } from './comments.js'
 import type { CanvasComment } from './comments.js'
+import type { DiscoveryView } from './discovery.js'
 import type { Canvas, CanvasMember, MemberRole, Page } from './canvases.js'
 import type { Workspace, WorkspaceInvite, WorkspaceMember } from './workspaces.js'
 
@@ -183,14 +184,34 @@ function shell(title: string, name: string, main: string, sidebar = '') {
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
 
-export function dashboard(name: string, canvases: Canvas[], query: string, error?: string, pendingTitle = '') {
+export function dashboard(name: string, canvases: Canvas[], view: DiscoveryView, teams: Workspace[], error?: string, pendingTitle = '') {
+  const selected = (value: string, active: string) => value === active ? ' selected' : ''
+  const filtered = view.query || view.ownership !== 'all' || view.workspace !== 'all'
   return shell('All canvases', name, `<main id="main" class="gallery">
     <div class="title-row"><h1>All canvases</h1><span class="count">${canvases.length === 100 ? '100+' : canvases.length}</span></div>
     <div class="gallery-tools">
-      <form method="get" action="/" role="search">
-        <label class="sr-only" for="search">Search by canvas title</label>
-        <input id="search" placeholder="Search canvases" name="q" type="search" maxlength="120" value="${escape(query)}">
-        <button type="submit">Search</button>
+      <form class="discovery-filters" method="get" action="/" role="search">
+        <label>Search by canvas title<input placeholder="Search canvases" name="q" type="search" maxlength="120" value="${escape(view.query)}"></label>
+        <div class="filter-select"><label for="discovery-ownership">Ownership</label><select id="discovery-ownership" name="ownership">
+          <option value="all"${selected('all', view.ownership)}>Any owner</option>
+          <option value="owned"${selected('owned', view.ownership)}>Owned by me</option>
+          <option value="shared"${selected('shared', view.ownership)}>Shared with me</option>
+        </select></div>
+        <div class="filter-select"><label for="discovery-workspace">Workspace</label><select id="discovery-workspace" name="workspace">
+          <option value="all"${selected('all', view.workspace)}>All workspaces</option>
+          <option value="personal"${selected('personal', view.workspace)}>Personal canvases</option>
+          ${teams.map(team => `<option value="${team.id}"${selected(team.id, view.workspace)}>${escape(team.name)}</option>`).join('')}
+        </select></div>
+        <div class="filter-select"><label for="discovery-sort">Sort</label><select id="discovery-sort" name="sort">
+          <option value="recent"${selected('recent', view.sort)}>Recently edited</option>
+          <option value="title"${selected('title', view.sort)}>Title</option>
+        </select></div>
+        <div class="filter-select"><label for="discovery-layout">View</label><select id="discovery-layout" name="layout">
+          <option value="grid"${selected('grid', view.layout)}>Grid</option>
+          <option value="list"${selected('list', view.layout)}>List</option>
+        </select></div>
+        <div class="discovery-actions"><button type="submit">Search</button>
+          <button type="submit" formmethod="post" formaction="/preferences/discovery">Save view preference</button></div>
       </form>
       <form method="post" action="/canvas">
         <label class="sr-only" for="new-title">New canvas title</label>
@@ -199,11 +220,12 @@ export function dashboard(name: string, canvases: Canvas[], query: string, error
       </form>
     </div>
     ${feedback(error)}
-    ${canvases.length ? `<ul class="cards">${canvases.map(canvas => `<li><a class="card" href="/canvas/${canvas.id}">
+    ${view.workspaceUnavailable ? '<p role="status">That workspace is unavailable. Showing results across your accessible canvases.</p>' : ''}
+    ${canvases.length ? `<ul class="cards${view.layout === 'list' ? ' cards-list' : ''}">${canvases.map(canvas => `<li><a class="card" href="/canvas/${canvas.id}">
       <div class="thumbnail" aria-hidden="true"><span></span></div><div class="card-meta"><strong>${escape(canvas.title)}</strong>
       <small>${canvas.role === 'owner' ? '' : 'Shared · '}Edited ${date.format(canvas.updated_at)}</small></div></a></li>`).join('')}</ul>`
-    : `<div class="empty"><h2>${query ? 'No matching canvases' : 'Your workspace is empty'}</h2>
-      ${query ? '<a href="/">Clear search</a>' : '<p>Give your first canvas a title to get started.</p>'}</div>`}
+    : `<div class="empty"><h2>${filtered ? 'No matching canvases' : 'Your workspace is empty'}</h2>
+      ${filtered ? '<a href="/">Clear filters</a>' : '<p>Give your first canvas a title to get started.</p>'}</div>`}
   </main>`)
 }
 

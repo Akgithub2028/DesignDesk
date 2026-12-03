@@ -7,6 +7,7 @@ import { createComments } from './comments.js'
 import { createLiveCanvases } from './live-canvas.js'
 import { createCanvases } from './canvases.js'
 import type { Config } from './config.js'
+import { discoveryPreferences, readDiscovery, saveDiscoveryPreferences } from './discovery.js'
 import { verifyWritable } from './database.js'
 import { json, readBody, readBytes, RequestError, send } from './http.js'
 import { createNativeAuth } from './native-auth.js'
@@ -570,6 +571,18 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
     }
 
+    if (path === '/preferences/discovery' && post) {
+      if (!account) return redirect(response, '/signin')
+      const fields = await readBody(request)
+      if (accounts.find(token)?.id !== account.id) return redirect(response, '/signin')
+      const params = new URLSearchParams()
+      for (const key of ['q', 'ownership', 'workspace', 'sort', 'layout']) {
+        if (typeof fields[key] === 'string') params.set(key, fields[key].slice(0, 120))
+      }
+      saveDiscoveryPreferences(database, account.id, readDiscovery(params, workspaces.list(account.id)))
+      return redirect(response, '/?' + params.toString())
+    }
+
     const match = canvasRoute.exec(path)
     const home = path === '/' && method === 'GET'
     const listing = path === '/api/v1/canvas' && method === 'GET'
@@ -581,9 +594,11 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
       if (session) return json(response, 200, { account })
       if (home || listing) {
-        const query = (url.searchParams.get('q') ?? '').trim()
-        const results = canvases.list(account.id, query)
-        return listing ? json(response, 200, { canvases: results }) : html(response, dashboard(account.name, results, query))
+        const teams = workspaces.list(account.id)
+        const view = readDiscovery(url.searchParams, teams, home ? discoveryPreferences(database, account.id) : undefined)
+        const workspace = view.workspace === 'all' || view.workspace === 'personal' ? null : view.workspace
+        const results = canvases.list(account.id, view.query, workspace, { ...view, personal: view.workspace === 'personal' })
+        return listing ? json(response, 200, { canvases: results }) : html(response, dashboard(account.name, results, view, teams))
       }
       const id = match?.[2]
       if (id && method === 'GET') {
@@ -608,7 +623,10 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         if (api || !(error instanceof RequestError) || error.status !== 422) throw error
         const title = typeof fields.title === 'string' ? fields.title.slice(0, 120) : ''
         if (!id) {
-          return html(response, dashboard(account.name, canvases.list(account.id, ''), '', error.message, title), error.status)
+          const teams = workspaces.list(account.id)
+          const view = readDiscovery(new URLSearchParams(), teams, discoveryPreferences(database, account.id))
+          const results = canvases.list(account.id, '', null, { ...view, personal: false })
+          return html(response, dashboard(account.name, results, view, teams, error.message, title), error.status)
         }
         const result = canvases.get(account.id, id)
         return html(response, canvasPage(account.name, result, {

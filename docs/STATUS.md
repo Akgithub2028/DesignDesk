@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M3 canvas discovery
+
+- **APP-01 #17** adds ownership and workspace filtering, recent/title sorting, and per-account grid/list preferences. An inaccessible or removed workspace resets to all accessible canvases and keeps the active search.
+- **Verification** lint, typecheck, build, 13 Node tests and the targeted discovery and sharing Chromium journeys passed locally. The discovery fixture covers an invited result, private-result exclusion, workspace removal during an active search, empty result recovery and saved presentation settings.
+- **Roadmap** M2 is closed. M3 starts with CAN-01 #18 and CAN-02 #19 canvas and page lifecycle, then durable frame and layer editing and revision checks before realtime collaboration. History, review, notifications and prototype authoring/playback follow the editor foundation.
+
 ## 4 December 2026 · M2 acceptance
 
 - **ACC-02 #13** added browser approval and single-use exchange for native sign-in. Native sessions can read account identity and discover authorized canvases. The grant cannot be used as a browser session or for canvas edits, and password reset, email change or account deletion revokes it.

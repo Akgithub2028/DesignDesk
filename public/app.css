@@ -96,3 +96,11 @@ aside h2 { padding: 1.5rem .65rem .35rem; font-size: .9rem; }
 .workspace-delete summary { cursor: pointer; }
 .workspace-delete label { grid-auto-flow: column; align-items: center; }
 .workspace-delete input { width: auto; min-height: auto; }
+
+.gallery-tools .discovery-filters { flex-wrap: wrap; align-items: end; width: 100%; gap: .8rem; }
+.discovery-filters label, .filter-select { display: grid; gap: .35rem; }
+.discovery-filters > label:first-child { flex: 1 1 14rem; }
+.discovery-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.cards-list { grid-template-columns: 1fr; }
+.cards-list .thumbnail { display: none; }
+.cards-list .card-meta { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; }
