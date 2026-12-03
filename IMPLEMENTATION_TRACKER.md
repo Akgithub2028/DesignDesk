@@ -2,7 +2,7 @@
 
 The 67 reconciled entries include 66 snapshot-evidenced requirements and one explicit hosted-only scope record. Every row links to its GitHub issue and uses the supplied dependency text. Related dependencies can be delivered in smaller increments as described in the [specification review](docs/SPECIFICATION_REVIEW.md).
 
-OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. ACC-02, ACC-03, COL-01 and WSP-02 passed their acceptance fixtures. APP-01 passed its discovery acceptance. Six other features have tested partial implementations, 51 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
+OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. ACC-02, ACC-03, COL-01 and WSP-02 passed their acceptance fixtures. APP-01 passed its discovery acceptance. Seven other features have tested partial implementations, 50 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
@@ -31,7 +31,7 @@ OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fi
 | CAN-05 | [#22](https://github.com/Akgithub2028/DesignDesk/issues/22) | M3 | P0 | CAN-03, CAN-04, CAN-07. | Pending | Unrun. |
 | CAN-06 | [#23](https://github.com/Akgithub2028/DesignDesk/issues/23) | M3 | P0 | CAN-04, CAN-07, LIB-04. | Pending | Unrun. |
 | CAN-07 | [#24](https://github.com/Akgithub2028/DesignDesk/issues/24) | M3 | P0 | CAN-02 through CAN-06. | Pending | Unrun. |
-| CAN-08 | [#25](https://github.com/Akgithub2028/DesignDesk/issues/25) | M3 | P0 | CAN-02 through CAN-07, COL-02. | Pending | Unrun. |
+| CAN-08 | [#25](https://github.com/Akgithub2028/DesignDesk/issues/25) | M3 | P0 | CAN-02 through CAN-07, COL-02. | Personal undo and redo for the latest frame edit or restore. Each inverse writes a new revision. Page, layer, guide and deeper operation stacks remain. | HTTP and Chromium verified reverse and reapply, cross-author rejection, stale conflict and preservation of independent collaborator work. |
 | CAN-09 | [#28](https://github.com/Akgithub2028/DesignDesk/issues/28) | M3 | P1 | CAN-04, COL-05, AI-03. | Saved frame history has author/timestamp attribution, inert revision previews, and revision-checked restore. Streaming replay remains. | HTTP and Chromium verified restore into a new revision, previously current source recovery, missing-version denial and scoped history. |
 | CLI-01 | [#54](https://github.com/Akgithub2028/DesignDesk/issues/54) | M5 | P2 | AI-07, CAN-09, LIB-01, LIB-02, IO-07. | Pending | Unrun. |
 | CLI-02 | [#55](https://github.com/Akgithub2028/DesignDesk/issues/55) | M5 | P2 | ACC-01, AI-05, AI-07. | Pending | Unrun. |

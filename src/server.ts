@@ -735,6 +735,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           activePage: page, unavailableTarget, pageRevision: result.pageRevision,
           frames: page ? canvases.frames(account.id, id, page.id) : [], selectedFrame,
           history: selectedFrame ? canvases.history(account.id, id, selectedFrame.id) : [],
+          reversals: selectedFrame ? canvases.reversals(account.id, id, selectedFrame.id) : undefined,
           members: result.manage_members ? canvases.listMembers(account.id, id) : undefined,
           accessOpen: url.searchParams.get('access') === '1',
           shareRole: result.role === 'owner' ? canvases.getShareRole(account.id, id) : undefined,

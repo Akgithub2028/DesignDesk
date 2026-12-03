@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · Personal frame undo and redo
+
+- **CAN-08 #25** can undo the current user's latest frame edit or restore and reapply that change. Reversal is revision-checked and preserves independently edited frames. Page, layer and guide history remain open.
+- **Verification** lint, typecheck, build, 14 Node tests and ten Chromium journeys. The design fixtures cover another author's edit, stale expected revisions and an unrelated collaborator frame.
+- **Next** CAN-03 #20 viewport navigation and guides, plus spatial editing and structured layers for CAN-04 through CAN-07. The [M3 roadmap](ROADMAP.md#m3-implementation-order) records the remaining dependency sequence.
+
 ## 4 December 2026 · Frame review and history
 
 - **CAN-09 #28** records bounded immutable frame revisions with actor and time. An editor can preview and restore old content and geometry in a new revision while preserving the previously current design. Streaming replay remains.

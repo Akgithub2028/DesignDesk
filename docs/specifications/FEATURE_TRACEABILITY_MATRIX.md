@@ -129,3 +129,5 @@ CAN-01 and CAN-02 now have independent HTTP and Chromium evidence for source/cop
 CAN-02 stale page ordering and identity-preserving frame transfer passed the HTTP design fixture. CAN-04 source and geometry persistence, lock enforcement, source budget and preview containment have HTTP and Chromium evidence. Streaming arbitration remains open.
 
 CAN-09 saved-frame history and COL-05 revision-bound approval have HTTP and Chromium evidence for restoring prior source without losing the newer revision, stale approval rejection, and approval transitions after design changes. Stream replay and handoff remain open.
+
+The frame portion of CAN-08 has HTTP and Chromium evidence for personal undo and redo, stale and cross-author denial, and independence of another collaborator frame. Page, layer and guide reversal remain open.

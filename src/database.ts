@@ -183,6 +183,12 @@ const migrations = [
   ) STRICT;
   INSERT INTO frame_versions (frame_id, revision, timestamp, operation, source, width, height, rotation, fill)
     SELECT id, revision, 0, 'existing', source, width, height, rotation, fill FROM frames;`,
+  `ALTER TABLE frame_versions ADD COLUMN title TEXT;
+  ALTER TABLE frame_versions ADD COLUMN x REAL;
+  ALTER TABLE frame_versions ADD COLUMN y REAL;
+  UPDATE frame_versions SET (title, x, y) = (
+    SELECT title, x, y FROM frames WHERE id = frame_versions.frame_id AND revision = frame_versions.revision
+  ) WHERE EXISTS (SELECT 1 FROM frames WHERE id = frame_versions.frame_id AND revision = frame_versions.revision);`,
 ]
 
 export function openDatabase(path: string) {
