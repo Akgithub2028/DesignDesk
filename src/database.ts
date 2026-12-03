@@ -145,6 +145,26 @@ const migrations = [
   SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' ||
     substr(hex(randomblob(2)), 2) || '-8' || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))),
     c.id, 'Page 1', 0 FROM canvases AS c WHERE NOT EXISTS (SELECT 1 FROM pages WHERE canvas_id = c.id);`,
+  `CREATE UNIQUE INDEX pages_canvas_identity ON pages(canvas_id, id);
+  CREATE TABLE frames (
+    id TEXT PRIMARY KEY,
+    canvas_id TEXT NOT NULL,
+    page_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    width REAL NOT NULL CHECK(width > 0),
+    height REAL NOT NULL CHECK(height > 0),
+    rotation REAL NOT NULL,
+    fill TEXT NOT NULL,
+    source TEXT NOT NULL,
+    hidden INTEGER NOT NULL DEFAULT 0 CHECK(hidden IN (0, 1)),
+    locked INTEGER NOT NULL DEFAULT 0 CHECK(locked IN (0, 1)),
+    locked_by TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+    revision INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (canvas_id, page_id) REFERENCES pages(canvas_id, id) ON DELETE CASCADE
+  ) STRICT;
+  CREATE INDEX frames_page ON frames(canvas_id, page_id);`,
 ]
 
 export function openDatabase(path: string) {

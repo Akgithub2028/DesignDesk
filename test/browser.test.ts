@@ -616,3 +616,46 @@ test('a designer edits pages, follows page links and duplicates a canvas', { tim
     await browser.close()
   }
 })
+
+test('frame source and geometry render in an isolated preview after reload', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
+    page.setDefaultTimeout(8000)
+    await page.request.post(origin + '/register', {
+      headers: { origin }, form: { name: 'Frame fixture', email: 'frame@example.test', password: 'browser frame fixture password' },
+    })
+    await page.goto(origin)
+    await page.getByLabel('New canvas title').fill('Frame workspace')
+    await page.getByRole('button', { name: 'New canvas' }).click()
+    await page.getByLabel('New frame name').fill('Review screen')
+    await page.getByRole('button', { name: 'Add frame' }).click()
+    await page.getByLabel('HTML and CSS source').fill('<style>h2{color:rgb(31, 60, 95)}</style><h2>Design fixture</h2>')
+    await page.getByLabel('Width', { exact: true }).fill('512')
+    await page.getByRole('button', { name: 'Save frame' }).click()
+    const iframe = page.locator('iframe[title="Review screen preview"]')
+    const heading = iframe.contentFrame().getByRole('heading', { name: 'Design fixture' })
+    await heading.waitFor()
+    assert.equal(await heading.evaluate(node => getComputedStyle(node).color), 'rgb(31, 60, 95)')
+    assert.equal((await iframe.boundingBox())?.width, 512)
+    await page.reload()
+    await heading.waitFor()
+    assert.equal(await page.getByLabel('Width', { exact: true }).inputValue(), '512')
+    await page.getByRole('button', { name: 'Lock frame' }).click()
+    await page.getByRole('button', { name: 'Unlock frame' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Save frame' }).count(), 0)
+  } finally {
+    await browser.close()
+  }
+})

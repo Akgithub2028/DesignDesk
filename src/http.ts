@@ -2,7 +2,7 @@ import type { ServerResponse } from 'node:http'
 
 const commonHeaders = {
   'cache-control': 'no-store',
-  'content-security-policy': "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  'content-security-policy': "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   'referrer-policy': 'same-origin',
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
@@ -42,12 +42,12 @@ export async function readBytes(request: import('node:http').IncomingMessage, li
   return Buffer.concat(chunks)
 }
 
-export async function readBody(request: import('node:http').IncomingMessage) {
+export async function readBody(request: import('node:http').IncomingMessage, limit = 8192) {
   const type = request.headers['content-type']?.split(';')[0]?.trim().toLowerCase()
   if (type !== 'application/json' && type !== 'application/x-www-form-urlencoded') {
     throw new RequestError(415, 'UNSUPPORTED_BODY', 'Use a JSON or form request.')
   }
-  const text = (await readBytes(request, 8192)).toString('utf8')
+  const text = (await readBytes(request, limit)).toString('utf8')
   if (type === 'application/x-www-form-urlencoded') {
     return Object.fromEntries(new URLSearchParams(text)) as Record<string, unknown>
   }

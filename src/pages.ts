@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { copyPageFrames, preparePageDeletion } from './frames.js'
 import { RequestError } from './http.js'
 
 export type Page = { id: string, title: string, position: number, background: string | null }
@@ -17,7 +18,11 @@ export function canvasPageRevision(database: DatabaseSync, canvasId: string) {
 export function copyPages(database: DatabaseSync, from: string, to: string) {
   const pages = listPages(database, from)
   const insert = database.prepare('INSERT INTO pages (id, canvas_id, title, position, background) VALUES (?, ?, ?, ?, ?)')
-  for (const page of pages) insert.run(randomUUID(), to, page.title, page.position, page.background)
+  for (const page of pages) {
+    const id = randomUUID()
+    insert.run(id, to, page.title, page.position, page.background)
+    copyPageFrames(database, from, page.id, to, id)
+  }
   if (!pages.length) insert.run(randomUUID(), to, 'Page 1', 0, null)
 }
 
@@ -63,6 +68,7 @@ export function changePages(database: DatabaseSync, canvasId: string, fields: Re
       active = randomUUID()
       database.prepare('INSERT INTO pages (id, canvas_id, title, position, background) VALUES (?, ?, ?, ?, ?)')
         .run(active, canvasId, name, (pages.at(-1)?.position ?? -1) + 1, template?.background ?? null)
+      if (template) copyPageFrames(database, canvasId, template.id, canvasId, active)
       break
     }
     case 'rename': {
@@ -83,6 +89,7 @@ export function changePages(database: DatabaseSync, canvasId: string, fields: Re
       if (fields.confirm !== 'delete' && fields.confirm !== true) {
         throw new RequestError(422, 'CONFIRM_PAGE_DELETE', 'Confirm that you want to delete this page.')
       }
+      preparePageDeletion(database, canvasId, page.id, fields.destination)
       database.prepare('DELETE FROM pages WHERE canvas_id = ? AND id = ?').run(canvasId, page.id)
       active = (pages[index + 1] ?? pages[index - 1])?.id
       break

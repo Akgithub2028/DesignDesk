@@ -65,3 +65,9 @@ The exchanged bearer token lasts one hour and is accepted by `GET /api/v1/native
 `POST /api/v1/canvas/:id/duplicate` creates a new private canvas from a canvas accessible through durable permissions. It copies ordered page names and backgrounds with new identities. `POST /api/v1/canvas/:id/delete` requires canvas ownership and `confirm: true`. A canvas page link uses `?page=<id>` and falls back within that canvas if the target is unavailable.
 
 `GET /api/v1/canvas/:id/pages` returns ordered pages and their revision. Posting to the same endpoint requires edit rights and the current `revision`. Operations are `add`, `rename`, `background`, `duplicate`, `move`, `order` and `delete`. Existing-page operations use `page`. Send a complete array of page IDs in `pages` with `order`. Delete requires confirmation and protects the last page. A stale revision returns 409 with `STALE_PAGES`.
+
+### Editable frames
+
+`GET /api/v1/canvas/:id/frames?page=<page-id>` lists frames on an authorized page. `GET /api/v1/canvas/:id/frames/:frame-id` loads one frame and its source. Create through `POST /api/v1/canvas/:id/frames` with `action: create`, a `page` and a `title`. Other operations use `frame` and its current `revision`. Supported actions are `edit`, `transfer`, `lock`, `unlock`, `hide`, `show` and confirmed `delete`. A transfer changes only the page membership and revision. Deleting a page with frames requires an eligible `destination` and fails while any of its frames are locked.
+
+Frame previews allow inert markup and CSS in a sandbox with no network access or script execution. They require an authorized canvas session. The source budget is 24 KiB per frame.

@@ -1,0 +1,39 @@
+import { parseFragment } from 'parse5'
+import type { DefaultTreeAdapterTypes } from 'parse5'
+
+const htmlNamespace = 'http://www.w3.org/1999/xhtml'
+const allowed = new Set([
+  'article', 'aside', 'b', 'blockquote', 'br', 'button', 'caption', 'code', 'dd', 'div', 'dl', 'dt',
+  'em', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'i', 'kbd', 'label', 'li',
+  'main', 'mark', 'nav', 'ol', 'p', 'pre', 'section', 'small', 'span', 'strong', 'style', 'sub',
+  'sup', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'u', 'ul',
+])
+const attributes = new Set(['class', 'id', 'style', 'title', 'aria-label', 'role'])
+const voidTags = new Set(['br', 'hr'])
+
+function escape(value: string) {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+}
+
+function render(node: DefaultTreeAdapterTypes.ChildNode, depth: number): string {
+  if (depth > 40) return ''
+  if ('value' in node) return escape(node.value)
+  if (!('tagName' in node) || node.namespaceURI !== htmlNamespace || !allowed.has(node.tagName)) return ''
+  if (node.tagName === 'style') {
+    const css = node.childNodes.map(child => 'value' in child ? child.value : '').join('').replaceAll('<', '\\3c ')
+    return `<style>${css}</style>`
+  }
+  const props = node.attrs.filter(attr => !attr.namespace && attributes.has(attr.name))
+    .map(attr => ` ${attr.name}="${escape(attr.value)}"`).join('')
+  const open = `<${node.tagName}${props}>`
+  if (voidTags.has(node.tagName)) return open
+  return `${open}${node.childNodes.map(child => render(child, depth + 1)).join('')}</${node.tagName}>`
+}
+
+export function framePreview(source: string, fill: string) {
+  const content = parseFragment(source).childNodes.map(node => render(node, 0)).join('')
+  const background = /^#[a-f0-9]{6}$/.test(fill) ? fill : '#ffffff'
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Frame preview</title><style>html{background:${background}}body{margin:0;font-family:system-ui,sans-serif;overflow-wrap:anywhere}</style>
+    </head><body>${content}</body></html>`
+}

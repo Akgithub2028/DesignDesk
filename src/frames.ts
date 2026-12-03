@@ -1,0 +1,172 @@
+import { randomUUID } from 'node:crypto'
+import type { DatabaseSync } from 'node:sqlite'
+import { RequestError } from './http.js'
+
+export type Frame = {
+  id: string
+  page_id: string
+  title: string
+  x: number
+  y: number
+  width: number
+  height: number
+  rotation: number
+  fill: string
+  source: string
+  hidden: number
+  locked: number
+  locked_by: string | null
+  revision: number
+}
+export type FrameSummary = Omit<Frame, 'source' | 'locked_by'>
+
+const sourceLimit = 24 * 1024
+const frameCapacity = 100
+const summary = 'id, page_id, title, x, y, width, height, rotation, fill, hidden, locked, revision'
+
+function unavailable() {
+  return new RequestError(404, 'FRAME_UNAVAILABLE', 'This frame is unavailable.')
+}
+
+function requirePage(database: DatabaseSync, canvas: string, input: unknown) {
+  if (typeof input !== 'string' || !database.prepare('SELECT 1 FROM pages WHERE canvas_id = ? AND id = ?').get(canvas, input)) {
+    throw new RequestError(404, 'PAGE_UNAVAILABLE', 'This page is unavailable.')
+  }
+  return input
+}
+
+export function getFrame(database: DatabaseSync, canvas: string, frame: string) {
+  const result = database.prepare(`SELECT ${summary}, source, locked_by FROM frames WHERE canvas_id = ? AND id = ?`)
+    .get(canvas, frame) as Frame | undefined
+  if (!result) throw unavailable()
+  return result
+}
+
+export function listFrames(database: DatabaseSync, canvas: string, page: string) {
+  requirePage(database, canvas, page)
+  return database.prepare(`SELECT ${summary} FROM frames WHERE canvas_id = ? AND page_id = ? ORDER BY rowid`)
+    .all(canvas, page) as FrameSummary[]
+}
+
+function requireCapacity(database: DatabaseSync, canvas: string, page: string, extra = 1) {
+  const count = Number(database.prepare('SELECT count(*) AS total FROM frames WHERE canvas_id = ? AND page_id = ?')
+    .get(canvas, page)?.total)
+  if (count + extra > frameCapacity) throw new RequestError(409, 'FRAME_LIMIT', 'A page can hold up to 100 frames.')
+}
+
+function numeric(value: unknown, previous: number, low: number, high: number) {
+  if (value === undefined) return previous
+  const number = typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN
+  if (!Number.isFinite(number) || number < low || number > high) {
+    throw new RequestError(422, 'INVALID_GEOMETRY', `Enter a finite value from ${low} to ${high}.`)
+  }
+  return number
+}
+
+function readDesign(fields: Record<string, unknown>, previous?: Frame) {
+  const name = fields.title === undefined ? previous?.title : fields.title
+  const title = typeof name === 'string' ? name.trim() : ''
+  if (!title || title.length > 120) throw new RequestError(422, 'INVALID_FRAME_NAME', 'Enter a frame name of 1–120 characters.')
+  const fill = fields.fill === undefined ? previous?.fill ?? '#ffffff' : fields.fill
+  if (typeof fill !== 'string' || !/^#[0-9a-f]{6}$/i.test(fill)) {
+    throw new RequestError(422, 'INVALID_FRAME_FILL', 'Enter a six-digit hex fill color.')
+  }
+  const source = fields.source === undefined ? previous?.source ?? '' : fields.source
+  if (typeof source !== 'string' || Buffer.byteLength(source) > sourceLimit) {
+    throw new RequestError(422, 'FRAME_CONTENT_LIMIT', 'Keep the frame source within 24 KiB.')
+  }
+  return {
+    title, fill: fill.toLowerCase(), source,
+    x: numeric(fields.x, previous?.x ?? 24, -8192, 8192),
+    y: numeric(fields.y, previous?.y ?? 24, -8192, 8192),
+    width: numeric(fields.width, previous?.width ?? 360, 1, 4096),
+    height: numeric(fields.height, previous?.height ?? 240, 1, 4096),
+    rotation: numeric(fields.rotation, previous?.rotation ?? 0, -360, 360),
+  }
+}
+
+function insertFrame(database: DatabaseSync, id: string, canvas: string, page: string, design: ReturnType<typeof readDesign>, hidden = 0) {
+  database.prepare(`
+    INSERT INTO frames (id, canvas_id, page_id, title, x, y, width, height, rotation, fill, source, hidden)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, canvas, page, design.title, design.x, design.y, design.width, design.height, design.rotation, design.fill, design.source, hidden)
+}
+
+export function copyPageFrames(database: DatabaseSync, from: string, sourcePage: string, to: string, targetPage: string) {
+  const original = database.prepare(`SELECT ${summary}, source FROM frames WHERE canvas_id = ? AND page_id = ? ORDER BY rowid`)
+    .all(from, sourcePage) as Frame[]
+  for (const frame of original) insertFrame(database, randomUUID(), to, targetPage, frame, frame.hidden)
+}
+
+export function preparePageDeletion(database: DatabaseSync, canvas: string, source: string, destination: unknown) {
+  const frames = listFrames(database, canvas, source)
+  if (!frames.length) return
+  if (frames.some(frame => frame.locked)) throw new RequestError(409, 'FRAME_LOCKED', 'Unlock frames before removing their page.')
+  if (!destination || destination === source) {
+    throw new RequestError(409, 'PAGE_HAS_FRAMES', 'Choose another page to receive these frames before deleting this page.')
+  }
+  const page = requirePage(database, canvas, destination)
+  requireCapacity(database, canvas, page, frames.length)
+  database.prepare('UPDATE frames SET page_id = ?, revision = revision + 1 WHERE canvas_id = ? AND page_id = ?')
+    .run(page, canvas, source)
+}
+
+// The caller resolves canvas edit access inside the same write transaction.
+export function changeFrame(database: DatabaseSync, canvas: string, actor: string, owner: boolean, fields: Record<string, unknown>) {
+  if (fields.action === 'create') {
+    const page = requirePage(database, canvas, fields.page)
+    requireCapacity(database, canvas, page)
+    const id = randomUUID()
+    insertFrame(database, id, canvas, page, readDesign(fields))
+    return { frame: getFrame(database, canvas, id), page }
+  }
+  if (typeof fields.frame !== 'string') throw unavailable()
+  const frame = getFrame(database, canvas, fields.frame)
+  if (fields.revision !== frame.revision && fields.revision !== String(frame.revision)) {
+    throw new RequestError(409, 'STALE_FRAME', 'The frame changed in another session. Reload and try again.')
+  }
+  if (frame.locked && (fields.action !== 'unlock' || (!owner && frame.locked_by !== actor))) {
+    throw new RequestError(409, 'FRAME_LOCKED', 'This frame is locked.')
+  }
+
+  switch (fields.action) {
+    case 'edit': {
+      const data = readDesign(fields, frame)
+      database.prepare(`
+        UPDATE frames SET title = ?, x = ?, y = ?, width = ?, height = ?, rotation = ?, fill = ?, source = ?,
+          revision = revision + 1 WHERE canvas_id = ? AND id = ?
+      `).run(data.title, data.x, data.y, data.width, data.height, data.rotation, data.fill, data.source, canvas, frame.id)
+      break
+    }
+    case 'transfer': {
+      const page = requirePage(database, canvas, fields.page)
+      if (page === frame.page_id) return { frame, page }
+      requireCapacity(database, canvas, page)
+      database.prepare('UPDATE frames SET page_id = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?')
+        .run(page, canvas, frame.id)
+      break
+    }
+    case 'lock':
+    case 'unlock': {
+      const lock = fields.action === 'lock'
+      database.prepare('UPDATE frames SET locked = ?, locked_by = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?')
+        .run(Number(lock), lock ? actor : null, canvas, frame.id)
+      break
+    }
+    case 'hide':
+    case 'show':
+      database.prepare('UPDATE frames SET hidden = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?')
+        .run(Number(fields.action === 'hide'), canvas, frame.id)
+      break
+    case 'delete':
+      if (fields.confirm !== true && fields.confirm !== 'delete') {
+        throw new RequestError(422, 'CONFIRM_FRAME_DELETE', 'Confirm that you want to delete this frame.')
+      }
+      database.prepare('DELETE FROM frames WHERE canvas_id = ? AND id = ?').run(canvas, frame.id)
+      return { page: frame.page_id }
+    default:
+      throw new RequestError(422, 'INVALID_FRAME_ACTION', 'Choose a valid frame action.')
+  }
+  const result = getFrame(database, canvas, frame.id)
+  return { frame: result, page: result.page_id }
+}

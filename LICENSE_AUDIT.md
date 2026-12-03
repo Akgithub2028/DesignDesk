@@ -21,3 +21,7 @@ Nodemailer 10.6.3 is MIT-0 licensed. Its TypeScript declarations are MIT license
 ## OpenID Connect
 
 openid-client, oauth4webapi and jose declare MIT licenses. The locked versions run on the existing Node runtime. Preserve their applicable notices at distribution review.
+
+## Frame source parsing
+
+parse5 8.1.1 declares MIT and its resolved entities 9.0.0 dependency declares BSD-2-Clause. The server uses parse5 for allowlisted, inert HTML preview rendering. Include the applicable notices in the distribution review.

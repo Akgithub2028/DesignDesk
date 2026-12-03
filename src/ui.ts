@@ -1,3 +1,4 @@
+import type { Frame, FrameSummary } from './frames.js'
 import type { Publication } from './gallery.js'
 import { canComment } from './comments.js'
 import type { CanvasComment } from './comments.js'
@@ -336,21 +337,79 @@ function pageTools(canvasId: string, pages: Page[], active: Page | undefined, re
         ${form(button('duplicate', 'Duplicate page'))}
       </div>
       ${pages.length > 1 ? `<details><summary>Delete current page</summary>
-        ${form(`<label>Type delete to confirm<input name="confirm" required></label>${button('delete', 'Delete page permanently')}`)}
+        ${form(`<label>Move remaining frames to<select name="destination">
+          <option value="">Choose a page if needed</option>
+          ${pages.filter(page => page.id !== active.id).map(page => `<option value="${page.id}">${escape(page.title)}</option>`).join('')}
+        </select></label><label>Type delete to confirm<input name="confirm" required></label>${button('delete', 'Delete page permanently')}`)}
       </details>` : ''}
     ` : ''}
   </details>`
 }
 
+function frameControls(canvasId: string, active: Page, pages: Page[], frame?: Frame) {
+  const path = `/canvas/${canvasId}/frames`
+  const page = `<input type="hidden" name="page" value="${active.id}">`
+  const target = frame ? `<input type="hidden" name="frame" value="${frame.id}">
+    <input type="hidden" name="revision" value="${frame.revision}">` : ''
+  const form = (action: string, content: string) => `<form action="${path}" method="post">
+    ${target}<input type="hidden" name="action" value="${action}">${content}</form>`
+  return `<section class="canvas-access frame-controls"><h2>Frames</h2>
+    ${form('create', page + '<label>New frame name<input name="title" maxlength="120" required></label><button type="submit">Add frame</button>')}
+    ${frame ? `<h3>${escape(frame.title)}</h3>
+      ${frame.locked ? `<p>This frame is locked.</p>${form('unlock', '<button type="submit">Unlock frame</button>')}` : `
+        ${form('edit', `<label>Frame name<input name="title" value="${escape(frame.title)}" maxlength="120" required></label>
+          <div class="frame-geometry">
+            ${[['x', 'X', frame.x], ['y', 'Y', frame.y], ['width', 'Width', frame.width],
+              ['height', 'Height', frame.height], ['rotation', 'Rotation', frame.rotation]].map(([key, label, value]) =>
+              `<label>${label}<input name="${key}" value="${value}" type="number" step="any" required></label>`).join('')}
+            <label>Fill<input name="fill" type="color" value="${escape(frame.fill)}"></label>
+          </div>
+          <label>HTML and CSS source<textarea name="source" rows="8" spellcheck="false">${escape(frame.source)}</textarea></label>
+          <button type="submit">Save frame</button>`)}
+        ${pages.length > 1 ? form('transfer', `<label>Destination page<select name="page" required>
+          ${pages.filter(page => page.id !== active.id).map(page => `<option value="${page.id}">${escape(page.title)}</option>`).join('')}
+        </select></label><button type="submit">Move frame to page</button>`) : ''}
+        <div class="page-order">${form('lock', '<button type="submit">Lock frame</button>')}
+          ${form(frame.hidden ? 'show' : 'hide', `<button type="submit">${frame.hidden ? 'Show frame' : 'Hide frame'}</button>`)}
+        </div>
+        <details><summary>Delete frame</summary>
+          ${form('delete', '<label>Type delete to confirm<input required name="confirm"></label><button type="submit">Delete frame permanently</button>')}
+        </details>
+      `}
+    ` : ''}
+  </section>`
+}
+
+function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummary[], selected?: Frame) {
+  const background = page?.background ? ` data-page-background="${escape(page.background)}"` : ''
+  if (!frames.some(frame => !frame.hidden)) {
+    return `<div class="board"${background}><div class="blank-frame">${escape(page?.title ?? 'Canvas')}</div></div>`
+  }
+  return `<div class="board frame-board"${background}><div class="frame-stage">
+    ${frames.filter(frame => !frame.hidden).map(frame =>
+      `<figure class="stage-frame${selected?.id === frame.id ? ' selected-frame' : ''}"
+        data-frame-position="${[frame.x, frame.y, frame.width, frame.height, frame.rotation].join(',')}">
+        <figcaption><a href="/canvas/${canvasId}?page=${frame.page_id}&amp;frame=${frame.id}">${escape(frame.title)}</a></figcaption>
+        <iframe sandbox title="${escape(frame.title)} preview" width="${frame.width}" height="${frame.height}"
+          src="/canvas/${canvasId}/frames/${frame.id}/preview" loading="lazy"></iframe>
+      </figure>`).join('')}
+  </div></div>`
+}
+
 export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, options: {
   error?: string, pendingTitle?: string, members?: CanvasMember[], accessOpen?: boolean,
   shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[], comments?: CanvasComment[], publication?: boolean,
-  activePage?: Page, pageRevision?: number, unavailableTarget?: boolean,
+  activePage?: Page, pageRevision?: number, unavailableTarget?: boolean, frames?: FrameSummary[], selectedFrame?: Frame,
 } = {}) {
   const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces, comments = [], publication } = options
   const active = options.activePage ?? canvas.pages[0]
+  const frames = options.frames ?? []
+  const editable = canvas.role === 'owner' || canvas.role === 'edit'
+  const frameList = frames.length ? `<h2>Frames</h2><ul class="pages">${frames.map(frame =>
+    `<li><a href="/canvas/${canvas.id}?page=${frame.page_id}&amp;frame=${frame.id}"${frame.id === options.selectedFrame?.id ? ' aria-current="true"' : ''}>
+      ${escape(frame.title)}${frame.hidden ? ' (hidden)' : ''}</a></li>`).join('')}</ul>` : ''
   const sidebar = `<h2>Pages</h2><ul class="pages">${canvas.pages.map(page =>
-    `<li><a href="/canvas/${canvas.id}?page=${page.id}"${page.id === active?.id ? ' aria-current="page"' : ''}>${escape(page.title)}</a></li>`).join('')}</ul>`
+    `<li><a href="/canvas/${canvas.id}?page=${page.id}"${page.id === active?.id ? ' aria-current="page"' : ''}>${escape(page.title)}</a></li>`).join('')}</ul>${frameList}`
   return shell(canvas.title, name, `<main id="main" class="canvas" data-live-canvas="${canvas.role}" aria-label="${escape(canvas.title)}">
     <div class="canvas-toolbar">
       <h1>${escape(canvas.title)}</h1>
@@ -380,8 +439,9 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
         <button type="submit">Move canvas</button>
       </form></details>` : ''}
     ${options.unavailableTarget ? '<p role="status">That design target is unavailable. Showing the closest available page.</p>' : ''}
-    <div class="board"${active?.background ? ` data-page-background="${escape(active.background)}"` : ''}><div class="blank-frame">${escape(active?.title ?? 'Canvas')}</div></div>
-    ${typeof options.pageRevision === 'number' && (canvas.role === 'owner' || canvas.role === 'edit')
+    ${pageBoard(canvas.id, active, frames, options.selectedFrame)}
+    ${editable && active ? frameControls(canvas.id, active, canvas.pages, options.selectedFrame) : ''}
+    ${typeof options.pageRevision === 'number' && editable
       ? pageTools(canvas.id, canvas.pages, active, options.pageRevision) : ''}
     ${commentPanel(canvas, `/canvas/${canvas.id}`, comments)}
     <details class="canvas-access"><summary>Canvas actions</summary>

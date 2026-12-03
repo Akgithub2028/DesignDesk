@@ -125,3 +125,5 @@ AC-ACC-02 passed its independent recovery and signed-provider fixtures. Native h
 AC-APP-01 passed in the independent browser discovery fixture. It covers invited and private results, an unavailable workspace during search, recoverable empty results and saved view preferences.
 
 CAN-01 and CAN-02 now have independent HTTP and Chromium evidence for source/copy isolation, nested page fallback, persisted page backgrounds and stale page-order denial. Full acceptance also needs frame transfer, undo and prototype reference remapping.
+
+CAN-02 stale page ordering and identity-preserving frame transfer passed the HTTP design fixture. CAN-04 source and geometry persistence, lock enforcement, source budget and preview containment have HTTP and Chromium evidence. Streaming arbitration remains open.
