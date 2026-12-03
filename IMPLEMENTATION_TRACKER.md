@@ -2,7 +2,7 @@
 
 The 67 reconciled entries include 66 snapshot-evidenced requirements and one explicit hosted-only scope record. Every row links to its GitHub issue and uses the supplied dependency text. Related dependencies can be delivered in smaller increments as described in the [specification review](docs/SPECIFICATION_REVIEW.md).
 
-OPS-01 was verified and merged with M1. ACC-01 has password-path fixture evidence in M2. Five other features have tested partial implementations, 58 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
+OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. Four other features have tested partial implementations, 58 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
@@ -70,6 +70,6 @@ OPS-01 was verified and merged with M1. ACC-01 has password-path fixture evidenc
 | OPS-03 | [#74](https://github.com/Akgithub2028/DesignDesk/issues/74) | M6 | P1 | OPS-01, OPS-02. | Pending | Unrun. |
 | PRT-01 | [#31](https://github.com/Akgithub2028/DesignDesk/issues/31) | M3 | P1 | CAN-02, CAN-04. | Pending | Unrun. |
 | PRT-02 | [#32](https://github.com/Akgithub2028/DesignDesk/issues/32) | M3 | P1 | PRT-01, COL-02, COL-03. | Pending | Unrun. |
-| WSP-01 | [#15](https://github.com/Akgithub2028/DesignDesk/issues/15) | M2 | P1 | ACC-01, CAN-01, COL-01, WSP-03. | Teams, Owner/Admin/Member roles, verified email invitations, scoped editing and workspace deletion. Billed-seat limits follow WSP-03. | HTTP verified invite matching, privilege boundaries, access loss and canvas preservation. Chromium workspace creation passed. |
+| WSP-01 | [#15](https://github.com/Akgithub2028/DesignDesk/issues/15) | M2 | P1 | ACC-01, CAN-01, COL-01, WSP-03. | Teams, Owner/Admin/Member roles, verified email invitations, scoped editing and workspace deletion. Billed-seat limits follow WSP-03. | AC-WSP-01 passed. HTTP verified case-insensitive invite matching, privilege boundaries, access loss and canvas preservation. Chromium workspace creation passed. |
 | WSP-02 | [#16](https://github.com/Akgithub2028/DesignDesk/issues/16) | M2 | P1 | COL-01, COL-06, WSP-01, LIB-03. | Workspace-wide link controls, policy-aware canvas moves and a saved publisher restriction. Gallery, library enforcement and live revocation remain. | HTTP verified revocation and non-revival, including moves. Chromium verified guest-link denial after a policy change. |
 | WSP-03 | [#71](https://github.com/Akgithub2028/DesignDesk/issues/71) | M5 | P2 | WSP-01, WSP-02, Stripe. | Pending | Unrun. |

@@ -1,5 +1,13 @@
 # Development status
 
+## 4 December 2026 · M2 identity and sharing increment
+
+- **Delivery scope** PR #77 delivers the verified password flow (ACC-01 #11), canvas roles and HTTP sharing (COL-01 #12), team membership (WSP-01 #15), and HTTP workspace link policy (WSP-02 #16). M0 and M1 are closed. M2 remains open and its later gates include account recovery and linking (#13), account lifecycle (#14), and the remaining collaboration and workspace policy acceptance cases.
+- **Acceptance** AC-ACC-01 passed against local HTTP, Chromium and loopback SMTP fixtures. AC-WSP-01 passed with case-insensitive invitation matching after verification and immediate membership revocation. Provider sign-in and billed-seat enforcement are tracked separately. COL-01 and WSP-02 remain open for comment/live revocation and gallery/library policy enforcement.
+- **Verification** Fresh `npm ci`, `npm run lint`, `npm run typecheck`, `npm test` (9 tests), `npm run test:browser` (5 Chromium journeys), and `npm audit --audit-level=high` (zero reported vulnerabilities) passed on the reviewed M2 code.
+- **Project** The repository-scoped board query returned 77 items. GitHub denied the Status mutation despite reporting update capability, so milestone issues and pull requests record progress.
+- **Next** Implement the ACC-02 #13 password reset slice with a single-use proof, neutral request responses and session revocation. Keep provider linking open until independently verified.
+
 ## 4 December 2026 · M2 workspaces and link policy
 
 - **WSP-01 [#15](https://github.com/Akgithub2028/DesignDesk/issues/15)** implemented workspace creation, Owner/Admin/Member roles, pending invitations matched after email verification, canvas creation and moves, membership revocation, and canvas preservation on workspace deletion. Billed seats remain in WSP-03. The owner shares signup instructions separately.

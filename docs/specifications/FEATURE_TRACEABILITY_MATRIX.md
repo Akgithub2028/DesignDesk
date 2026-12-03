@@ -107,3 +107,5 @@ Selection totals were 285 passing tests in 23 server/unit files, 15 passing test
 Use the [implementation tracker](../../IMPLEMENTATION_TRACKER.md) for the current issue, roadmap phase, implementation state and independent DesignDesk test result for every ID. See the [test report](../../TEST_REPORT.md) for actual commands, conditions and remaining coverage.
 
 The M2 HTTP and browser checks cover direct and link-only canvas access, verified workspace invitation matching, and link invalidation on policy changes or canvas moves. Review COL-01, WSP-01 and WSP-02 in the tracker for the remaining live, billing, gallery and library acceptance cases.
+
+PR #77 verified AC-ACC-01 (password path) and AC-WSP-01 with independent HTTP and Chromium fixtures. The [test report](../../TEST_REPORT.md) records the workspace policy and link-role coverage for the partial AC-COL-01 and AC-WSP-02 implementations.
