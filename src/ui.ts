@@ -97,6 +97,21 @@ export function identityPage(name: string, email: string, hasAvatar: boolean, ca
     <a href="/">Back to canvases</a></main>`)
 }
 
+export function nativeSignInPage(email: string, approved = false, error?: string) {
+  return html('Connect native client', `<header class="topbar">${brand}</header>
+    <main id="main" class="auth-form"><h1>Connect native client</h1>
+      ${approved ? '<p role="status">Client approved. Return to the app that displayed your code.</p>' : `
+      <p>Connect a client as ${escape(email)}. Enter the code shown in the app you opened. The client can read your account and find canvases you can access.</p>
+      ${feedback(error)}
+      <form method="post" action="/native/signin">
+        <label>Client code<input name="code" maxlength="10" autocapitalize="characters" autocomplete="off" required></label>
+        <label>Current password<input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary" type="submit">Approve client</button>
+      </form>`}
+      <a href="/">Back to canvases</a>
+    </main>`)
+}
+
 export function confirmEmailPage(email: string | undefined) {
   return html('Confirm email change', `<header class="topbar">${brand}</header>
     <main id="main" class="auth-form"><h1>Confirm email change</h1>

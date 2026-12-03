@@ -49,3 +49,9 @@ Authorized accounts can list recent comments at `GET /api/v1/canvas/:id/comments
 ### Gallery listings and policy
 
 `GET /api/v1/gallery` lists canvas titles explicitly published by their owners. `POST /api/v1/canvas/:id/publication` accepts `publish` or `unpublish` as its action. Listing conveys no direct canvas access. Disabling links or moving a canvas into a restricted workspace withdraws its listing permanently until an authorized new publication. Workspace responses include `can_publish_library` computed from current membership and publisher policy. Component releases and gallery copies are tracked separately.
+
+### Native browser sign-in
+
+The native client starts at `POST /api/v1/native/challenges`. Show the returned `code` and open `verificationUri` on the same instance. The signed-in user enters the code and confirms their password there. Keep the returned `proof` in the native process. Poll `POST /api/v1/native/exchange` with `{ "proof": "…" }` at the returned interval while approval is pending. The challenge lasts five minutes and can be exchanged once.
+
+The exchanged bearer token lasts one hour and is accepted by `GET /api/v1/native/session`, `GET /api/v1/native/canvases`, and `POST /api/v1/native/logout`. It cannot be used as a browser cookie or for canvas writes. Avoid logging proofs and bearer tokens.

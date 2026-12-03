@@ -45,3 +45,7 @@ Nine Node tests and five Chromium journeys passed. The HTTP tests verified case-
 ## M2 password recovery
 
 On 4 December 2026, lint and type checking passed. The Node suite compiled the application and passed 10 tests. The loopback SMTP fixture checked the reset message and proof URL. The recovery challenge survived reopening SQLite, and only one of two concurrent requests could consume it. The Chromium suite passed six journeys. The recovery journey covered neutral responses for unknown, pending and verified addresses, resend throttling, expiry, wrong Origin, short passwords, replay, existing-session revocation and sign-in with the replacement password. The tests used synthetic accounts and local mail fixtures. Live SMTP and provider identity linking remain unverified.
+
+## M2 acceptance verification
+
+Lint, type checking, build, 13 Node tests and seven Chromium journeys passed. The M2 fixtures cover signed OpenID Connect claims, account and avatar isolation, proof expiry and replay, deletion rollback, verified address change, guest disconnection with durable editor access, workspace publication policy, and device approval from a browser. A second isolated instance rejects the first instance's native challenge and bearer token. Live mail and identity deployments and packaged native clients require release validation.

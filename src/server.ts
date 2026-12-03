@@ -9,6 +9,7 @@ import { createCanvases } from './canvases.js'
 import type { Config } from './config.js'
 import { verifyWritable } from './database.js'
 import { json, readBody, readBytes, RequestError, send } from './http.js'
+import { createNativeAuth } from './native-auth.js'
 import { createGallery } from './gallery.js'
 import { createProfiles } from './profile.js'
 import { createOidc } from './oidc.js'
@@ -16,7 +17,7 @@ import type { CustomFetch } from 'openid-client'
 import { createMailer } from './mail.js'
 import { canManageWorkspace, createWorkspaces } from './workspaces.js'
 import type { SendVerificationMail } from './mail.js'
-import { identityPage, confirmEmailPage, galleryPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
+import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const liveScript = readFileSync(new URL('../../public/canvas-live.js', import.meta.url), 'utf8')
@@ -32,7 +33,7 @@ const moveRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/move$/
 const returnRoute = /^\/(?:canvas|workspace)\/[a-f0-9-]{36}$/
 
 function returnPath(value: unknown) {
-  return typeof value === 'string' && (value === '/workspace' || value === '/gallery' || returnRoute.test(value) || shareRoute.test(value)) ? value : '/'
+  return typeof value === 'string' && (value === '/workspace' || value === '/gallery' || value === '/native/signin' || returnRoute.test(value) || shareRoute.test(value)) ? value : '/'
 }
 
 function redirect(response: ServerResponse, location: string) {
@@ -47,6 +48,7 @@ function html(response: ServerResponse, text: string, status = 200) {
 export function createApp(database: DatabaseSync, config: Config, options: {
   sendVerification?: SendVerificationMail, sendPasswordReset?: SendVerificationMail, sendEmailChange?: SendVerificationMail, now?: () => number, fetchIdentityProvider?: CustomFetch,
 } = {}) {
+  const nativeAuth = createNativeAuth(database, options.now)
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
   const profiles = createProfiles(database, config, options.now)
   const accounts = createAccounts(database, config, options.now)
@@ -119,6 +121,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const api = path.startsWith('/api/')
     const method = request.method
     const post = method === 'POST'
+    const nativePublic = path === '/api/v1/native/challenges' || path === '/api/v1/native/exchange'
+    const nativeLogout = path === '/api/v1/native/logout'
 
     if (method === 'GET') {
       if (path === '/health/live') return json(response, 200, { status: 'ok' })
@@ -132,7 +136,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
       if (path === '/assets/canvas-live.js') return send(response, 200, 'text/javascript', liveScript)
       if (path === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
-    } else if (post && request.headers.origin !== config.origin.origin) {
+    } else if (post && request.headers.origin !== config.origin.origin &&
+        !(request.headers.origin === undefined && (nativePublic || nativeLogout))) {
       throw new RequestError(403, 'ORIGIN_DENIED', 'This submission must come from the DesignDesk origin.')
     }
 
@@ -144,6 +149,41 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const confirmed = await accounts.signIn({ email: account.email, password }, address)
       if (confirmed.id !== accounts.find(token)?.id || confirmed.verificationNext !== undefined) {
         throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in again to manage your account.')
+      }
+    }
+
+    if (nativePublic && post) {
+      if (path === '/api/v1/native/challenges') {
+        return json(response, 201, { ...nativeAuth.start(address), verificationUri: new URL('/native/signin', config.origin).href })
+      }
+      const fields = await readBody(request)
+      const grant = nativeAuth.exchange(fields.proof)
+      return grant ? json(response, 200, grant) : json(response, 202, { status: 'pending' })
+    }
+
+    if ((path === '/api/v1/native/session' && method === 'GET') ||
+        (path === '/api/v1/native/canvases' && method === 'GET') || (nativeLogout && post)) {
+      const native = nativeAuth.find(request.headers.authorization)
+      if (!native) throw new RequestError(401, 'NATIVE_SESSION_REQUIRED', 'Connect your native client to continue.')
+      if (nativeLogout) {
+        nativeAuth.end(request.headers.authorization)
+        return json(response, 200, { signedOut: true })
+      }
+      if (path === '/api/v1/native/session') return json(response, 200, { account: native })
+      return json(response, 200, { canvases: canvases.list(native.id, (url.searchParams.get('q') ?? '').trim()) })
+    }
+
+    if (path === '/native/signin' && (method === 'GET' || post)) {
+      if (!account) return redirect(response, '/signin?next=%2Fnative%2Fsignin')
+      if (method === 'GET') return html(response, nativeSignInPage(account.email))
+      const fields = await readBody(request)
+      try {
+        await confirmPassword(fields.password)
+        nativeAuth.approve(account.id, fields.code)
+        return html(response, nativeSignInPage(account.email, true))
+      } catch (error) {
+        if (!(error instanceof RequestError)) throw error
+        return html(response, nativeSignInPage(account.email, false, error.message), error.status)
       }
     }
 
