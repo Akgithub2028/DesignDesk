@@ -1,3 +1,4 @@
+import type { Guide } from './guides.js'
 import type { Frame, FrameSummary } from './frames.js'
 import type { Publication } from './gallery.js'
 import { canComment } from './comments.js'
@@ -364,6 +365,7 @@ function frameControls(canvasId: string, active: Page, pages: Page[], frame?: Fr
               `<label>${label}<input name="${key}" value="${value}" type="number" step="any" required></label>`).join('')}
             <label>Fill<input name="fill" type="color" value="${escape(frame.fill)}"></label>
           </div>
+          <label class="snap-toggle"><input type="checkbox" name="snap"> Snap position to guides</label>
           <label>HTML and CSS source<textarea name="source" rows="8" spellcheck="false">${escape(frame.source)}</textarea></label>
           <button type="submit">Save frame</button>`)}
         ${pages.length > 1 ? form('transfer', `<label>Destination page<select name="page" required>
@@ -408,12 +410,23 @@ function frameReview(canvasId: string, frame: Frame, history: { revision: number
   </section>`
 }
 
-function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummary[], selected?: Frame) {
+function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummary[], guides: Guide[], selected?: Frame) {
   const background = page?.background ? ` data-page-background="${escape(page.background)}"` : ''
-  if (!frames.some(frame => !frame.hidden)) {
+  if (!guides.length && !frames.some(frame => !frame.hidden)) {
     return `<div class="board"${background}><div class="blank-frame">${escape(page?.title ?? 'Canvas')}</div></div>`
   }
-  return `<div class="board frame-board"${background}><div class="frame-stage">
+  return `<div data-viewport>
+    <div class="viewport-controls" aria-label="Canvas view" role="group">
+      <button type="button" data-zoom="out">Zoom out</button>
+      <output data-zoom-level aria-label="Zoom level">100%</output>
+      <button type="button" data-zoom="in">Zoom in</button>
+      <button type="button" data-zoom="reset">Actual size</button>
+      <button type="button" data-zoom="fit">Fit page</button>
+      ${selected && !selected.hidden ? '<button type="button" data-zoom="selection">Fit frame</button>' : ''}
+      <button type="button" data-pan aria-pressed="false">Pan</button>
+    </div>
+    <div class="board frame-board" tabindex="0" aria-label="Canvas viewport"${background}><div class="frame-stage">
+    ${guides.map(guide => `<div class="canvas-guide guide-${guide.axis}" data-guide="${guide.axis},${guide.position}" aria-hidden="true"></div>`).join('')}
     ${frames.filter(frame => !frame.hidden).map(frame =>
       `<figure class="stage-frame${selected?.id === frame.id ? ' selected-frame' : ''}"
         data-frame-position="${[frame.x, frame.y, frame.width, frame.height, frame.rotation].join(',')}">
@@ -421,18 +434,33 @@ function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummar
         <iframe sandbox title="${escape(frame.title)} preview" width="${frame.width}" height="${frame.height}"
           src="/canvas/${canvasId}/frames/${frame.id}/preview" loading="lazy"></iframe>
       </figure>`).join('')}
-  </div></div>`
+  </div></div></div><script src="/assets/canvas-viewport.js" defer></script>`
+}
+
+function guideTools(canvasId: string, page: Page, revision: number, guides: Guide[]) {
+  const form = (content: string) => `<form action="/canvas/${canvasId}/pages" method="post">
+    <input type="hidden" name="page" value="${page.id}"><input type="hidden" name="revision" value="${revision}">${content}</form>`
+  return `<details class="canvas-access page-tools"><summary>Guides</summary>
+    ${form(`<label>Guide axis<select name="axis"><option value="x">Vertical</option><option value="y">Horizontal</option></select></label>
+      <label>Guide position<input name="position" type="number" step="any" min="-8192" max="8192" required></label>
+      <button name="action" value="add-guide">Add guide</button>`)}
+    ${guides.length ? `<ul class="pages">${guides.map(guide => `<li>
+      ${form(`<input type="hidden" name="guide" value="${guide.id}">
+        <button name="action" value="delete-guide">Remove ${guide.axis === 'x' ? 'vertical' : 'horizontal'} guide at ${guide.position}</button>`)}</li>`).join('')}</ul>
+      ${form('<button name="action" value="undo-guide">Undo my last guide</button>')}` : ''}
+  </details>`
 }
 
 export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, options: {
   error?: string, pendingTitle?: string, members?: CanvasMember[], accessOpen?: boolean,
   shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[], comments?: CanvasComment[], publication?: boolean,
   activePage?: Page, pageRevision?: number, unavailableTarget?: boolean, frames?: FrameSummary[], selectedFrame?: Frame,
-  history?: Parameters<typeof frameReview>[2], reversals?: { undo: boolean, redo: boolean },
+  guides?: Guide[], history?: Parameters<typeof frameReview>[2], reversals?: { undo: boolean, redo: boolean },
 } = {}) {
   const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces, comments = [], publication } = options
   const active = options.activePage ?? canvas.pages[0]
   const frames = options.frames ?? []
+  const guides = options.guides ?? []
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const frameList = frames.length ? `<h2>Frames</h2><ul class="pages">${frames.map(frame =>
     `<li><a href="/canvas/${canvas.id}?page=${frame.page_id}&amp;frame=${frame.id}"${frame.id === options.selectedFrame?.id ? ' aria-current="true"' : ''}>
@@ -468,7 +496,8 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
         <button type="submit">Move canvas</button>
       </form></details>` : ''}
     ${options.unavailableTarget ? '<p role="status">That design target is unavailable. Showing the closest available page.</p>' : ''}
-    ${pageBoard(canvas.id, active, frames, options.selectedFrame)}
+    ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame)}
+    ${editable && active && typeof options.pageRevision === 'number' ? guideTools(canvas.id, active, options.pageRevision, guides) : ''}
     ${editable && active ? frameControls(canvas.id, active, canvas.pages, options.selectedFrame) : ''}
     ${options.selectedFrame ? frameReview(canvas.id, options.selectedFrame, options.history ?? [], editable, options.reversals) : ''}
     ${typeof options.pageRevision === 'number' && editable

@@ -118,3 +118,14 @@ aside h2 { padding: 1.5rem .65rem .35rem; font-size: .9rem; }
 .frame-controls label { display: grid; gap: .35rem; }
 .frame-geometry { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: .6rem; margin-block: .65rem; }
 .frame-controls textarea { width: 100%; font-family: ui-monospace, monospace; resize: vertical; }
+.viewport-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; margin-block: .6rem; }
+.viewport-controls output { min-width: 3rem; text-align: center; font-variant-numeric: tabular-nums; }
+.frame-board { touch-action: none; overscroll-behavior: contain; }
+.frame-board.is-panning { cursor: grab; }
+.frame-board.is-panning:active { cursor: grabbing; }
+.frame-board.is-panning .stage-frame a { pointer-events: none; }
+.stage-frame iframe { pointer-events: none; }
+.canvas-guide { position: absolute; z-index: 2; pointer-events: none; border-color: #465ccc; border-style: dashed; border-width: 0; }
+.guide-x { height: 100%; top: 0; border-left-width: 1px; }
+.guide-y { width: 100%; left: 0; border-top-width: 1px; }
+.frame-controls .snap-toggle { display: flex; align-items: center; gap: .45rem; margin-block: .6rem; }

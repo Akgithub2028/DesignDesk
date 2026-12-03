@@ -55,3 +55,5 @@ Lint, type checking, build, 13 Node tests and seven Chromium journeys passed. Th
 Independent Chromium journeys cover invited discovery, removed-workspace fallback, saved views, active page links, canvas duplication and frame editing. The HTTP design fixture verifies stale page and frame conflicts, access isolation, last-page policy, source size limits and preview isolation. It confirms frame transfer preserves identity, deletion preserves explicitly relocated frames, and a copy's pages and frame content survive source deletion and process restart. The local suite passed 14 Node tests and ten Chromium journeys.
 
 Frame history tests verify authorization, missing revision handling, recovery of the previously current source, and preservation of placement on restore. Approval tests verify stale-write denial and status after moves or design changes. Local verification covered 14 Node tests and ten Chromium journeys.
+
+Viewport verification adds a browser check for zoom anchoring, keyboard pan, saved guides, snapping and undo. The HTTP design fixture checks stale guide reversal and confirms snapping stops after the guide is removed.

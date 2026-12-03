@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · Viewport and page guides
+
+- **CAN-03 #20** adds local pan, keyboard navigation, zoom around the pointer or viewport center, touch pinch, and fitting the page or selected frame. View changes leave the saved design unchanged.
+- **CAN-03 #20 / CAN-08 #25** add persisted page guides, opt-in frame origin snapping and undo of the latest personal guide addition. Removing the guide leaves the committed frame geometry intact. Rulers, measurement and guide drag cancellation remain.
+- **Verification** lint, typecheck, build, 14 Node tests and ten Chromium journeys passed. The viewport fixture checks zoom anchoring, keyboard pan, snapping and guide undo.
+
 ## 4 December 2026 · Personal frame undo and redo
 
 - **CAN-08 #25** can undo the current user's latest frame edit or restore and reapply that change. Reversal is revision-checked and preserves independently edited frames. Page, layer and guide history remain open.
