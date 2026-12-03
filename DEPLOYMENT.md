@@ -2,7 +2,7 @@
 
 The current development path uses Node.js 24 and a persistent SQLite file. Install with `npm ci`, build with `npm run build`, set a reviewed `.env` using `.env.example`, then start with `npm start`. Local defaults use loopback. The liveness endpoint is `/health/live`. Readiness at `/health/ready` probes the write transaction and returns 503 if storage cannot be used. Startup migrations run before listening.
 
-Production configuration requires a canonical HTTPS `APP_ORIGIN`, a persistent database path and TLS termination in a trusted proxy. Keep SQLite off ephemeral filesystems and use a single service instance. Take and verify a consistent SQLite backup before migrating, then rehearse restore in an isolated environment. A rollback after schema changes needs a compatible binary or a verified snapshot. Data recovery and production traffic gates remain unverified.
+Production configuration requires a canonical HTTPS `APP_ORIGIN`, a persistent database path and TLS termination in a trusted proxy. Keep SQLite off ephemeral filesystems and use a single service instance. Use the backup and restore procedure below before migrating. A rollback after schema changes needs a compatible binary or a verified snapshot. Production traffic gates remain unverified.
 
 A production design may put the browser tier on Vercel and route HTTPS to separate long-lived API/realtime and rendering/worker services. Budget for compute runtime, database storage and backups, object storage and egress, email delivery, model usage and render capacity. Exact costs depend on deployment region and load. There is no provisioned paid infrastructure. Multi-instance service, private asset delivery and isolated rendering require additional engineering and test evidence.
 
@@ -11,3 +11,16 @@ A production design may put the browser tier on Vercel and route HTTPS to separa
 Set `SMTP_URL` and `EMAIL_FROM` to enable verified registration. Production password signup requires both settings. Use `smtp://` with STARTTLS or `smtps://` with implicit TLS. Store credentials in the runtime secret store and URL-encode credentials embedded in the connection URL. The sender must be authorized by the relay. In local development only, an unauthenticated mail catcher on localhost can use `SMTP_LOCAL_PLAINTEXT=true`. No hosted mail provider is required for development.
 
 The verification window is 30 minutes. Users can sign in with their original credentials to request a replacement after a one-minute cooldown. SMTP failures preserve the pending account. Existing accounts keep their access and remain unverified unless they have explicitly proved their email address. Configure proxy and observability logs to omit query strings on `/verify-email`, where the link first arrives before a redirect to a clean URL. Live relay delivery, mailbox placement and operational recovery still need deployment validation.
+
+## Back up and restore SQLite
+
+Build the service, then run the storage commands as an operator with access to the deployment database and a private backup directory.
+
+```sh
+npm run storage -- backup ./data/designdesk.sqlite ./backups/designdesk-2026-12-04.sqlite
+npm run storage -- restore ./backups/designdesk-2026-12-04.sqlite ./data/restored.sqlite
+```
+
+The destination directory must already exist. The backup uses SQLite’s online backup API, so it captures committed WAL data while the service runs. Keep backup files in protected storage because they contain account and canvas data. The commands create a new file with owner-only permissions and reject existing destinations or SQLite sidecars. Restore migrates and checks the copy before publishing it. The backup file retains its original schema.
+
+To validate a recovery, start an isolated instance with the restored path, check `/health/ready`, sign in and reopen a known canvas. Stop the original service before switching its configured database path. Retain the previous database and its sidecar files together until you've verified the recovered instance. Deployment-specific recovery time, data loss targets and off-host backup scheduling remain operator decisions.

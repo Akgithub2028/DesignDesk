@@ -25,3 +25,7 @@ Verified email proof, recovery, OIDC, collaboration roles, editing, renderer iso
 On 4 December 2026, the clean dependency install, lint, type checking and compilation passed. The Node suite passed six tests, including a loopback SMTP delivery that checked the envelope recipient and proof link and configuration checks for secure production signup. Two Chromium journeys passed. The verification journey covered no session before proof, expiry, failed relay delivery and recovery, resend cooldown, wrong password, cross-origin rejection, an authorized return after verification, sign-out and proof replay. The existing unverified local development journey still passed. npm audit reported zero known advisories.
 
 The SMTP protocol test used a loopback mail catcher fixture. The browser journey injected a deterministic sender and clock. Deployment with a live relay, production TLS delivery and identity-provider flows remain unverified.
+
+## Self-hosting recovery
+
+The M1 suite passed six Node tests and one Chromium journey. The workspace suite verified a private canvas edit across restart. The storage CLI test captured committed canvas and page records from a live SQLite WAL, restored the original values after the source changed, rejected an overwrite and left a corrupt restore unpublished. A legacy snapshot kept its metadata and gained the current schema. A process test verified that a failed migration exits without listening. The readiness test confirmed that liveness stays available when the write probe fails.
