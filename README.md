@@ -1,5 +1,27 @@
 # DesignDesk
 
-Independent full-stack application under development. Product requirements must be supplied as the approved implementation-neutral handoff in `docs/specifications/` before application development begins.
+A collaborative workspace for designing and reviewing editable screens, under independent development. The first increment lets someone create an account, sign in, search their own canvases, create a private canvas with a starting page and rename it. Sign-out revokes the session. The remaining editor and collaboration workflows are tracked in the [implementation tracker](IMPLEMENTATION_TRACKER.md).
 
-Start with [AGENTS.md](AGENTS.md), [roadmap](docs/ROADMAP.md), [status](docs/STATUS.md) and [issues](https://github.com/Akgithub2028/DesignDesk/issues). No production functionality or deployment has been verified yet. Apache-2.0 is the intended release license, pending provenance and dependency review.
+## Run locally
+
+Use the Node version in `.nvmrc`.
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+Open localhost on port 3000. Local defaults keep the SQLite file under `data/`. Copy `.env.example` to `.env` to set a different origin, data path or signup policy. The workbench accepts password accounts without email verification in local development.
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npx playwright-core install chromium
+npm run test:browser
+```
+
+With a compatible system Chromium, set `CHROMIUM_PATH` for the browser check.
+
+See [AGENTS.md](AGENTS.md), [roadmap](docs/ROADMAP.md), [status](docs/STATUS.md), [architecture](ARCHITECTURE.md), [deployment](DEPLOYMENT.md) and [license audit](LICENSE_AUDIT.md). Apache-2.0 is the intended release license, pending final review.

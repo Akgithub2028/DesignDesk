@@ -5,7 +5,7 @@ import { createApp } from './server.js'
 process.umask(0o077)
 const config = readConfig(process.env)
 const database = openDatabase(config.databasePath)
-const server = createApp(database)
+const server = createApp(database, config)
 
 server.once('error', (error: NodeJS.ErrnoException) => {
   console.error(JSON.stringify({ event: 'listen_failed', code: error.code }))

@@ -34,7 +34,7 @@ test('migration retains records on restart and refuses a newer schema', t => {
 test('HTTP readiness checks storage and returns degraded status independently of liveness', async t => {
   const database = openDatabase(':memory:')
   t.after(() => database.close())
-  const server = createApp(database)
+  const server = createApp(database, readConfig({}))
   server.listen(0, '127.0.0.1')
   t.after(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())))
   await once(server, 'listening')
