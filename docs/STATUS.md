@@ -1,5 +1,12 @@
 # Development status
 
+## 4 December 2026 · Canvas and page lifecycle
+
+- **CAN-01 #18** adds copies for durable collaborators, owner-only confirmed deletion, and page-aware links that preserve an authorized return after sign-in. Copies receive fresh canvas and page IDs and remain independent after the source is deleted. Prototype reference remapping remains open.
+- **CAN-02 #19** adds page creation, renaming, backgrounds, duplication, deletion and ordering with a revision check at each write. An unavailable page falls back to the closest available page. The last page cannot be deleted. Frame transfer and undo remain open.
+- **Verification** lint, typecheck, build, HTTP tests for concurrent changes, access, source deletion and restart, and a Chromium page workflow passed.
+- **Next** CAN-04 #21 adds durable frame source and geometry. That enables the frame transfer edge for CAN-02 and starts the canvas editor.
+
 ## 4 December 2026 · M3 canvas discovery
 
 - **APP-01 #17** adds ownership and workspace filtering, recent/title sorting, and per-account grid/list preferences. An inaccessible or removed workspace resets to all accessible canvases and keeps the active search.

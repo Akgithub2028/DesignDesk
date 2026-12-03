@@ -2,6 +2,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { DiscoveryView } from './discovery.js'
 import { RequestError } from './http.js'
+import { canvasPageRevision, changePages, copyPages, listPages } from './pages.js'
+export type { Page } from './pages.js'
 import { createWorkspaces } from './workspaces.js'
 
 export type MemberRole = 'view' | 'comment' | 'edit'
@@ -11,7 +13,6 @@ export type Canvas = {
   workspace_id: string | null, manage_members: number,
 }
 export type CanvasMember = { id: string, name: string, email: string, role: MemberRole }
-export type Page = { id: string, title: string }
 
 function isMemberRole(value: unknown): value is MemberRole {
   return value === 'view' || value === 'comment' || value === 'edit'
@@ -46,9 +47,7 @@ export function createCanvases(database: DatabaseSync) {
 
   function get(accountId: string, id: string) {
     const canvas = getSummary(accountId, id)
-    const pages = database.prepare('SELECT id, title FROM pages WHERE canvas_id = ? ORDER BY position')
-      .all(id) as Page[]
-    return { ...canvas, pages }
+    return { ...canvas, pages: listPages(database, id), pageRevision: canvasPageRevision(database, id) }
   }
 
   function requireOwner(accountId: string, canvasId: string) {
@@ -95,9 +94,7 @@ export function createCanvases(database: DatabaseSync) {
 
   function getShared(token: string, accountId: string | undefined) {
     const canvas = getSharedSummary(token, accountId)
-    const pages = database.prepare('SELECT id, title FROM pages WHERE canvas_id = ? ORDER BY position')
-      .all(canvas.id) as Page[]
-    return { ...canvas, pages }
+    return { ...canvas, pages: listPages(database, canvas.id) }
   }
 
   function resolveWorkspace(accountId: string, value: unknown) {
@@ -221,13 +218,55 @@ export function createCanvases(database: DatabaseSync) {
         const workspace = resolveWorkspace(owner, workspaceInput)
         database.prepare('INSERT INTO canvases (id, owner_id, title, updated_at, workspace_id) VALUES (?, ?, ?, ?, ?)')
           .run(id, owner, name, Date.now(), workspace?.id ?? null)
-        database.prepare('INSERT INTO pages VALUES (?, ?, ?, 0)').run(randomUUID(), id, 'Page 1')
+        database.prepare('INSERT INTO pages (id, canvas_id, title, position) VALUES (?, ?, ?, 0)').run(randomUUID(), id, 'Page 1')
         database.exec('COMMIT')
       } catch (error) {
         database.exec('ROLLBACK')
         throw error
       }
       return get(owner, id)
+    },
+    copy(accountId: string, sourceId: string) {
+      const id = randomUUID()
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        const source = getSummary(accountId, sourceId)
+        database.prepare('INSERT INTO canvases (id, owner_id, title, updated_at) VALUES (?, ?, ?, ?)')
+          .run(id, accountId, source.title.slice(0, 113) + ' (copy)', Date.now())
+        copyPages(database, sourceId, id)
+        const result = get(accountId, id)
+        database.exec('COMMIT')
+        return result
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
+    },
+    delete(accountId: string, id: string) {
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        requireOwner(accountId, id)
+        database.prepare('DELETE FROM canvases WHERE id = ?').run(id)
+        database.exec('COMMIT')
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
+    },
+    editPages(accountId: string, id: string, fields: Record<string, unknown>) {
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        const canvas = getSummary(accountId, id)
+        if (canvas.role !== 'owner' && canvas.role !== 'edit') {
+          throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot make changes to pages.')
+        }
+        const result = changePages(database, id, fields)
+        database.exec('COMMIT')
+        return result
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
     },
     move(accountId: string, id: string, workspaceInput: unknown) {
       database.exec('BEGIN IMMEDIATE')

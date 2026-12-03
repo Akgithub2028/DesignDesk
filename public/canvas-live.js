@@ -1,3 +1,7 @@
+for (const board of document.querySelectorAll('[data-page-background]')) {
+  board.style.backgroundColor = board.dataset.pageBackground
+}
+
 const surface = document.querySelector('[data-live-canvas]')
 if (surface && typeof EventSource === 'function') {
   const stream = new EventSource(window.location.pathname + '/events')
