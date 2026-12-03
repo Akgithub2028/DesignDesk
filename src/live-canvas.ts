@@ -1,0 +1,46 @@
+import type { ServerResponse } from 'node:http'
+import type { Canvas } from './canvases.js'
+import { RequestError } from './http.js'
+
+export function createLiveCanvases() {
+  let connected = 0
+  return (response: ServerResponse, read: () => Canvas | { location: string } | undefined) => {
+    if (connected >= 64) throw new RequestError(503, 'LIVE_CAPACITY', 'Live canvas capacity is temporarily full.')
+    response.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-accel-buffering': 'no',
+      'x-content-type-options': 'nosniff',
+      'cross-origin-resource-policy': 'same-origin',
+    })
+    connected++
+    let last = ''
+    let ticks = 0
+    function update() {
+      try {
+        const canvas = read()
+        if (!canvas) {
+          response.end('event: revoked\ndata: {}\n\n')
+          return
+        }
+        if ('location' in canvas) {
+          response.end(`event: continue\ndata: ${JSON.stringify(canvas)}\n\n`)
+          return
+        }
+        const snapshot = JSON.stringify({ title: canvas.title, role: canvas.role })
+        const payload = snapshot === last ? ': keepalive\n\n' : `event: canvas\ndata: ${snapshot}\n\n`
+        last = snapshot
+        if (!response.write(payload) || ++ticks >= 600) response.end()
+      } catch {
+        response.end()
+      }
+    }
+    const timer = setInterval(update, 1000)
+    timer.unref()
+    response.once('close', () => {
+      clearInterval(timer)
+      connected--
+    })
+    update()
+  }
+}

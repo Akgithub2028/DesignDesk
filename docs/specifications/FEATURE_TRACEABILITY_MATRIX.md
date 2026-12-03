@@ -115,3 +115,5 @@ AC-ACC-02 password recovery has independent SMTP, database and Chromium evidence
 The browser linking portion of AC-ACC-02 now has a signed-provider HTTP fixture in `test/oidc.test.ts`. The fixture rejects unverified claims for an existing password account and accepts a matching verified identity after explicit linking.
 
 AC-ACC-03 has independent HTTP acceptance coverage in `test/profile.test.ts` for confirmed email replacement, collisions, account deletion and preservation of team and shared canvases.
+
+AC-COL-01 has browser acceptance coverage in `test/browser.test.ts` for guest write denial, commenter-only access and concurrent live link revocation. AC-WSP-02 now also has browser evidence for revoking a connected guest through workspace policy.
