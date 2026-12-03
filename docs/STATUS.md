@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · Workspace publication policy
+
+- **WSP-02 #16** disables active share links and removes existing gallery listings. Reenabling sharing leaves old links and listings inactive. Publication checks current workspace policy at the write, and moving into a restricted workspace removes previously exposed entries. Workspace responses expose the caller's current library publisher eligibility. Library release workflows remain LIB-03 #39.
+- **Verification** lint, typecheck, build, 12 Node tests and six Chromium journeys passed. The HTTP fixture verifies listing removal and denial, moving a listed canvas into a restricted team, no automatic relisting, and owner/admin/member policy boundaries. The browser fixture verifies active guest disconnection.
+- **Next** finish ACC-02 #13 browser-to-native authorization. Gallery previews and independent copies remain COL-06 #38.
+
 ## 4 December 2026 · Comment roles and live revocation
 
 - **COL-01 #12** added canvas-level comments with separate comment and edit permissions. The live view rechecks persisted role and workspace policy and stops serving a revoked link. An invited editor connected through that link can continue via the direct authorized route.

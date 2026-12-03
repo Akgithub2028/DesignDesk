@@ -6,6 +6,7 @@ type TeamRole = 'admin' | 'member'
 export type WorkspaceRole = 'owner' | TeamRole
 export type Workspace = {
   id: string, name: string, role: WorkspaceRole, allow_links: number, library_publishers: 'managers' | 'members',
+  can_publish_library: number,
 }
 export type WorkspaceMember = { id: string, name: string, email: string, role: TeamRole }
 export type WorkspaceInvite = { email: string, role: TeamRole }
@@ -29,7 +30,9 @@ export function applyVerifiedWorkspaceInvites(database: DatabaseSync, accountId:
 export function createWorkspaces(database: DatabaseSync) {
   const permitted = `
     SELECT w.id, w.name, w.allow_links, w.library_publishers,
-      CASE WHEN w.owner_id = @viewer THEN 'owner' ELSE m.role END AS role
+      CASE WHEN w.owner_id = @viewer THEN 'owner' ELSE m.role END AS role,
+      CASE WHEN w.owner_id = @viewer OR m.role = 'admin' OR (m.role = 'member' AND w.library_publishers = 'members')
+        THEN 1 ELSE 0 END AS can_publish_library
     FROM workspaces AS w LEFT JOIN workspace_members AS m
       ON m.workspace_id = w.id AND m.account_id = @viewer
     WHERE (w.owner_id = @viewer OR m.role IS NOT NULL)
@@ -140,8 +143,9 @@ export function createWorkspaces(database: DatabaseSync) {
         database.prepare('UPDATE workspaces SET allow_links = ?, library_publishers = ? WHERE id = ?')
           .run(Number(allowLinks), publishers, id)
         if (!allowLinks) {
-          database.prepare('DELETE FROM canvas_share_links WHERE canvas_id IN (SELECT id FROM canvases WHERE workspace_id = ?)')
-            .run(id)
+          for (const table of ['canvas_share_links', 'gallery_listings']) {
+            database.prepare(`DELETE FROM ${table} WHERE canvas_id IN (SELECT id FROM canvases WHERE workspace_id = ?)`).run(id)
+          }
         }
         database.exec('COMMIT')
       } catch (error) {

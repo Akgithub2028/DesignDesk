@@ -45,3 +45,7 @@ Workspace membership gives edit access to its canvases. Managers can administer 
 Authorized accounts can list recent comments at `GET /api/v1/canvas/:id/comments` or post a bounded `body` there with comment or edit access. The shared browser view supports the same action for signed-in link visitors with sufficient rights. Signed-out share views omit all discussion.
 
 `GET /canvas/:id/events` and `GET /share/:token/events` stream title and effective role over server-sent events. The stream periodically rechecks session and resource authorization. Revocation ends the stream and clears the browser canvas. An existing signed-in viewer with a durable grant can continue via the independent authorized canvas route.
+
+### Gallery listings and policy
+
+`GET /api/v1/gallery` lists canvas titles explicitly published by their owners. `POST /api/v1/canvas/:id/publication` accepts `publish` or `unpublish` as its action. Listing conveys no direct canvas access. Disabling links or moving a canvas into a restricted workspace withdraws its listing permanently until an authorized new publication. Workspace responses include `can_publish_library` computed from current membership and publisher policy. Component releases and gallery copies are tracked separately.

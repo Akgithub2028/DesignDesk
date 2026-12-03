@@ -228,6 +228,7 @@ export function createCanvases(database: DatabaseSync) {
         const workspace = resolveWorkspace(accountId, workspaceInput)
         if (workspace?.allow_links === 0) {
           database.prepare('DELETE FROM canvas_share_links WHERE canvas_id = ?').run(id)
+          database.prepare('DELETE FROM gallery_listings WHERE canvas_id = ?').run(id)
         }
         database.prepare('UPDATE canvases SET workspace_id = ?, updated_at = ? WHERE id = ?')
           .run(workspace?.id ?? null, Date.now(), id)

@@ -116,6 +116,7 @@ export function createProfiles(database: DatabaseSync, config: Config, now = Dat
             database.prepare('UPDATE canvases SET owner_id = ? WHERE id = ?').run(successor, canvas.id!)
             database.prepare('DELETE FROM canvas_members WHERE canvas_id = ? AND account_id = ?').run(canvas.id!, successor)
             database.prepare('DELETE FROM canvas_share_links WHERE canvas_id = ?').run(canvas.id!)
+            database.prepare('DELETE FROM gallery_listings WHERE canvas_id = ?').run(canvas.id!)
           } else {
             const shared = database.prepare('SELECT 1 FROM canvas_members WHERE canvas_id = ? AND account_id <> ?')
               .get(canvas.id!, id)
