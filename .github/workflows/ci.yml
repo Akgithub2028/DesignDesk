@@ -1,0 +1,29 @@
+name: DesignDesk checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Run browser tests
+        run: |
+          if command -v google-chrome >/dev/null; then
+            export CHROMIUM_PATH="$(command -v google-chrome)"
+          else
+            npx --no-install playwright-core install --with-deps chromium
+          fi
+          npm run test:browser

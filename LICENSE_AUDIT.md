@@ -1,0 +1,15 @@
+# License audit
+
+Apache-2.0 is the intended release license. Release review remains open.
+
+The new application is written from the functional handoff. The private provenance record is excluded. Initial UI uses system fonts, CSS and first-party markup, with no bundled stock graphics, third-party font files, templates or external trackers.
+
+The initial runtime uses Node's standard library with no installed npm production packages. TypeScript, ESLint, typescript-eslint, Playwright Core and Node declarations are development tools. Review all resolved licenses, their notices, the Node runtime distribution obligations and build/test tools before distributing any bundled artifacts. Validate installed results against the lockfile and re-review new asset, provider, renderer and native dependencies before adoption.
+
+The official license and final notice file are release deliverables contingent on completing that review.
+
+## Initial dependency scan
+
+The current lockfile lists 99 development dependency entries. Declared licenses are MIT, Apache-2.0, BlueOak-1.0.0, BSD-2-Clause, BSD-3-Clause and ISC. Playwright Core is an Apache-2.0 browser-test dependency. The local browser came from the environment. It is outside the application distribution. No dependency in the lockfile declares AGPL or another strong copyleft license. Preserve applicable notices when distributing tools, runtime binaries or artifacts that include them. This is a metadata and source-intake review, with artifact and notice review still open.
+
+GitHub Actions checkout and setup-node declare MIT licenses and are pinned by commit in CI. They are workflow tooling and are outside the application artifact.

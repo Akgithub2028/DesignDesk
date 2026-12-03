@@ -1,0 +1,107 @@
+# Feature traceability matrix
+
+Implementation and new-product tests are pending for every row. The reference evidence column identifies selected executed checks that cover some of the row. “Static” means repository evidence only. “Reported” means a capability is described without an inspectable public implementation. No product parity is claimed for the new implementation.
+
+| Feature | Priority and evidence | Requirements | Journey | Acceptance | Reference evidence |
+|---|---|---|---|---|---|
+| [ACC-01](FEATURE_INVENTORY.md#acc-01-registration-and-sessions) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-01 | AC-ACC-01 | R1, M |
+| [ACC-02](FEATURE_INVENTORY.md#acc-02-identity-recovery-and-account-linking) | P1 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-01 | AC-ACC-02 | R1, C10 (identity linking) |
+| [ACC-03](FEATURE_INVENTORY.md#acc-03-profile-email-and-deletion) | P1 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-01 | AC-ACC-03 | Static |
+| [ACC-04](FEATURE_INVENTORY.md#acc-04-appearance-and-interface-language) | P1 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-01, WF-15 | AC-ACC-04 | Static |
+| [ADM-01](FEATURE_INVENTORY.md#adm-01-instance-administration-and-support-viewing) | P1 / S | [Security](SECURITY_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-16 | AC-ADM-01 | C9 |
+| [ADM-02](FEATURE_INVENTORY.md#adm-02-instance-featuredefault-settings) | P2 / S | [Security](SECURITY_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-16 | AC-ADM-02 | Static |
+| [AI-01](FEATURE_INVENTORY.md#ai-01-prompt-intake-and-design-tasks) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-01 | Static |
+| [AI-02](FEATURE_INVENTORY.md#ai-02-context-roles-skills-and-design-memory) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-02 | Static |
+| [AI-03](FEATURE_INVENTORY.md#ai-03-live-generation-feedback-and-recovery) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-03 | Static |
+| [AI-04](FEATURE_INVENTORY.md#ai-04-model-accounts-catalog-and-usage-routing) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-04 | C15 (provider keys) |
+| [AI-05](FEATURE_INVENTORY.md#ai-05-desktop-agent-runner) | P2 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-05 | C15 (run state) |
+| [AI-06](FEATURE_INVENTORY.md#ai-06-isolated-subscription-worker-pilot) | P3 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-06 | Static |
+| [AI-07](FEATURE_INVENTORY.md#ai-07-mcp-tool-access-and-agent-identity) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-07 | C15 (consent and connections) |
+| [AI-08](FEATURE_INVENTORY.md#ai-08-image-search-generation-and-descriptions) | P2 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-08 | Static |
+| [APP-01](FEATURE_INVENTORY.md#app-01-home-and-canvas-discovery) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md) | WF-02 | AC-APP-01 | Static |
+| [APP-02](FEATURE_INVENTORY.md#app-02-welcome-and-product-feedback) | P2 / S | [Frontend](FRONTEND_REQUIREMENTS.md) | WF-02 | AC-APP-02 | Static |
+| [AUT-01](FEATURE_INVENTORY.md#aut-01-automation-definitions-and-triggers) | P2 / S | [Backend](BACKEND_REQUIREMENTS.md), [Api](API_REQUIREMENTS.md) | WF-13 | AC-AUT-01 | C5 |
+| [AUT-02](FEATURE_INVENTORY.md#aut-02-automation-execution-and-handoff) | P2 / S | [Backend](BACKEND_REQUIREMENTS.md), [Api](API_REQUIREMENTS.md) | WF-13 | AC-AUT-02 | C5 |
+| [CAN-01](FEATURE_INVENTORY.md#can-01-canvas-lifecycle-and-deep-links) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-02 | AC-CAN-01 | M |
+| [CAN-02](FEATURE_INVENTORY.md#can-02-pages-backgrounds-and-page-transfer) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-03 | AC-CAN-02 | R2 |
+| [CAN-03](FEATURE_INVENTORY.md#can-03-viewport-tools-and-spatial-navigation) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-03 | AC-CAN-03 | R3 |
+| [CAN-04](FEATURE_INVENTORY.md#can-04-frames-and-editable-documents) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-03 | AC-CAN-04 | C1 (approval-related edits), M |
+| [CAN-05](FEATURE_INVENTORY.md#can-05-draw-group-and-edit-graphics) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-03 | AC-CAN-05 | Static |
+| [CAN-06](FEATURE_INVENTORY.md#can-06-element-editing-and-typography) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-03 | AC-CAN-06 | R3 |
+| [CAN-07](FEATURE_INVENTORY.md#can-07-layers-selection-and-clipboard) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-03 | AC-CAN-07 | R3 |
+| [CAN-08](FEATURE_INVENTORY.md#can-08-undo-and-redo) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-03 | AC-CAN-08 | Static |
+| [CAN-09](FEATURE_INVENTORY.md#can-09-frame-history-restore-and-replay) | P1 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-03, WF-10 | AC-CAN-09 | Static |
+| [CLI-01](FEATURE_INVENTORY.md#cli-01-shell-client-and-conditional-file-synchronization) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-10, WF-15 | AC-CLI-01 | C7 (server contract only) |
+| [CLI-02](FEATURE_INVENTORY.md#cli-02-desktop-shell-and-editor-connectors) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-15 | AC-CLI-02 | Static |
+| [CLI-03](FEATURE_INVENTORY.md#cli-03-browser-capture-and-ai-client-packages) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-15 | AC-CLI-03 | Static |
+| [CLI-04](FEATURE_INVENTORY.md#cli-04-embedded-agent-client-previews) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-15 | AC-CLI-04 | Static |
+| [COL-01](FEATURE_INVENTORY.md#col-01-canvas-access-invitations-and-link-roles) | P0 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-04, WF-05 | AC-COL-01 | C2, M |
+| [COL-02](FEATURE_INVENTORY.md#col-02-realtime-editing-persistence-and-presence) | P0 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-04, WF-05 | AC-COL-02 | C2, R2 |
+| [COL-03](FEATURE_INVENTORY.md#col-03-pinned-threaded-comments-and-mentions) | P0 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-04, WF-05 | AC-COL-03 | R4 |
+| [COL-04](FEATURE_INVENTORY.md#col-04-activity-and-email-notifications) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-04, WF-05 | AC-COL-04 | Static |
+| [COL-05](FEATURE_INVENTORY.md#col-05-development-approval) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-10 | AC-COL-05 | C1 |
+| [COL-06](FEATURE_INVENTORY.md#col-06-community-gallery) | P2 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-11 | AC-COL-06 | Static |
+| [INT-01](FEATURE_INVENTORY.md#int-01-connection-lifecycle-and-provider-appearance) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-01 | C13 (selected providers) |
+| [INT-02](FEATURE_INVENTORY.md#int-02-linear-issue-context-and-delegation) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-02 | C13 (fixture) |
+| [INT-03](FEATURE_INVENTORY.md#int-03-slack-design-delegation-and-posting) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-03 | C13 (fixture) |
+| [INT-04](FEATURE_INVENTORY.md#int-04-meta-ad-creative-pull) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-04 | Static |
+| [INT-05](FEATURE_INVENTORY.md#int-05-outbound-signed-event-subscriptions) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-14 | AC-INT-05 | C6, C16 |
+| [IO-01](FEATURE_INVENTORY.md#io-01-asset-ingestion-and-exportable-media) | P1 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-01 | Static |
+| [IO-02](FEATURE_INVENTORY.md#io-02-file-import) | P1 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-02 | Static |
+| [IO-03](FEATURE_INVENTORY.md#io-03-website-capture-and-discovery) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-03 | Static |
+| [IO-04](FEATURE_INVENTORY.md#io-04-live-app-design-sync) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-04 | Static |
+| [IO-05](FEATURE_INVENTORY.md#io-05-repository-assisted-design-import) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-05 | C13 (app grant) |
+| [IO-06](FEATURE_INVENTORY.md#io-06-storybook-import-and-resynchronization) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-06 | C12 |
+| [IO-07](FEATURE_INVENTORY.md#io-07-image-pdf-and-source-export) | P1 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-10, WF-11 | AC-IO-07 | C14, M |
+| [IO-08](FEATURE_INVENTORY.md#io-08-hosted-specialist-design-file-bridges) | P3 / H | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | Outside scope | AC-IO-08 | Reported |
+| [IO-09](FEATURE_INVENTORY.md#io-09-repository-working-cards-and-authorized-source-context) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-09 | Static |
+| [LIB-01](FEATURE_INVENTORY.md#lib-01-design-tokens-themes-and-style-guide) | P1 / S | [Data](DATA_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-08 | AC-LIB-01 | C4 |
+| [LIB-02](FEATURE_INVENTORY.md#lib-02-reusable-components-and-instances) | P1 / S | [Data](DATA_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-08 | AC-LIB-02 | C4 |
+| [LIB-03](FEATURE_INVENTORY.md#lib-03-published-workspace-libraries) | P2 / S | [Data](DATA_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-08 | AC-LIB-03 | C12 |
+| [LIB-04](FEATURE_INVENTORY.md#lib-04-fonts-and-media-in-designs) | P1 / S | [Data](DATA_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-08 | AC-LIB-04 | Static |
+| [LIB-05](FEATURE_INVENTORY.md#lib-05-design-memory-and-guidelines) | P2 / S | [Data](DATA_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-08 | AC-LIB-05 | Static |
+| [MOB-01](FEATURE_INVENTORY.md#mob-01-native-ios-library-and-design-editing) | P2 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Api](API_REQUIREMENTS.md) | WF-15 | AC-MOB-01 | Static |
+| [MOB-02](FEATURE_INVENTORY.md#mob-02-native-android-library-and-design-editing) | P2 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Api](API_REQUIREMENTS.md) | WF-15 | AC-MOB-02 | Static |
+| [MOB-03](FEATURE_INVENTORY.md#mob-03-native-background-task-status) | P2 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Api](API_REQUIREMENTS.md) | WF-15 | AC-MOB-03 | C8 (server contract only) |
+| [OPS-01](FEATURE_INVENTORY.md#ops-01-self-host-lifecycle-and-runtime-configuration) | P0 / S | [Backend](BACKEND_REQUIREMENTS.md), [Non Functional](NON_FUNCTIONAL_REQUIREMENTS.md) | WF-16 | AC-OPS-01 | B1, M |
+| [OPS-02](FEATURE_INVENTORY.md#ops-02-browser-rendering-and-object-storage) | P1 / S | [Backend](BACKEND_REQUIREMENTS.md), [Non Functional](NON_FUNCTIONAL_REQUIREMENTS.md) | WF-16 | AC-OPS-02 | M (frame PNG only) |
+| [OPS-03](FEATURE_INVENTORY.md#ops-03-operations-visibility-and-safeguards) | P1 / S | [Backend](BACKEND_REQUIREMENTS.md), [Non Functional](NON_FUNCTIONAL_REQUIREMENTS.md) | WF-16 | AC-OPS-03 | M (process health only) |
+| [PRT-01](FEATURE_INVENTORY.md#prt-01-prototype-authoring) | P1 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Function](FUNCTIONAL_SPECIFICATION.md) | WF-07 | AC-PRT-01 | C3, R5 |
+| [PRT-02](FEATURE_INVENTORY.md#prt-02-prototype-player-and-review) | P1 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Function](FUNCTIONAL_SPECIFICATION.md) | WF-07 | AC-PRT-02 | C3, R5 |
+| [WSP-01](FEATURE_INVENTORY.md#wsp-01-team-workspaces-and-membership) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Api](API_REQUIREMENTS.md) | WF-06 | AC-WSP-01 | C11 |
+| [WSP-02](FEATURE_INVENTORY.md#wsp-02-workspace-policy) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Api](API_REQUIREMENTS.md) | WF-06 | AC-WSP-02 | C2 |
+| [WSP-03](FEATURE_INVENTORY.md#wsp-03-plans-billing-and-entitlements) | P2 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Api](API_REQUIREMENTS.md) | WF-06 | AC-WSP-03 | C11 |
+
+## Reference evidence keys
+
+| Key | Selected execution scope |
+|---|---|
+| B1 | Production browser bundle and developer companion packages built. |
+| C1 | Server approval tests. |
+| C2 | Server guest access and workspace link policy tests. |
+| C3 | Unit prototype tests. |
+| C4 | Server design token and component revision tests. |
+| C5 | Server automation tests. |
+| C6 | Unit webhook delivery tests. |
+| C7 | Server agent API tests. |
+| C8 | Server native activity permission/registration tests. |
+| C9 | Server administration tests. |
+| C10 | OIDC account-linking server tests. |
+| C11 | Workspace and payment server tests. |
+| C12 | Storybook import and workspace library server tests. |
+| C13 | Slack, Linear and GitHub app server tests with fixtures. |
+| C14 | PDF export server tests. |
+| C15 | Provider-key, local run state, MCP consent and connection tests. |
+| C16 | Webhook route unit tests. |
+| R1 | Browser authentication form tests. |
+| R2 | Browser page/canvas tests. |
+| R3 | Browser element inspector, clipboard, rich text and ruler tests. |
+| R4 | Browser comment thread layout tests. |
+| R5 | Browser prototype tests. |
+| M | Running production-build HTTP smoke with local fixture account, canvas/frame save/read, signed-out denial and PNG export. |
+
+Selection totals were 285 passing tests in 23 server/unit files, 15 passing tests in two additional unit files and 208 passing tests in eight Chromium files. The renderer smoke and browser tests used the environment-provided Chromium in a disposable command sandbox, with Chromium’s own sandbox disabled for these local fixtures after the default launch failed. External-provider deliveries, signed mobile/desktop apps, hosted-only features and full-suite results remain unverified.
+
+## DesignDesk implementation evidence
+
+Use the [implementation tracker](../../IMPLEMENTATION_TRACKER.md) for the current issue, roadmap phase, implementation state and independent DesignDesk test result for every ID. See the [test report](../../TEST_REPORT.md) for actual commands, conditions and remaining coverage.

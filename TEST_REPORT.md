@@ -1,0 +1,24 @@
+# DesignDesk test report
+
+Run on 4 December 2026 in Codex Cloud using Node.js 24.22.3 and a disposable SQLite database. The browser suite used the provided headless Chromium with a 390 × 844 touch viewport and synthetic identity and design data.
+
+| Check | Result |
+|---|---|
+| `npm ci` | Clean install passed |
+| `npm run lint` | Passed |
+| `npm run typecheck` | Passed |
+| `npm run build` via `npm test` | Passed |
+| `npm test` | 4 passed. Configuration, migration/reopen and unsupported schema, independent readiness, and private workspace integration |
+| `CHROMIUM_PATH=/usr/bin/chromium npm run test:browser` | 1 passed. Signup, create, keyboard rename, no horizontal overflow, sign-out and authenticated deep-link return |
+| `npm audit` | 0 known advisories reported for the installed dependency set |
+| Compiled service smoke check | Storage readiness, sign-in HTML and stylesheet served successfully |
+
+The first Chromium run timed out on registration. A no-referrer policy caused Chromium to send an opaque Origin on browser form submit. The application now uses a same-origin referrer policy. The browser journey passes, and the HTTP suite still rejects cross-origin requests.
+
+The workspace integration covers out-of-domain signup, duplicate registration, metadata-safe error rendering, body limits, scoped search and read/write denial, safe redirect fallback, session expiry and revocation, and restart persistence. These checks cover parts of AC-ACC-01, AC-APP-01, AC-CAN-01, AC-COL-01 and AC-OPS-01.
+
+Verified email proof, recovery, OIDC, collaboration roles, editing, renderer isolation, external providers, native clients, capacity and production checks remain unrun. No feature has passed its full acceptance gate. See the [tracker](IMPLEMENTATION_TRACKER.md) for the full mapping.
+
+## Self-hosting recovery
+
+The M1 suite passed six Node tests and one Chromium journey. The workspace suite verified a private canvas edit across restart. The storage CLI test captured committed canvas and page records from a live SQLite WAL, restored the original values after the source changed, rejected an overwrite and left a corrupt restore unpublished. A legacy snapshot kept its metadata and gained the current schema. A process test verified that a failed migration exits without listening. The readiness test confirmed that liveness stays available when the write probe fails.

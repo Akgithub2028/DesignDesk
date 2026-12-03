@@ -1,0 +1,13 @@
+# Implemented HTTP contract
+
+Cookie-based browser sessions are obtained through `POST /register` and `POST /signin`. Browser account forms accept form-encoded bodies with email and password, plus name on signup. `POST /signout` ends the current session. Authentication may resume an authorized canvas route. The cookie has a seven-day maximum lifetime and is rotated on sign-in. HTTPS uses a Secure, host-only cookie. Requests that change state require the exact configured Origin.
+
+| Method and path | Result |
+|---|---|
+| GET `/api/v1/session` | Account id, email and name |
+| GET `/api/v1/canvas?q=...` | Up to 100 owned canvases ordered by modification time, with optional title search |
+| POST `/api/v1/canvas` | Creates a private canvas with a starting page. Accepts a JSON object with `title` and returns 201 plus the resource location |
+| GET `/api/v1/canvas/:id` | Owned canvas and ordered pages |
+| POST `/api/v1/canvas/:id` | Renames an owned canvas from a JSON `title` and returns its saved record |
+
+Errors use `{ "error": { "code": "...", "message": "..." } }`. Missing sessions return 401. Foreign and nonexistent canvases return 404. An origin mismatch returns 403. Invalid fields return 422, unsupported request media return 415 and bodies over 8 KiB return 413. JSON writes currently accept only the operations above. Invitations, workspace policies, revision preconditions, verified identity and external client grants remain tracked separately.
