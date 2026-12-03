@@ -2,7 +2,7 @@
 
 The 67 reconciled entries include 66 snapshot-evidenced requirements and one explicit hosted-only scope record. Every row links to its GitHub issue and uses the supplied dependency text. Related dependencies can be delivered in smaller increments as described in the [specification review](docs/SPECIFICATION_REVIEW.md).
 
-OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. ACC-02, ACC-03, COL-01 and WSP-02 passed their acceptance fixtures. APP-01 passed its discovery acceptance. Two other features have tested partial implementations, 55 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
+OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. ACC-02, ACC-03, COL-01 and WSP-02 passed their acceptance fixtures. APP-01 passed its discovery acceptance. Three other features have tested partial implementations, 54 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
@@ -24,8 +24,8 @@ OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fi
 | APP-02 | [#37](https://github.com/Akgithub2028/DesignDesk/issues/37) | M4 | P2 | APP-01, CAN-01, OPS-03. | Pending | Unrun. |
 | AUT-01 | [#52](https://github.com/Akgithub2028/DesignDesk/issues/52) | M5 | P2 | COL-05, AUT-02, INT-02, INT-03, INT-04. | Pending | Unrun. |
 | AUT-02 | [#53](https://github.com/Akgithub2028/DesignDesk/issues/53) | M5 | P2 | AUT-01, AI-01, INT-02 through INT-04. | Pending | Unrun. |
-| CAN-01 | [#18](https://github.com/Akgithub2028/DesignDesk/issues/18) | M3 | P0 | COL-01, WSP-01, CAN-02. | Private creation and rename with a starting page and guarded route. Copy, move, delete and nested fallback pending. | Create, rename and restart passed. Full AC unrun. |
-| CAN-02 | [#19](https://github.com/Akgithub2028/DesignDesk/issues/19) | M3 | P0 | CAN-01, CAN-03, COL-02. | Pending | Unrun. |
+| CAN-01 | [#18](https://github.com/Akgithub2028/DesignDesk/issues/18) | M3 | P0 | COL-01, WSP-01, CAN-02. | Private creation, rename, move, page-aware deep links, owner deletion and durable-access copies of ordered pages. Frame and prototype reference remapping await editor data. | HTTP and Chromium tested independent copies, source deletion, stale nested fallback, scope and restart. Full prototype-link edge remains. |
+| CAN-02 | [#19](https://github.com/Akgithub2028/DesignDesk/issues/19) | M3 | P0 | CAN-01, CAN-03, COL-02. | Revision-checked page create, rename, reorder, background, duplicate and delete. Active page is bookmarkable and the last page is protected. Frame transfer and page undo remain. | HTTP rejected a concurrent stale reorder and a foreign page ID. Chromium exercised navigation, background and page preservation in a copy. |
 | CAN-03 | [#20](https://github.com/Akgithub2028/DesignDesk/issues/20) | M3 | P0 | CAN-02, CAN-04. | Pending | Unrun. |
 | CAN-04 | [#21](https://github.com/Akgithub2028/DesignDesk/issues/21) | M3 | P0 | CAN-02, COL-02, SEC requirements. | Pending | Unrun. |
 | CAN-05 | [#22](https://github.com/Akgithub2028/DesignDesk/issues/22) | M3 | P0 | CAN-03, CAN-04, CAN-07. | Pending | Unrun. |

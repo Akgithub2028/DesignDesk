@@ -73,7 +73,7 @@ test('storage CLI backs up live committed edits and restores a verified private 
   t.after(() => db.close())
   db.prepare('INSERT INTO accounts (id, email, name, salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)').run('owner', 'owner@example.test', 'Owner', 'fixture', 'fixture', 1)
   db.prepare('INSERT INTO canvases (id, owner_id, title, updated_at) VALUES (?, ?, ?, ?)').run('canvas', 'owner', 'Committed title', 1)
-  db.prepare('INSERT INTO pages VALUES (?, ?, ?, ?)').run('page', 'canvas', 'Page 1', 0)
+  db.prepare('INSERT INTO pages (id, canvas_id, title, position) VALUES (?, ?, ?, ?)').run('page', 'canvas', 'Page 1', 0)
 
   const cli = fileURLToPath(new URL('../src/storage-cli.js', import.meta.url))
   const run = (operation: string, input: string, output: string) =>

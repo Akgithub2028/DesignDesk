@@ -139,6 +139,12 @@ const migrations = [
     sort TEXT NOT NULL CHECK(sort IN ('recent', 'title')),
     layout TEXT NOT NULL CHECK(layout IN ('grid', 'list'))
   ) STRICT;`,
+  `ALTER TABLE canvases ADD COLUMN pages_revision INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE pages ADD COLUMN background TEXT;
+  INSERT INTO pages (id, canvas_id, title, position)
+  SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' ||
+    substr(hex(randomblob(2)), 2) || '-8' || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))),
+    c.id, 'Page 1', 0 FROM canvases AS c WHERE NOT EXISTS (SELECT 1 FROM pages WHERE canvas_id = c.id);`,
 ]
 
 export function openDatabase(path: string) {

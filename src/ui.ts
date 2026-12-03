@@ -317,16 +317,45 @@ export function sharedCanvasPage(canvas: Canvas & { pages: Page[] }, path: strin
     </main>${liveScript}`)
 }
 
+function pageTools(canvasId: string, pages: Page[], active: Page | undefined, revision: number) {
+  const path = `/canvas/${canvasId}/pages`
+  const hidden = `<input type="hidden" name="revision" value="${revision}">`
+  const target = active ? `<input type="hidden" name="page" value="${active.id}">` : ''
+  const form = (content: string) => `<form action="${path}" method="post">${hidden}${target}${content}</form>`
+  const button = (action: string, name: string, disabled = false) =>
+    `<button type="submit" name="action" value="${action}"${disabled ? ' disabled' : ''}>${name}</button>`
+  const index = pages.findIndex(page => page.id === active?.id)
+  return `<details class="canvas-access page-tools"><summary>Edit pages</summary>
+    ${form(`<label>New page name<input name="title" required maxlength="120"></label>${button('add', 'Add page')}`)}
+    ${active ? `
+      ${form(`<label>Current page name<input name="title" value="${escape(active.title)}" required maxlength="120"></label>${button('rename', 'Rename page')}`)}
+      ${form(`<label>Page background<input name="background" value="${escape(active.background ?? '')}" placeholder="#F4F1EA" maxlength="7"></label>${button('background', 'Save background')}`)}
+      <div class="page-order">
+        ${form('<input type="hidden" name="direction" value="up">' + button('move', 'Move page up', index <= 0))}
+        ${form('<input type="hidden" name="direction" value="down">' + button('move', 'Move page down', index >= pages.length - 1))}
+        ${form(button('duplicate', 'Duplicate page'))}
+      </div>
+      ${pages.length > 1 ? `<details><summary>Delete current page</summary>
+        ${form(`<label>Type delete to confirm<input name="confirm" required></label>${button('delete', 'Delete page permanently')}`)}
+      </details>` : ''}
+    ` : ''}
+  </details>`
+}
+
 export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, options: {
   error?: string, pendingTitle?: string, members?: CanvasMember[], accessOpen?: boolean,
   shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[], comments?: CanvasComment[], publication?: boolean,
+  activePage?: Page, pageRevision?: number, unavailableTarget?: boolean,
 } = {}) {
   const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces, comments = [], publication } = options
-  const sidebar = `<h2>Pages</h2><ul class="pages">${canvas.pages.map(page => `<li>${escape(page.title)}</li>`).join('')}</ul>`
+  const active = options.activePage ?? canvas.pages[0]
+  const sidebar = `<h2>Pages</h2><ul class="pages">${canvas.pages.map(page =>
+    `<li><a href="/canvas/${canvas.id}?page=${page.id}"${page.id === active?.id ? ' aria-current="page"' : ''}>${escape(page.title)}</a></li>`).join('')}</ul>`
   return shell(canvas.title, name, `<main id="main" class="canvas" data-live-canvas="${canvas.role}" aria-label="${escape(canvas.title)}">
     <div class="canvas-toolbar">
       <h1>${escape(canvas.title)}</h1>
       ${canvas.role === 'owner' || canvas.role === 'edit' ? `<form method="post" action="/canvas/${canvas.id}">
+        ${active ? `<input type="hidden" name="activePage" value="${active.id}">` : ''}
         <label class="sr-only" for="canvas-title">Canvas title</label>
         <input id="canvas-title" name="title" value="${escape(pendingTitle ?? canvas.title)}" required maxlength="120">
         <button type="submit">Save title</button>
@@ -350,8 +379,20 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
         </select></div>
         <button type="submit">Move canvas</button>
       </form></details>` : ''}
-    <div class="board"><div class="blank-frame">${escape(canvas.pages[0]?.title ?? 'Canvas')}</div></div>
+    ${options.unavailableTarget ? '<p role="status">That design target is unavailable. Showing the closest available page.</p>' : ''}
+    <div class="board"${active?.background ? ` data-page-background="${escape(active.background)}"` : ''}><div class="blank-frame">${escape(active?.title ?? 'Canvas')}</div></div>
+    ${typeof options.pageRevision === 'number' && (canvas.role === 'owner' || canvas.role === 'edit')
+      ? pageTools(canvas.id, canvas.pages, active, options.pageRevision) : ''}
     ${commentPanel(canvas, `/canvas/${canvas.id}`, comments)}
+    <details class="canvas-access"><summary>Canvas actions</summary>
+      <form method="post" action="/canvas/${canvas.id}/duplicate"><button type="submit">Duplicate canvas</button></form>
+      ${canvas.role === 'owner' ? `<details><summary>Delete canvas</summary>
+        <p>Deleting this canvas removes its pages, comments, and share links.</p>
+        <form method="post" action="/canvas/${canvas.id}/delete">
+          <label>Type delete to confirm<input name="confirm" required></label>
+          <button type="submit">Delete canvas permanently</button>
+        </form></details>` : ''}
+    </details>
   </main>${liveScript}`, sidebar)
 }
 

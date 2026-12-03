@@ -25,6 +25,7 @@ const liveScript = readFileSync(new URL('../../public/canvas-live.js', import.me
 const commentRoute = /^\/(?:api\/v1\/)?(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/comments$/
 const eventsRoute = /^\/(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/events$/
 const publicationRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/publication$/
+const lifecycleRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/(duplicate|delete|pages)$/
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
 const accessRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/access$/
 const shareRoute = /^\/share\/([a-f0-9]{64})$/
@@ -33,8 +34,25 @@ const workspaceRoute = /^\/(?:api\/v1\/)?workspace(?:\/([a-f0-9-]{36})(?:\/(memb
 const moveRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/move$/
 const returnRoute = /^\/(?:canvas|workspace)\/[a-f0-9-]{36}$/
 
+const nestedCanvasTargets = ['page', 'frame', 'element'] as const
+const canvasIdPattern = /^[a-f0-9-]{36}$/
+
 function returnPath(value: unknown) {
-  return typeof value === 'string' && (value === '/workspace' || value === '/gallery' || value === '/native/signin' || returnRoute.test(value) || shareRoute.test(value)) ? value : '/'
+  if (typeof value !== 'string' || value.length > 512) return '/'
+  const [path, query] = value.split('?')
+  if (!path) return '/'
+  if (!query) {
+    return path === '/workspace' || path === '/gallery' || path === '/native/signin' ||
+      returnRoute.test(path) || shareRoute.test(path) ? path : '/'
+  }
+  if (!path.startsWith('/canvas/') || !returnRoute.test(path)) return '/'
+  const source = new URLSearchParams(query)
+  const nested = new URLSearchParams()
+  for (const target of nestedCanvasTargets) {
+    const id = source.get(target)
+    if (id && canvasIdPattern.test(id)) nested.set(target, id)
+  }
+  return nested.size ? `${path}?${nested.toString()}` : path
 }
 
 function redirect(response: ServerResponse, location: string) {
@@ -571,6 +589,46 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
     }
 
+    const lifecycle = lifecycleRoute.exec(path)
+    if (lifecycle && (post || (method === 'GET' && lifecycle[2] === 'pages' && api))) {
+      if (!account) {
+        if (api) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        return redirect(response, '/signin')
+      }
+      const id = lifecycle[1]!
+      if (!post) {
+        const { pages, pageRevision } = canvases.get(account.id, id)
+        return json(response, 200, { pages, revision: pageRevision })
+      }
+      const fields = await readBody(request)
+      if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+      if (lifecycle[2] === 'pages') {
+        try {
+          const result = canvases.editPages(account.id, id, fields)
+          const path = result.active ? `/canvas/${id}?page=${result.active}` : `/canvas/${id}`
+          return api ? json(response, 200, result) : redirect(response, path)
+        } catch (error) {
+          if (api || !(error instanceof RequestError) || (error.status !== 409 && error.status !== 422)) throw error
+          const canvas = canvases.get(account.id, id)
+          return html(response, canvasPage(account.name, canvas, {
+            error: error.message, activePage: canvas.pages.find(page => page.id === fields.page),
+            pageRevision: canvas.pageRevision, comments: comments.list(canvas),
+          }), error.status)
+        }
+      }
+      if (lifecycle[2] === 'duplicate') {
+        const canvas = canvases.copy(account.id, id)
+        if (!api) return redirect(response, `/canvas/${canvas.id}`)
+        response.setHeader('location', `/api/v1/canvas/${canvas.id}`)
+        return json(response, 201, { canvas })
+      }
+      if (fields.confirm !== true && fields.confirm !== 'delete') {
+        throw new RequestError(422, 'CONFIRM_CANVAS_DELETE', 'Confirm that you want to delete this canvas.')
+      }
+      canvases.delete(account.id, id)
+      return api ? json(response, 200, { deleted: true }) : redirect(response, '/')
+    }
+
     if (path === '/preferences/discovery' && post) {
       if (!account) return redirect(response, '/signin')
       const fields = await readBody(request)
@@ -590,7 +648,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     if (home || listing || session || (match && (post || (method === 'GET' && match[2])))) {
       if (!account) {
         if (api) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
-        return redirect(response, `/signin?next=${encodeURIComponent(returnPath(path))}`)
+        return redirect(response, `/signin?next=${encodeURIComponent(returnPath(path + url.search))}`)
       }
       if (session) return json(response, 200, { account })
       if (home || listing) {
@@ -603,7 +661,16 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const id = match?.[2]
       if (id && method === 'GET') {
         const result = canvases.get(account.id, id)
-        return api ? json(response, 200, { canvas: result }) : html(response, canvasPage(account.name, result, {
+        const pageId = url.searchParams.get('page')
+        const page = result.pages.find(item => item.id === pageId) ?? result.pages[0]
+        const unavailableTarget = Boolean((pageId && page?.id !== pageId) ||
+          url.searchParams.has('frame') || url.searchParams.has('element'))
+        if (api) {
+          const focus = nestedCanvasTargets.some(target => url.searchParams.has(target))
+          return json(response, 200, focus ? { canvas: result, page, unavailableTarget } : { canvas: result })
+        }
+        return html(response, canvasPage(account.name, result, {
+          activePage: page, unavailableTarget, pageRevision: result.pageRevision,
           members: result.manage_members ? canvases.listMembers(account.id, id) : undefined,
           accessOpen: url.searchParams.get('access') === '1',
           shareRole: result.role === 'owner' ? canvases.getShareRole(account.id, id) : undefined,
@@ -617,8 +684,10 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       try {
         const result = id ? canvases.rename(account.id, id, fields.title) : canvases.create(account.id, fields.title)
         const location = `/canvas/${result.id}`
-        response.setHeader('location', api ? `/api/v1${location}` : location)
-        return api ? json(response, id ? 200 : 201, { canvas: result }) : redirect(response, location)
+        const page = result.pages.find(item => item.id === fields.activePage)
+        const destination = page ? `${location}?page=${page.id}` : location
+        response.setHeader('location', api ? `/api/v1${location}` : destination)
+        return api ? json(response, id ? 200 : 201, { canvas: result }) : redirect(response, destination)
       } catch (error) {
         if (api || !(error instanceof RequestError) || error.status !== 422) throw error
         const title = typeof fields.title === 'string' ? fields.title.slice(0, 120) : ''

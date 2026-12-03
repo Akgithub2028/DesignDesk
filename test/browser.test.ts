@@ -565,3 +565,54 @@ test('discovery recovers from a removed workspace and never lists unrelated canv
     await browser.close()
   }
 })
+
+test('a designer edits pages, follows page links and duplicates a canvas', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(8000)
+    await page.request.post(origin + '/register', {
+      headers: { origin },
+      form: { name: 'Page fixture', email: 'pages@example.test', password: 'browser pages fixture password' },
+    })
+    await page.goto(origin)
+    await page.getByLabel('New canvas title').fill('Design pages')
+    await page.getByRole('button', { name: 'New canvas' }).click()
+    await page.getByRole('heading', { name: 'Design pages' }).waitFor()
+    const source = page.url()
+
+    await page.getByText('Edit pages', { exact: true }).click()
+    await page.getByLabel('New page name').fill('Sketches')
+    await page.getByRole('button', { name: 'Add page' }).click()
+    await page.getByRole('link', { name: 'Sketches', exact: true }).waitFor()
+    assert.equal(await page.getByRole('link', { name: 'Sketches', exact: true }).getAttribute('aria-current'), 'page')
+    await page.getByText('Edit pages', { exact: true }).click()
+    await page.getByLabel('Page background').fill('#123456')
+    await page.getByRole('button', { name: 'Save background' }).click()
+    assert.equal(await page.locator('.board').evaluate(board => getComputedStyle(board).backgroundColor), 'rgb(18, 52, 86)')
+    await page.getByRole('link', { name: 'Page 1', exact: true }).click()
+    assert.equal(await page.getByRole('link', { name: 'Page 1', exact: true }).getAttribute('aria-current'), 'page')
+    await page.goto(source + '?page=' + 'a'.repeat(36))
+    await page.getByRole('status').getByText(/That design target is unavailable/).waitFor()
+
+    await page.getByText('Canvas actions', { exact: true }).click()
+    await page.getByRole('button', { name: 'Duplicate canvas' }).click()
+    await page.getByRole('heading', { name: 'Design pages (copy)' }).waitFor()
+    assert.notEqual(page.url(), source)
+    await page.getByRole('link', { name: 'Sketches', exact: true }).click()
+    assert.equal(await page.locator('.board').evaluate(board => getComputedStyle(board).backgroundColor), 'rgb(18, 52, 86)')
+  } finally {
+    await browser.close()
+  }
+})
