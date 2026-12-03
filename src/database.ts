@@ -84,6 +84,22 @@ const migrations = [
     issued_at INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX sessions_account ON sessions(account_id);`,
+  `CREATE TABLE oidc_flows (
+    state_digest TEXT PRIMARY KEY,
+    binding TEXT NOT NULL,
+    verifier TEXT NOT NULL,
+    nonce TEXT NOT NULL,
+    next TEXT NOT NULL,
+    account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE,
+    session_digest TEXT,
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE oidc_identities (
+    issuer TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    PRIMARY KEY (issuer, subject)
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {

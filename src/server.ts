@@ -7,10 +7,12 @@ import { createCanvases } from './canvases.js'
 import type { Config } from './config.js'
 import { verifyWritable } from './database.js'
 import { json, readBody, RequestError, send } from './http.js'
+import { createOidc } from './oidc.js'
+import type { CustomFetch } from 'openid-client'
 import { createMailer } from './mail.js'
 import { canManageWorkspace, createWorkspaces } from './workspaces.js'
 import type { SendVerificationMail } from './mail.js'
-import { authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
+import { identityPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
@@ -35,14 +37,16 @@ function html(response: ServerResponse, text: string, status = 200) {
 }
 
 export function createApp(database: DatabaseSync, config: Config, options: {
-  sendVerification?: SendVerificationMail, sendPasswordReset?: SendVerificationMail, now?: () => number,
+  sendVerification?: SendVerificationMail, sendPasswordReset?: SendVerificationMail, now?: () => number, fetchIdentityProvider?: CustomFetch,
 } = {}) {
+  const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
   const accounts = createAccounts(database, config, options.now)
   const mailer = createMailer(config.mail)
   const sendVerification = options.sendVerification ?? mailer
   const sendPasswordReset = options.sendPasswordReset ?? (mailer && ((email, url) => mailer(email, url, 'reset')))
   const secure = config.origin.protocol === 'https:'
   const proofCookieName = `${secure ? '__Host-' : ''}designdesk-proof`
+  const oidcCookieName = `${secure ? '__Host-' : ''}designdesk-oidc`
   const resetCookieName = `${secure ? '__Host-' : ''}designdesk-reset`
 
   function proofCookie(name: string, value: string, lifetime: number) {
@@ -120,6 +124,34 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const token = accounts.token(request.headers.cookie)
     const account = accounts.find(token)
     const address = request.socket.remoteAddress ?? 'unknown'
+    if (path === '/account' && method === 'GET') {
+      return account ? html(response, identityPage(account.email, Boolean(identity))) : redirect(response, '/signin')
+    }
+    if (identity && path === '/auth/oidc' && post) {
+      const fields = await readBody(request)
+      let session: { id: string, token: string } | undefined
+      if (fields.action === 'link') {
+        if (!account || !token) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to connect an identity.')
+        const confirmed = await accounts.signIn({ email: account.email, password: fields.password }, address)
+        if (confirmed.id !== accounts.find(token)?.id || confirmed.verificationNext !== undefined) {
+          throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in again to connect an identity.')
+        }
+        session = { id: account.id, token }
+      } else if (account) {
+        return redirect(response, '/account')
+      }
+      const flow = await identity.start(session ? '/account' : returnPath(fields.next), session)
+      response.setHeader('set-cookie', proofCookie(oidcCookieName, flow.binding, 300))
+      response.setHeader('location', flow.location.href)
+      return send(response, 303, 'text/plain', '', 'no-referrer')
+    }
+    if (identity && path === '/auth/oidc/callback' && method === 'GET') {
+      const result = await identity.complete(url.search, readProof(request, oidcCookieName), token)
+      response.setHeader('set-cookie', [proofCookie(oidcCookieName, '', 0), accounts.begin(result.id, token)])
+      response.setHeader('location', result.next === '/account' ? '/account' : returnPath(result.next))
+      return send(response, 303, 'text/plain', '', 'no-referrer')
+    }
+
     if (path === '/forgot-password' && sendPasswordReset && (method === 'GET' || post)) {
       if (method === 'GET') return html(response, passwordRecoveryPage(false))
       const fields = await readBody(request)
@@ -173,7 +205,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
 
     if (path === '/signin' || path === '/register') {
       const signup = path === '/register'
-      const options = { signup, canSignup: config.passwordSignup, canReset: Boolean(sendPasswordReset), next: returnPath(url.searchParams.get('next')) }
+      const options = { signup, canSignup: config.passwordSignup, canReset: Boolean(sendPasswordReset), canUseOidc: Boolean(identity), next: returnPath(url.searchParams.get('next')) }
       if (signup && !config.passwordSignup) throw new RequestError(403, 'SIGNUP_DISABLED', 'Account creation is disabled.')
       if (method === 'GET') return account ? redirect(response, options.next) : html(response, authPage(options))
       if (post) {

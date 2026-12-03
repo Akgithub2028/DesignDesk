@@ -17,3 +17,7 @@ GitHub Actions checkout and setup-node declare MIT licenses and are pinned by co
 ## Verification mail
 
 Nodemailer 10.6.3 is MIT-0 licensed. Its TypeScript declarations are MIT licensed. The SMTP transport uses configured TLS and ships no relay credentials. Retain dependencies’ applicable notices during artifact review.
+
+## OpenID Connect
+
+openid-client, oauth4webapi and jose declare MIT licenses. The locked versions run on the existing Node runtime. Preserve their applicable notices at distribution review.

@@ -10,7 +10,7 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && git diff --check",
-    "test": "npm run build && node --test dist/test/foundation.test.js dist/test/workspace.test.js dist/test/mail.test.js dist/test/team.test.js",
+    "test": "npm run build && node --test dist/test/foundation.test.js dist/test/workspace.test.js dist/test/mail.test.js dist/test/team.test.js dist/test/oidc.test.js",
     "start": "node --env-file-if-exists=.env dist/src/index.js",
     "dev": "node --watch --env-file-if-exists=.env dist/src/index.js",
     "test:browser": "npm run build && node --test dist/test/browser.test.js",
@@ -25,6 +25,7 @@
     "typescript-eslint": "8.74.0"
   },
   "dependencies": {
-    "nodemailer": "10.6.3"
+    "nodemailer": "10.6.3",
+    "openid-client": "6.9.1"
   }
 }
