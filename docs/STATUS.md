@@ -10,4 +10,4 @@
 - **Remaining scope** five features have tested partial paths. Sixty features are pending. AI-06 [#72](https://github.com/Akgithub2028/DesignDesk/issues/72) needs supported provider terms and enrollment. IO-08 [#9](https://github.com/Akgithub2028/DesignDesk/issues/9) records the hosted-only exclusion. Production, recovery, full license and provider verification remain open.
 - **Next task** finish ACC-01 verified registration. Add a durable one-use verification challenge, an opt-in mail delivery adapter and an independent expiry/resend browser fixture that preserves authorized return context. Then implement explicit roles and revocable grants for COL-01 before shared canvas discovery and realtime work.
 
-The work is on `feat/2-development-foundation` based on DesignDesk's main branch. Existing local and remote work was preserved. No merge, deployment or release publication took place.
+The work is on `feat/2-development-foundation` based on DesignDesk's main branch and is open for review in [draft PR #76](https://github.com/Akgithub2028/DesignDesk/pull/76). Existing local and remote work was preserved. No merge, deployment or release publication took place.
