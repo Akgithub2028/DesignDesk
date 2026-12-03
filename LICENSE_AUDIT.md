@@ -11,3 +11,5 @@ The official license and final notice file are release deliverables contingent o
 ## Initial dependency scan
 
 The current lockfile lists 99 development dependency entries. Declared licenses are MIT, Apache-2.0, BlueOak-1.0.0, BSD-2-Clause, BSD-3-Clause and ISC. Playwright Core is an Apache-2.0 browser-test dependency. The local browser came from the environment. It is outside the application distribution. No dependency in the lockfile declares AGPL or another strong copyleft license. Preserve applicable notices when distributing tools, runtime binaries or artifacts that include them. This is a metadata and source-intake review, with artifact and notice review still open.
+
+GitHub Actions checkout and setup-node declare MIT licenses and are pinned by commit in CI. They are workflow tooling and are outside the application artifact.
