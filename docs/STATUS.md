@@ -1,5 +1,12 @@
 # Development status
 
+## 4 December 2026 · Password recovery
+
+- **ACC-02 [#13](https://github.com/Akgithub2028/DesignDesk/issues/13)** added SMTP password recovery for verified accounts. Recovery requests return a neutral response. The expiring proof is stored as a digest, can be consumed once across concurrent requests, and revokes all of the account's sessions when the new password is saved.
+- **Verification** `npm run lint`, `npm run typecheck`, `npm test` (10 tests), and `npm run test:browser` with system Chromium (6 journeys) passed. The fixtures exercised delivery, SQLite reopen, concurrent consumption, expiry, replay, Origin checks, short passwords, rejection of old credentials and revocation of an existing browser session. Production relay delivery remains unverified.
+- **Milestones and board** [PR #77](https://github.com/Akgithub2028/DesignDesk/pull/77) merged with CI green. GitHub closed ACC-01 #11 and WSP-01 #15 and moved their cards to Done. Direct board writes for the M2 epic and ACC-02 still return `Resource not accessible by integration`. The M2 milestone and the rest of AC-ACC-02 remain open.
+- **Next** implement eligible OIDC identity linking and test verified and unverified provider claims against existing password accounts. Continue ACC-03 #14 account lifecycle and the remaining COL-01 #12 and WSP-02 #16 acceptance work.
+
 ## 4 December 2026 · M2 identity and sharing increment
 
 - **Delivery scope** PR #77 delivers the verified password flow (ACC-01 #11), canvas roles and HTTP sharing (COL-01 #12), team membership (WSP-01 #15), and HTTP workspace link policy (WSP-02 #16). M0 and M1 are closed. M2 remains open and its later gates include account recovery and linking (#13), account lifecycle (#14), and the remaining collaboration and workspace policy acceptance cases.

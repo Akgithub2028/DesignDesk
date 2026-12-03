@@ -6,11 +6,13 @@ Production configuration requires a canonical HTTPS `APP_ORIGIN`, a persistent d
 
 A production design may put the browser tier on Vercel and route HTTPS to separate long-lived API/realtime and rendering/worker services. Budget for compute runtime, database storage and backups, object storage and egress, email delivery, model usage and render capacity. Exact costs depend on deployment region and load. There is no provisioned paid infrastructure. Multi-instance service, private asset delivery and isolated rendering require additional engineering and test evidence.
 
-## Verification email
+## Account email
 
 Set `SMTP_URL` and `EMAIL_FROM` to enable verified registration. Production password signup requires both settings. Use `smtp://` with STARTTLS or `smtps://` with implicit TLS. Store credentials in the runtime secret store and URL-encode credentials embedded in the connection URL. The sender must be authorized by the relay. In local development only, an unauthenticated mail catcher on localhost can use `SMTP_LOCAL_PLAINTEXT=true`. No hosted mail provider is required for development.
 
 The verification window is 30 minutes. Users can sign in with their original credentials to request a replacement after a one-minute cooldown. SMTP failures preserve the pending account. Existing accounts keep their access and remain unverified unless they have explicitly proved their email address. Configure proxy and observability logs to omit query strings on `/verify-email`, where the link first arrives before a redirect to a clean URL. Live relay delivery, mailbox placement and operational recovery still need deployment validation.
+
+Password recovery uses the same SMTP settings and is available to accounts that have verified their address. Accounts created without email proof need a verified address before they can use recovery. Reset links expire after 30 minutes, and the one-minute resend cooldown applies per account. Resetting the password revokes every existing session for that account. Omit query strings for `/reset-password` in proxy and observability logs as well.
 
 ## Back up and restore SQLite
 

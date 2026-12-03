@@ -2,12 +2,12 @@
 
 The 67 reconciled entries include 66 snapshot-evidenced requirements and one explicit hosted-only scope record. Every row links to its GitHub issue and uses the supplied dependency text. Related dependencies can be delivered in smaller increments as described in the [specification review](docs/SPECIFICATION_REVIEW.md).
 
-OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. Four other features have tested partial implementations, 58 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
+OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. Five other features have tested partial implementations, 57 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
 | ACC-01 | [#11](https://github.com/Akgithub2028/DesignDesk/issues/11) | M2 | P0 | Auth, SMTP or identity provider. | Password signup, SMTP proof, expiry/resend, login/logout, domain policy and authorized canvas return. Provider identity remains follow-up work. | AC-ACC-01 password path passed with HTTP, loopback SMTP and Chromium fixtures. Live relay unverified. |
-| ACC-02 | [#13](https://github.com/Akgithub2028/DesignDesk/issues/13) | M2 | P1 | ACC-01, email, OIDC/social providers. | Pending | Unrun. |
+| ACC-02 | [#13](https://github.com/Akgithub2028/DesignDesk/issues/13) | M2 | P1 | ACC-01, email, OIDC/social providers. | SMTP reset for verified accounts, expiring single-use proofs and session revocation. Provider linking and native handoff remain. | Password recovery passed loopback SMTP, SQLite reopen and concurrent-use tests, and the Chromium expiry/replay and session-revocation journey. Full AC-ACC-02 remains open. |
 | ACC-03 | [#14](https://github.com/Akgithub2028/DesignDesk/issues/14) | M2 | P1 | ACC-01, email, CAN-01, WSP-01. | Pending | Unrun. |
 | ACC-04 | [#33](https://github.com/Akgithub2028/DesignDesk/issues/33) | M4 | P1 | APP-01. | Pending | Unrun. |
 | ADM-01 | [#73](https://github.com/Akgithub2028/DesignDesk/issues/73) | M6 | P1 | ACC-01, WSP-01, OPS-03. | Pending | Unrun. |
