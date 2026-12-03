@@ -100,6 +100,13 @@ const migrations = [
     account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     PRIMARY KEY (issuer, subject)
   ) STRICT;`,
+  `ALTER TABLE accounts ADD COLUMN avatar BLOB;
+  CREATE TABLE pending_email_changes (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    new_email TEXT NOT NULL,
+    token_digest TEXT NOT NULL UNIQUE,
+    issued_at INTEGER NOT NULL
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {

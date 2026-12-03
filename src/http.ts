@@ -2,7 +2,7 @@ import type { ServerResponse } from 'node:http'
 
 const commonHeaders = {
   'cache-control': 'no-store',
-  'content-security-policy': "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  'content-security-policy': "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   'referrer-policy': 'same-origin',
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
@@ -23,13 +23,7 @@ export class RequestError extends Error {
   }
 }
 
-export async function readBody(request: import('node:http').IncomingMessage) {
-  const type = request.headers['content-type']?.split(';')[0]?.trim().toLowerCase()
-  if (type !== 'application/json' && type !== 'application/x-www-form-urlencoded') {
-    throw new RequestError(415, 'UNSUPPORTED_BODY', 'Use a JSON or form request.')
-  }
-
-  const limit = 8192
+export async function readBytes(request: import('node:http').IncomingMessage, limit: number) {
   if (Number(request.headers['content-length']) > limit) {
     throw new RequestError(413, 'BODY_TOO_LARGE', 'The submission is too large.')
   }
@@ -45,7 +39,15 @@ export async function readBody(request: import('node:http').IncomingMessage) {
     }
     chunks.push(chunk)
   }
-  const text = Buffer.concat(chunks).toString('utf8')
+  return Buffer.concat(chunks)
+}
+
+export async function readBody(request: import('node:http').IncomingMessage) {
+  const type = request.headers['content-type']?.split(';')[0]?.trim().toLowerCase()
+  if (type !== 'application/json' && type !== 'application/x-www-form-urlencoded') {
+    throw new RequestError(415, 'UNSUPPORTED_BODY', 'Use a JSON or form request.')
+  }
+  const text = (await readBytes(request, 8192)).toString('utf8')
   if (type === 'application/x-www-form-urlencoded') {
     return Object.fromEntries(new URLSearchParams(text)) as Record<string, unknown>
   }

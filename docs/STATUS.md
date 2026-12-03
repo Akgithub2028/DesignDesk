@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · Account lifecycle
+
+- **ACC-03 #14** added profile and PNG avatar settings, SMTP-backed confirmation of a replacement address, and password-confirmed account deletion. Email change revokes existing sessions and identity links. Deletion preserves team and shared canvases by transferring ownership and deletes exclusive personal canvases.
+- **Acceptance** the independent HTTP fixture verified avatar isolation, email collisions, domain validation, proof replay, session revocation, shared and team ownership transfer and deletion rollback when there is no eligible editor. Lint, typecheck, build and local suites passed.
+- **Next** finish the COL-01 #12 comment role and live access checks and WSP-02 #16 workspace policy. ACC-02 native handoff remains open after the browser OIDC merge in PR #79.
+
 ## 4 December 2026 · OIDC account linking
 
 - **ACC-02 #13** added an opt-in OIDC provider for explicit identity linking and browser sign-in. An existing account must confirm its password, and the provider must supply its matching verified email. Issuer and subject identify the link.

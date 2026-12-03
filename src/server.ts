@@ -6,13 +6,14 @@ import { createAccounts } from './accounts.js'
 import { createCanvases } from './canvases.js'
 import type { Config } from './config.js'
 import { verifyWritable } from './database.js'
-import { json, readBody, RequestError, send } from './http.js'
+import { json, readBody, readBytes, RequestError, send } from './http.js'
+import { createProfiles } from './profile.js'
 import { createOidc } from './oidc.js'
 import type { CustomFetch } from 'openid-client'
 import { createMailer } from './mail.js'
 import { canManageWorkspace, createWorkspaces } from './workspaces.js'
 import type { SendVerificationMail } from './mail.js'
-import { identityPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
+import { identityPage, confirmEmailPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
@@ -37,16 +38,19 @@ function html(response: ServerResponse, text: string, status = 200) {
 }
 
 export function createApp(database: DatabaseSync, config: Config, options: {
-  sendVerification?: SendVerificationMail, sendPasswordReset?: SendVerificationMail, now?: () => number, fetchIdentityProvider?: CustomFetch,
+  sendVerification?: SendVerificationMail, sendPasswordReset?: SendVerificationMail, sendEmailChange?: SendVerificationMail, now?: () => number, fetchIdentityProvider?: CustomFetch,
 } = {}) {
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
+  const profiles = createProfiles(database, config, options.now)
   const accounts = createAccounts(database, config, options.now)
   const mailer = createMailer(config.mail)
   const sendVerification = options.sendVerification ?? mailer
   const sendPasswordReset = options.sendPasswordReset ?? (mailer && ((email, url) => mailer(email, url, 'reset')))
+  const sendEmailChange = options.sendEmailChange ?? (mailer && ((email, url) => mailer(email, url, 'change')))
   const secure = config.origin.protocol === 'https:'
   const proofCookieName = `${secure ? '__Host-' : ''}designdesk-proof`
   const oidcCookieName = `${secure ? '__Host-' : ''}designdesk-oidc`
+  const emailCookieName = `${secure ? '__Host-' : ''}designdesk-email`
   const resetCookieName = `${secure ? '__Host-' : ''}designdesk-reset`
 
   function proofCookie(name: string, value: string, lifetime: number) {
@@ -124,18 +128,90 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const token = accounts.token(request.headers.cookie)
     const account = accounts.find(token)
     const address = request.socket.remoteAddress ?? 'unknown'
-    if (path === '/account' && method === 'GET') {
-      return account ? html(response, identityPage(account.email, Boolean(identity))) : redirect(response, '/signin')
+    async function confirmPassword(password: unknown) {
+      if (!account || !token) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage your account.')
+      const confirmed = await accounts.signIn({ email: account.email, password }, address)
+      if (confirmed.id !== accounts.find(token)?.id || confirmed.verificationNext !== undefined) {
+        throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in again to manage your account.')
+      }
+    }
+
+    if (path === '/account' || path.startsWith('/account/')) {
+      if (!account || !token) return redirect(response, '/signin')
+      const profilePage = (sent = false) =>
+        identityPage(account.name, account.email, Boolean(profiles.avatar(account.id)), Boolean(identity), Boolean(sendEmailChange), sent)
+      if (path === '/account' && method === 'GET') return html(response, profilePage())
+      if (path === '/account/avatar') {
+        if (method === 'GET') {
+          const avatar = profiles.avatar(account.id)
+          if (!avatar) throw new RequestError(404, 'AVATAR_NOT_FOUND', 'There is no avatar for this account.')
+          response.writeHead(200, {
+            'content-type': 'image/png', 'x-content-type-options': 'nosniff',
+            'cache-control': 'no-store', 'cross-origin-resource-policy': 'same-origin',
+          })
+          return response.end(avatar)
+        }
+        if (post) {
+          const contentType = request.headers['content-type'] ?? ''
+          if (!contentType.startsWith('multipart/form-data;')) throw new RequestError(415, 'UNSUPPORTED_BODY', 'Choose an avatar image.')
+          const bytes = await readBytes(request, 132 * 1024)
+          let form: FormData
+          try {
+            form = await new Response(new Uint8Array(bytes), { headers: { 'content-type': contentType } }).formData()
+          } catch {
+            throw new RequestError(400, 'INVALID_BODY', 'Choose an avatar image.')
+          }
+          const file = form.get('avatar')
+          if (!(file instanceof File)) throw new RequestError(422, 'INVALID_AVATAR', 'Choose an avatar image.')
+          const image = Buffer.from(await file.arrayBuffer())
+          if (!accounts.find(token)) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage your account.')
+          profiles.setAvatar(account.id, image)
+          return redirect(response, '/account')
+        }
+      }
+      if (path === '/account/confirm-email' && sendEmailChange) {
+        const rawProof = url.searchParams.get('proof')
+        if (method === 'GET' && rawProof !== null) return captureProof(response, path, emailCookieName, rawProof)
+        const proof = readProof(request, emailCookieName)
+        if (method === 'GET') return html(response, confirmEmailPage(profiles.pending(account.id, proof)))
+        if (post) {
+          const fields = await readBody(request)
+          await confirmPassword(fields.password)
+          profiles.confirmEmailChange(account.id, proof)
+          response.setHeader('set-cookie', [proofCookie(emailCookieName, '', 0), accounts.end(token)])
+          return redirect(response, '/signin')
+        }
+      }
+      if (post && path === '/account') {
+        const fields = await readBody(request)
+        if (!accounts.find(token)) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage your account.')
+        if (fields.action === 'profile') profiles.updateName(account.id, fields.name)
+        else if (fields.action === 'remove-avatar') profiles.setAvatar(account.id, null)
+        else if (fields.action === 'email' && sendEmailChange) {
+          await confirmPassword(fields.password)
+          if (activeDeliveries >= 4) throw new RequestError(503, 'MAIL_UNAVAILABLE', 'Email delivery is temporarily unavailable.')
+          const change = profiles.issueEmailChange(account.id, fields.email)
+          if (!await deliver(sendEmailChange, change.email, '/account/confirm-email', change.proof)) {
+            throw new RequestError(503, 'MAIL_UNAVAILABLE', 'Delivery could not be confirmed. Wait a minute and try again.')
+          }
+          return html(response, profilePage(true), 202)
+        } else if (fields.action === 'delete' && fields.confirm === 'delete') {
+          await confirmPassword(fields.password)
+          profiles.delete(account.id)
+          response.setHeader('set-cookie', accounts.end(token))
+          return redirect(response, '/signin')
+        } else {
+          throw new RequestError(422, 'INVALID_ACCOUNT_ACTION', 'Choose a valid account action.')
+        }
+        return redirect(response, '/account')
+      }
     }
     if (identity && path === '/auth/oidc' && post) {
       const fields = await readBody(request)
       let session: { id: string, token: string } | undefined
       if (fields.action === 'link') {
         if (!account || !token) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to connect an identity.')
-        const confirmed = await accounts.signIn({ email: account.email, password: fields.password }, address)
-        if (confirmed.id !== accounts.find(token)?.id || confirmed.verificationNext !== undefined) {
-          throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in again to connect an identity.')
-        }
+        await confirmPassword(fields.password)
         session = { id: account.id, token }
       } else if (account) {
         return redirect(response, '/account')
