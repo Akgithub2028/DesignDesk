@@ -1,0 +1,14 @@
+# Development roadmap
+
+| Milestone | Scope | Exit gate |
+|---|---|---|
+| M0 | Requirements intake and traceability | All 12 documents reviewed; 67 exact IDs reconciled or discrepancies reported |
+| M1 | Architecture and foundation | ADRs, reproducible local build, CI and test harness |
+| M2 | Identity, persistence and access control | Auth and isolation tests, migrations |
+| M3 | Core product vertical slices | Required core workflows pass acceptance tests |
+| M4 | Original UX and remaining features | Responsive accessible UI and feature coverage |
+| M5 | Advanced integrations and exports | Real integration checks or explicit blockers |
+| M6 | Quality, security and licensing | Independent tests, audit and remediation |
+| M7 | Release and deployment | Production build and owner approval |
+
+This sequence is provisional until the specifications are available. No feature counts or completion claims may be invented. Track each actual feature in an issue and traceability matrix. Use GitHub Projects views for roadmap, backlog and active work; if unavailable, use issues and STATUS.md.
