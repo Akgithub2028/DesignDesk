@@ -26,4 +26,11 @@ jobs:
           else
             npx --no-install playwright-core install --with-deps chromium
           fi
-          npm run test:browser
+          set -o pipefail
+          browser_log="$(mktemp)"
+          if ! npm run test:browser 2>&1 | tee "$browser_log"; then
+            details="$(tail -45 "$browser_log" | sed -e 's/%/%25/g' -e 's/\r/%0D/g')"
+            details="${details//$'\n'/%0A}"
+            printf '::error title=Chromium test failure::%s\n' "$details"
+            exit 1
+          fi
