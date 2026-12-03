@@ -1,4 +1,5 @@
 import type { Canvas, CanvasMember, MemberRole, Page } from './canvases.js'
+import type { Workspace, WorkspaceInvite, WorkspaceMember } from './workspaces.js'
 
 function escape(value: string) {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
@@ -74,7 +75,7 @@ function shell(title: string, name: string, main: string, sidebar = '') {
       <div class="account"><span>${escape(name)}</span><form method="post" action="/signout"><button type="submit">Sign out</button></form></div>
     </header>
     <div class="workspace">
-      <aside><nav aria-label="Workspace"><a href="/">All canvases</a></nav>${sidebar}</aside>
+      <aside><nav aria-label="Workspace"><a href="/">All canvases</a><a href="/workspace">Workspaces</a></nav>${sidebar}</aside>
       ${main}
     </div>`)
 }
@@ -180,9 +181,9 @@ export function sharedCanvasPage(canvas: Canvas & { pages: Page[] }, path: strin
 
 export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, options: {
   error?: string, pendingTitle?: string, members?: CanvasMember[], accessOpen?: boolean,
-  shareRole?: MemberRole | null, shareOpen?: boolean,
+  shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[],
 } = {}) {
-  const { error, pendingTitle, members, accessOpen, shareRole, shareOpen } = options
+  const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces } = options
   const sidebar = `<h2>Pages</h2><ul class="pages">${canvas.pages.map(page => `<li>${escape(page.title)}</li>`).join('')}</ul>`
   return shell(canvas.title, name, `<main id="main" class="canvas" aria-label="${escape(canvas.title)}">
     <div class="canvas-toolbar">
@@ -196,8 +197,96 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     ${feedback(error)}
     ${members ? accessPanel(canvas.id, members, accessOpen ?? false) : ''}
     ${shareRole !== undefined ? sharingPanel(canvas.id, shareRole, shareOpen ?? false) : ''}
+    ${workspaces && (workspaces.length || canvas.workspace_id) ? `<details class="canvas-access">
+      <summary>Move canvas</summary>
+      <form class="access-grant" action="/canvas/${canvas.id}/move" method="post">
+        <div class="access-role"><label for="move-workspace">Destination</label><select id="move-workspace" name="workspace">
+          <option value="">Personal canvases</option>
+          ${workspaces.map(team => `<option value="${team.id}"${team.id === canvas.workspace_id ? ' selected' : ''}>${escape(team.name)}</option>`).join('')}
+        </select></div>
+        <button type="submit">Move canvas</button>
+      </form></details>` : ''}
     <div class="board"><div class="blank-frame">${escape(canvas.pages[0]?.title ?? 'Canvas')}</div></div>
   </main>`, sidebar)
+}
+
+const workspaceLabels = { owner: 'Owner', admin: 'Admin', member: 'Member' }
+
+export function workspaceDirectory(name: string, teams: Workspace[]) {
+  return shell('Workspaces', name, `<main id="main" class="gallery">
+    <h1>Workspaces</h1>
+    <form method="post" action="/workspace" class="access-grant">
+      <label>Workspace name<input name="name" required maxlength="120"></label>
+      <button class="primary" type="submit">Create workspace</button>
+    </form>
+    ${teams.length ? `<ul class="members">${teams.map(team => `<li>
+      <a href="/workspace/${team.id}">${escape(team.name)}</a><span>${workspaceLabels[team.role]}</span>
+    </li>`).join('')}</ul>` : '<p>No workspaces yet.</p>'}
+  </main>`)
+}
+
+export function workspacePage(name: string, team: Workspace, canvases: Canvas[], roster?: {
+  members: WorkspaceMember[], invitations: WorkspaceInvite[],
+}) {
+  const path = `/workspace/${team.id}`
+  const people = roster ? [
+    ...roster.members.map(m => ({ email: m.email, label: m.name, role: m.role, pending: false })),
+    ...roster.invitations.map(i => ({ email: i.email, label: i.email, role: i.role, pending: true })),
+  ] : []
+  return shell(team.name, name, `<main id="main" class="gallery">
+    <div class="title-row"><h1>${escape(team.name)}</h1><span class="count">${workspaceLabels[team.role]}</span></div>
+    <section aria-labelledby="workspace-canvases">
+      <h2 id="workspace-canvases">Canvases</h2>
+      <form method="post" action="${path}/canvases" class="access-grant">
+        <label>New canvas title<input required name="title" maxlength="120"></label>
+        <button class="primary" type="submit">New canvas</button>
+      </form>
+      ${canvases.length ? `<ul class="members">${canvases.map(canvas => `<li>
+        <a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
+      </li>`).join('')}</ul>` : '<p>No canvases in this workspace yet.</p>'}
+    </section>
+    ${roster ? `<section aria-labelledby="workspace-people">
+      <h2 id="workspace-people">People</h2>
+      <form method="post" action="${path}/members" class="access-grant">
+        <input type="hidden" name="action" value="invite">
+        <label>Invite by email<input name="email" type="email" maxlength="254" required></label>
+        <div class="access-role"><label for="team-role">Workspace role</label><select name="role" id="team-role">
+          <option value="member">Member</option>${team.role === 'owner' ? '<option value="admin">Admin</option>' : ''}
+        </select></div>
+        <button type="submit">Save membership</button>
+      </form>
+      <ul class="members">${people.map(person => `<li>
+        <div><strong>${escape(person.label)}</strong> <span>${workspaceLabels[person.role]}${person.pending ? ' · Pending verification' : ''}</span><br>
+        <small>${escape(person.email)}</small></div>
+        ${team.role === 'owner' || person.role === 'member' ? `<form method="post" action="${path}/members">
+          <input type="hidden" name="action" value="remove">
+          <input type="hidden" name="email" value="${escape(person.email)}">
+          <button type="submit" aria-label="Remove ${escape(person.email)}">Remove</button>
+        </form>` : ''}
+      </li>`).join('')}</ul>
+    </section>
+    <section aria-labelledby="workspace-sharing">
+      <h2 id="workspace-sharing">Workspace policy</h2>
+      <form method="post" action="${path}/policy" class="access-grant">
+        <div class="access-role"><label for="team-links">Canvas links</label><select id="team-links" name="allowLinks">
+          <option value="on"${team.allow_links ? ' selected' : ''}>Allow links</option>
+          <option value="off"${team.allow_links ? '' : ' selected'}>Disable links</option>
+        </select></div>
+        <div class="access-role"><label for="team-publishers">Library publishers</label><select id="team-publishers" name="libraryPublishers">
+          <option value="managers"${team.library_publishers === 'managers' ? ' selected' : ''}>Owners and admins</option>
+          <option value="members"${team.library_publishers === 'members' ? ' selected' : ''}>All members</option>
+        </select></div>
+        <button type="submit">Save policy</button>
+      </form>
+      <p>Disabling links revokes every active share link in this workspace.</p>
+    </section>
+    ${team.role === 'owner' ? `<details class="workspace-delete"><summary>Delete workspace</summary>
+      <p>Canvases return to their owners. Workspace memberships and invitations are removed.</p>
+      <form method="post" action="${path}/delete" class="access-grant">
+        <label><input type="checkbox" name="confirm" value="yes" required> Confirm workspace deletion</label>
+        <button type="submit">Delete workspace</button>
+      </form></details>` : ''}` : ''}
+  </main>`)
 }
 
 export function errorPage(title: string, message: string) {

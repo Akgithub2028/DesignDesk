@@ -91,3 +91,8 @@ aside h2 { padding: 1.5rem .65rem .35rem; font-size: .9rem; }
 .members li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .6rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .access-role { display: grid; gap: .35rem; }
 #canvas-sharing p, #canvas-sharing > form:last-child { margin-top: .5rem; }
+.workspace nav { display: grid; gap: .45rem; }
+.gallery section, .workspace-delete { margin-top: 1.7rem; }
+.workspace-delete summary { cursor: pointer; }
+.workspace-delete label { grid-auto-flow: column; align-items: center; }
+.workspace-delete input { width: auto; min-height: auto; }

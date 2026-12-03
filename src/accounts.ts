@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import type { DatabaseSync } from 'node:sqlite'
 import type { Config } from './config.js'
 import { RequestError } from './http.js'
+import { applyVerifiedWorkspaceInvites } from './workspaces.js'
 
 const sessionAge = 7 * 24 * 60 * 60
 type Account = { id: string, email: string, name: string }
@@ -114,6 +115,7 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
         `).run(tokenDigest, verifiedAt - verificationLifetime)
         if (!result.changes) throw expiredVerification()
         database.prepare('UPDATE accounts SET email_verified_at = ? WHERE id = ?').run(verifiedAt, pending.id)
+        applyVerifiedWorkspaceInvites(database, pending.id, pending.email)
         database.exec('COMMIT')
         return { id: pending.id, next: pending.return_path }
       } catch (error) {

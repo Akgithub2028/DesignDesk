@@ -8,18 +8,21 @@ import type { Config } from './config.js'
 import { verifyWritable } from './database.js'
 import { json, readBody, RequestError, send } from './http.js'
 import { createMailer } from './mail.js'
+import { canManageWorkspace, createWorkspaces } from './workspaces.js'
 import type { SendVerificationMail } from './mail.js'
-import { authPage, canvasPage, dashboard, errorPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage } from './ui.js'
+import { authPage, canvasPage, dashboard, errorPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
 const accessRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/access$/
 const shareRoute = /^\/share\/([a-f0-9]{64})$/
 const manageShareRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/share$/
-const returnRoute = /^\/canvas\/[a-f0-9-]{36}$/
+const workspaceRoute = /^\/(?:api\/v1\/)?workspace(?:\/([a-f0-9-]{36})(?:\/(members|policy|delete|canvases))?)?$/
+const moveRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/move$/
+const returnRoute = /^\/(?:canvas|workspace)\/[a-f0-9-]{36}$/
 
 function returnPath(value: unknown) {
-  return typeof value === 'string' && (returnRoute.test(value) || shareRoute.test(value)) ? value : '/'
+  return typeof value === 'string' && (value === '/workspace' || returnRoute.test(value) || shareRoute.test(value)) ? value : '/'
 }
 
 function redirect(response: ServerResponse, location: string) {
@@ -64,6 +67,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     }
   }
   const canvases = createCanvases(database)
+  const workspaces = createWorkspaces(database)
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? '/', config.origin)
@@ -158,6 +162,71 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return redirect(response, '/signin')
     }
 
+    const workspaceMatch = workspaceRoute.exec(path)
+    if (workspaceMatch && (method === 'GET' || post)) {
+      const id = workspaceMatch[1]
+      const operation = workspaceMatch[2]
+      const workspacePath = id ? `/workspace/${id}` : '/workspace'
+      if (!account) {
+        if (api) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        return redirect(response, `/signin?next=${encodeURIComponent(returnPath(workspacePath))}`)
+      }
+      if (!id) {
+        if (!post) {
+          const list = workspaces.list(account.id)
+          return api ? json(response, 200, { workspaces: list }) : html(response, workspaceDirectory(account.name, list))
+        }
+        const fields = await readBody(request)
+        const workspace = workspaces.create(account.id, fields.name)
+        const location = `/workspace/${workspace.id}`
+        response.setHeader('location', api ? `/api/v1${location}` : location)
+        return api ? json(response, 201, { workspace }) : redirect(response, location)
+      }
+
+      const workspace = workspaces.get(account.id, id)
+      if (!post && !operation) {
+        const entries = canvases.list(account.id, (url.searchParams.get('q') ?? '').trim(), id)
+        if (api) return json(response, 200, { workspace, canvases: entries })
+        return html(response, workspacePage(account.name, workspace, entries,
+          canManageWorkspace(workspace.role) ? workspaces.roster(account.id, id) : undefined))
+      }
+      if (operation === 'members') {
+        if (post) workspaces.changeMembers(account.id, id, await readBody(request))
+        const roster = workspaces.roster(account.id, id)
+        return api ? json(response, 200, roster) : redirect(response, workspacePath)
+      }
+      if (post && operation === 'policy') {
+        workspaces.setPolicy(account.id, id, await readBody(request))
+        return api ? json(response, 200, { workspace: workspaces.get(account.id, id) }) : redirect(response, workspacePath)
+      }
+      if (post && operation === 'canvases') {
+        const fields = await readBody(request)
+        const canvas = canvases.create(account.id, fields.title, id)
+        const location = `/canvas/${canvas.id}`
+        response.setHeader('location', api ? `/api/v1${location}` : location)
+        return api ? json(response, 201, { canvas }) : redirect(response, location)
+      }
+      if (post && operation === 'delete') {
+        const fields = await readBody(request)
+        if (fields.confirm !== true && fields.confirm !== 'yes') {
+          throw new RequestError(422, 'CONFIRM_WORKSPACE_DELETE', 'Confirm that you want to delete the workspace.')
+        }
+        workspaces.delete(account.id, id)
+        return api ? json(response, 200, { deleted: true }) : redirect(response, '/workspace')
+      }
+    }
+
+    const moveId = moveRoute.exec(path)?.[1]
+    if (moveId && post) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+      const fields = await readBody(request)
+      if (!Object.hasOwn(fields, 'workspace')) {
+        throw new RequestError(422, 'WORKSPACE_REQUIRED', 'Choose where to move the canvas.')
+      }
+      const canvas = canvases.move(account.id, moveId, fields.workspace)
+      return api ? json(response, 200, { canvas }) : redirect(response, `/canvas/${moveId}`)
+    }
+
     const shareToken = shareRoute.exec(path)?.[1]
     if (shareToken && (method === 'GET' || post)) {
       if (!post) {
@@ -222,7 +291,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         if (api || !(error instanceof RequestError) || error.status !== 422) throw error
         return html(response, canvasPage(account.name, canvases.get(account.id, accessId), {
           members: canvases.listMembers(account.id, accessId), error: error.message, accessOpen: true,
-          shareRole: canvases.getShareRole(account.id, accessId),
+          shareRole: canvases.get(account.id, accessId).role === 'owner' ? canvases.getShareRole(account.id, accessId) : undefined,
         }), error.status)
       }
     }
@@ -246,10 +315,11 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (id && method === 'GET') {
         const result = canvases.get(account.id, id)
         return api ? json(response, 200, { canvas: result }) : html(response, canvasPage(account.name, result, {
-          members: result.role === 'owner' ? canvases.listMembers(account.id, id) : undefined,
+          members: result.manage_members ? canvases.listMembers(account.id, id) : undefined,
           accessOpen: url.searchParams.get('access') === '1',
           shareRole: result.role === 'owner' ? canvases.getShareRole(account.id, id) : undefined,
           shareOpen: url.searchParams.get('share') === '1',
+          workspaces: result.role === 'owner' ? workspaces.list(account.id) : undefined,
         }))
       }
       const fields = await readBody(request)
@@ -267,7 +337,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         const result = canvases.get(account.id, id)
         return html(response, canvasPage(account.name, result, {
           error: error.message, pendingTitle: title,
-          members: result.role === 'owner' ? canvases.listMembers(account.id, id) : undefined,
+          members: result.manage_members ? canvases.listMembers(account.id, id) : undefined,
           shareRole: result.role === 'owner' ? canvases.getShareRole(account.id, id) : undefined,
         }), error.status)
       }

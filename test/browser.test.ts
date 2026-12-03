@@ -96,7 +96,7 @@ test('email proof expires, resends, resumes a private destination and cannot be 
       // Provision a synthetic owned resource to prove the saved return target is also authorized.
       const account = database.prepare('SELECT id FROM accounts WHERE email = ?').get(email)
       assert.equal(typeof account?.id, 'string')
-      database.prepare('INSERT INTO canvases VALUES (?, ?, ?, ?)').run(canvasId, account!.id!, 'Pending destination', clock)
+      database.prepare('INSERT INTO canvases (id, owner_id, title, updated_at) VALUES (?, ?, ?, ?)').run(canvasId, account!.id!, 'Pending destination', clock)
       clock += 30 * 60_000
       await page.goto(messages[0]!.href)
       await page.getByRole('heading', { name: 'Verification link unavailable' }).waitFor()
@@ -267,6 +267,55 @@ test('share link stays view-only for guests and revokes without removing direct 
       await visitor.goto(canvas)
       await visitor.getByRole('heading', { name: 'Shared title change' }).waitFor()
       assert.equal(await visitor.getByText('Viewer', { exact: true }).isVisible(), true)
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  }
+})
+
+test('workspace owner creates a team canvas and disables its guest link', { timeout: 30_000 }, async () => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  try {
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+    try {
+      const owner = await browser.newPage()
+      const guest = await browser.newPage()
+      owner.setDefaultTimeout(5000)
+      const created = await owner.request.post(origin + '/register', {
+        headers: { origin },
+        form: { name: 'Workspace owner', email: 'workspace@example.test', password: 'independent fixture password' },
+      })
+      assert.equal(created.status(), 200)
+      await owner.goto(origin)
+      await owner.getByRole('link', { name: 'Workspaces', exact: true }).click()
+      await owner.getByLabel('Workspace name').fill('Design studio')
+      await owner.getByRole('button', { name: 'Create workspace' }).click()
+      await owner.getByRole('heading', { name: 'Design studio' }).waitFor()
+      const workspace = owner.url()
+      await owner.getByLabel('New canvas title').fill('Team study')
+      await owner.getByRole('button', { name: 'New canvas' }).click()
+      await owner.getByRole('heading', { name: 'Team study' }).waitFor()
+      const canvas = owner.url()
+      await owner.getByText('Share by link', { exact: true }).click()
+      await owner.getByRole('button', { name: 'Create link' }).click()
+      const link = await owner.getByLabel('Canvas share URL').inputValue()
+      assert.equal((await guest.goto(link))?.status(), 200)
+      await owner.goto(workspace)
+      await owner.getByRole('combobox', { name: 'Canvas links' }).selectOption('off')
+      await owner.getByRole('button', { name: 'Save policy' }).click()
+      assert.equal((await guest.reload())?.status(), 404)
+      await owner.getByRole('link', { name: 'Team study', exact: true }).click()
+      assert.equal(owner.url(), canvas)
+      await owner.getByRole('heading', { name: 'Team study' }).waitFor()
     } finally {
       await browser.close()
     }
