@@ -13,6 +13,7 @@ import { authPage, canvasPage, dashboard, errorPage, verificationPage, verificat
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
+const accessRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/access$/
 const returnRoute = /^\/canvas\/[a-f0-9-]{36}$/
 
 function returnPath(value: unknown) {
@@ -155,6 +156,29 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return redirect(response, '/signin')
     }
 
+    const accessId = accessRoute.exec(path)?.[2]
+    if (accessId && (method === 'GET' || post)) {
+      const canvasPath = `/canvas/${accessId}`
+      if (!account) {
+        if (api) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        return redirect(response, `/signin?next=${encodeURIComponent(canvasPath)}`)
+      }
+      if (method === 'GET') {
+        const members = canvases.listMembers(account.id, accessId)
+        return api ? json(response, 200, { members }) : redirect(response, canvasPath)
+      }
+      const fields = await readBody(request)
+      try {
+        const members = canvases.changeAccess(account.id, accessId, fields)
+        return api ? json(response, 200, { members }) : redirect(response, canvasPath + '?access=1#canvas-access')
+      } catch (error) {
+        if (api || !(error instanceof RequestError) || error.status !== 422) throw error
+        return html(response, canvasPage(account.name, canvases.get(account.id, accessId), {
+          members: canvases.listMembers(account.id, accessId), error: error.message, accessOpen: true,
+        }), error.status)
+      }
+    }
+
     const match = canvasRoute.exec(path)
     const home = path === '/' && method === 'GET'
     const listing = path === '/api/v1/canvas' && method === 'GET'
@@ -173,7 +197,10 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const id = match?.[2]
       if (id && method === 'GET') {
         const result = canvases.get(account.id, id)
-        return api ? json(response, 200, { canvas: result }) : html(response, canvasPage(account.name, result))
+        return api ? json(response, 200, { canvas: result }) : html(response, canvasPage(account.name, result, {
+          members: result.role === 'owner' ? canvases.listMembers(account.id, id) : undefined,
+          accessOpen: url.searchParams.get('access') === '1',
+        }))
       }
       const fields = await readBody(request)
       try {
@@ -184,9 +211,14 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       } catch (error) {
         if (api || !(error instanceof RequestError) || error.status !== 422) throw error
         const title = typeof fields.title === 'string' ? fields.title.slice(0, 120) : ''
-        return html(response, id
-          ? canvasPage(account.name, canvases.get(account.id, id), error.message, title)
-          : dashboard(account.name, canvases.list(account.id, ''), '', error.message, title), error.status)
+        if (!id) {
+          return html(response, dashboard(account.name, canvases.list(account.id, ''), '', error.message, title), error.status)
+        }
+        const result = canvases.get(account.id, id)
+        return html(response, canvasPage(account.name, result, {
+          error: error.message, pendingTitle: title,
+          members: result.role === 'owner' ? canvases.listMembers(account.id, id) : undefined,
+        }), error.status)
       }
     }
     throw new RequestError(404, 'NOT_FOUND', 'This route could not be found.')

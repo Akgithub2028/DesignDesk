@@ -29,3 +29,7 @@ The SMTP protocol test used a loopback mail catcher fixture. The browser journey
 ## Self-hosting recovery
 
 The M1 suite passed six Node tests and one Chromium journey. The workspace suite verified a private canvas edit across restart. The storage CLI test captured committed canvas and page records from a live SQLite WAL, restored the original values after the source changed, rejected an overwrite and left a corrupt restore unpublished. A legacy snapshot kept its metadata and gained the current schema. A process test verified that a failed migration exits without listening. The readiness test confirmed that liveness stays available when the write probe fails.
+
+## Canvas memberships
+
+Eight Node tests and three Chromium journeys passed. The expanded HTTP workspace test covered owner-only management, denial of role elevation, shared title search, edit and read distinctions, cross-canvas denial, durable grants after restart and revoked access. The browser fixture used separate owner and collaborator sessions to prove grant, shared discovery, restricted controls and revoked reads. Browser label and combined-migration fixture failures identified during integration were corrected and rerun. Share tokens, comment posting and live revocation are still pending.

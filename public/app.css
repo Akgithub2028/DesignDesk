@@ -82,3 +82,11 @@ aside h2 { padding: 1.5rem .65rem .35rem; font-size: .9rem; }
   .account span { display: none; }
   .gallery-tools form { width: 100%; }
 }
+.canvas-access { padding: .75rem 1.2rem; border-bottom: 1px solid var(--line); background: var(--paper); }
+.canvas-access summary { cursor: pointer; }
+.access-grant { display: flex; align-items: end; gap: .6rem; flex-wrap: wrap; margin: .75rem 0; }
+.access-grant label { display: grid; gap: .35rem; }
+.access-grant select { min-height: 2.65rem; padding: .5rem; border: 1px solid var(--line); border-radius: .45rem; font: inherit; }
+.members { max-width: 40rem; padding: 0; margin: 0; list-style: none; }
+.members li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .6rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.access-role { display: grid; gap: .35rem; }

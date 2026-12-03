@@ -42,6 +42,13 @@ const migrations = [
     token_digest TEXT UNIQUE,
     issued_at INTEGER
   ) STRICT;`,
+  `CREATE TABLE canvas_members (
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK(role IN ('view', 'comment', 'edit')),
+    PRIMARY KEY (canvas_id, account_id)
+  ) STRICT;
+  CREATE INDEX canvas_members_account ON canvas_members(account_id, canvas_id);`,
 ]
 
 export function openDatabase(path: string) {

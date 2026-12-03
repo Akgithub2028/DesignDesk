@@ -1,13 +1,17 @@
 # Development status
 
+## 4 December 2026 · M2 direct canvas access
+
+- **COL-01 [#12](https://github.com/Akgithub2028/DesignDesk/issues/12)** added owner-managed Viewer, Commenter and Editor grants for existing active accounts. Direct grants control canvas reads, shared search and title edits. The browser exposes member management to owners and revocation takes effect on the next request. Comment posting, share links, workspace policy and live revocation remain open.
+- **Actual checks** lint, type checking, build, eight Node tests and three Chromium journeys passed. Tests covered allowed edits, denied role escalation and cross-canvas grants, persistence across restart and immediate HTTP revocation. The first browser run exposed an ambiguous role label, which was corrected and retested. See the [test report](../TEST_REPORT.md).
+- **Merge status** M0 and M1 are closed and PR #76 is on `main`. [Main CI passed](https://github.com/Akgithub2028/DesignDesk/actions/runs/47186183168). M2 remains in [draft PR #77](https://github.com/Akgithub2028/DesignDesk/pull/77) until its scope passes acceptance. All eight roadmap issues have milestone assignments. GitHub Projects updates are blocked by the integration’s permission.
+- **Next task** implement scoped, revocable canvas links for COL-01. Test anonymous view-only access, authenticated link roles and revocation that preserves direct grants. Coordinate workspace link overrides with WSP-02 [#16](https://github.com/Akgithub2028/DesignDesk/issues/16).
+
 ## 4 December 2026 · Verified registration
 
 - **ACC-01 [#11](https://github.com/Akgithub2028/DesignDesk/issues/11)** added SMTP-backed proof for new password accounts, a durable hashed 30-minute challenge, password confirmation, a resend cooldown and safe private canvas return. The pending account survives mail failure. Local signup without mail remains available.
 - **Actual checks** clean install, lint, type checking, build, six Node tests and two Chromium journeys passed. The loopback SMTP fixture checked the delivery envelope and proof link. Chromium verified the expiry, mail failure and retry, cooldown, password and origin checks, authorized return and replay behavior. npm audit reported zero known advisories.
 - **Review and blockers** verified registration is on the M2 development branch in [PR #77](https://github.com/Akgithub2028/DesignDesk/pull/77). Live relay credentials and deployment remain unnecessary for local development. OIDC and provider account linking are follow-up work. GitHub Projects remains inaccessible to the connector.
-- **Next task** start COL-01 [#12](https://github.com/Akgithub2028/DesignDesk/issues/12) with canvas access grants for existing accounts. Make server-side read, comment and edit permissions explicit, exercise revoked and sibling-canvas requests, and add user-facing member management before time-limited sharing links.
-
-## 4 December 2026 · Development foundation
 
 ## 4 December 2026 · M1 self-host recovery
 
@@ -16,4 +20,14 @@
 - **Milestone gates** M0 and M1 passed their exit checks and merged into `main` in PR #76. Follow-up work includes registration and canvas permissions in M2, design content editing in M3, rendering in M5 and operational safeguards in M6. M2 changes are tracked in [PR #77](https://github.com/Akgithub2028/DesignDesk/pull/77).
 - **GitHub Projects** repository and account project queries returned `FORBIDDEN` for the integration. Use [GitHub milestones](https://github.com/Akgithub2028/DesignDesk/milestones), issues and the implementation tracker for status.
 
-## 4 December 2026
+## 4 December 2026 · Development foundation
+
+- **Intake** completed the local review for [#1](https://github.com/Akgithub2028/DesignDesk/issues/1). All 12 handoff documents, 67 exact IDs, 67 acceptance checks and 16 workflows were reconciled. The [review](SPECIFICATION_REVIEW.md) records scope limits, priority differences, circular dependencies and release decisions.
+- **GitHub** verified 67 new feature and scope issues (#9–#75), eight milestones and six tracking labels. The original eight roadmap epics remain open. The GitHub integration denied Projects board access. Use issues and the [implementation tracker](../IMPLEMENTATION_TRACKER.md) for work status.
+- **M1** built the typed service, local SQLite migrations, storage probes, npm lockfile, CI and test harness for [#2](https://github.com/Akgithub2028/DesignDesk/issues/2). See the later self-host recovery entry for OPS-01 closure evidence.
+- **M2** started ACC-01 [#11](https://github.com/Akgithub2028/DesignDesk/issues/11). The first workflow creates and signs into an account, opens an owned canvas or creates a private canvas with a starting page, renames it, then signs out and resumes an authorized link. It also covers initial paths for COL-01 [#12](https://github.com/Akgithub2028/DesignDesk/issues/12), APP-01 [#17](https://github.com/Akgithub2028/DesignDesk/issues/17) and CAN-01 [#18](https://github.com/Akgithub2028/DesignDesk/issues/18). Their exact issue links and remaining acceptance cases are in the tracker.
+- **Actual checks** `npm ci`, lint, type checking and compile passed. `npm test` passed 4 tests. Chromium passed 1 browser test after correcting the form Origin failure. The compiled-service smoke check passed. The npm audit reported 0 known advisories. The first PR verification run passed on GitHub. The pinned CI rerun stalled while provisioning Chromium. The browser step now prefers the runner’s preinstalled Chrome, with a bounded fallback install. See [test report](../TEST_REPORT.md).
+- **Remaining scope** five features have tested partial paths. Sixty features are pending. AI-06 [#72](https://github.com/Akgithub2028/DesignDesk/issues/72) needs supported provider terms and enrollment. IO-08 [#9](https://github.com/Akgithub2028/DesignDesk/issues/9) records the hosted-only exclusion. Production, recovery, full license and provider verification remain open.
+- **Next task** finish ACC-01 verified registration. Add a durable one-use verification challenge, an opt-in mail delivery adapter and an independent expiry/resend browser fixture that preserves authorized return context. Then implement explicit roles and revocable grants for COL-01 before shared canvas discovery and realtime work.
+
+The foundation changes and review history are recorded in [PR #76](https://github.com/Akgithub2028/DesignDesk/pull/76).

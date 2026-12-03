@@ -1,4 +1,4 @@
-import type { Canvas, Page } from './canvases.js'
+import type { Canvas, CanvasMember, Page } from './canvases.js'
 
 function escape(value: string) {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
@@ -99,24 +99,50 @@ export function dashboard(name: string, canvases: Canvas[], query: string, error
     ${feedback(error)}
     ${canvases.length ? `<ul class="cards">${canvases.map(canvas => `<li><a class="card" href="/canvas/${canvas.id}">
       <div class="thumbnail" aria-hidden="true"><span></span></div><div class="card-meta"><strong>${escape(canvas.title)}</strong>
-      <small>Edited ${date.format(canvas.updated_at)}</small></div></a></li>`).join('')}</ul>`
+      <small>${canvas.role === 'owner' ? '' : 'Shared · '}Edited ${date.format(canvas.updated_at)}</small></div></a></li>`).join('')}</ul>`
     : `<div class="empty"><h2>${query ? 'No matching canvases' : 'Your workspace is empty'}</h2>
       ${query ? '<a href="/">Clear search</a>' : '<p>Give your first canvas a title to get started.</p>'}</div>`}
   </main>`)
 }
 
-export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, error?: string, pendingTitle?: string) {
+const roleLabels = { owner: 'Owner', view: 'Viewer', comment: 'Commenter', edit: 'Editor' }
+
+function accessPanel(id: string, members: CanvasMember[], open: boolean) {
+  const action = `/canvas/${id}/access`
+  return `<details class="canvas-access" id="canvas-access"${open ? ' open' : ''}>
+    <summary>Manage access</summary>
+    <form method="post" action="${action}" class="access-grant">
+      <input type="hidden" name="action" value="grant">
+      <label>Account email<input type="email" name="email" maxlength="254" required></label>
+      <div class="access-role"><label for="access-role">Role</label><select id="access-role" name="role"><option value="view">Viewer</option><option value="comment">Commenter</option><option value="edit">Editor</option></select></div>
+      <button type="submit">Save access</button>
+    </form>
+    ${members.length ? `<ul class="members">${members.map(member => `<li>
+      <div><strong>${escape(member.name)}</strong> <span>${roleLabels[member.role]}</span><br><small>${escape(member.email)}</small></div>
+      <form method="post" action="${action}">
+        <input type="hidden" name="action" value="revoke">
+        <input type="hidden" name="member" value="${member.id}">
+        <button type="submit" aria-label="Remove access for ${escape(member.email)}">Remove</button>
+      </form></li>`).join('')}</ul>` : '<p>No collaborators yet.</p>'}
+  </details>`
+}
+
+export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, options: {
+  error?: string, pendingTitle?: string, members?: CanvasMember[], accessOpen?: boolean,
+} = {}) {
+  const { error, pendingTitle, members, accessOpen } = options
   const sidebar = `<h2>Pages</h2><ul class="pages">${canvas.pages.map(page => `<li>${escape(page.title)}</li>`).join('')}</ul>`
   return shell(canvas.title, name, `<main id="main" class="canvas" aria-label="${escape(canvas.title)}">
     <div class="canvas-toolbar">
       <h1>${escape(canvas.title)}</h1>
-      <form method="post" action="/canvas/${canvas.id}">
+      ${canvas.role === 'owner' || canvas.role === 'edit' ? `<form method="post" action="/canvas/${canvas.id}">
         <label class="sr-only" for="canvas-title">Canvas title</label>
         <input id="canvas-title" name="title" value="${escape(pendingTitle ?? canvas.title)}" required maxlength="120">
         <button type="submit">Save title</button>
-      </form>
+      </form>` : `<span>${roleLabels[canvas.role]}</span>`}
     </div>
     ${feedback(error)}
+    ${members ? accessPanel(canvas.id, members, accessOpen ?? false) : ''}
     <div class="board"><div class="blank-frame">${escape(canvas.pages[0]?.title ?? 'Canvas')}</div></div>
   </main>`, sidebar)
 }

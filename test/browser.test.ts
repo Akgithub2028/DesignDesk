@@ -154,3 +154,58 @@ test('email proof expires, resends, resumes a private destination and cannot be 
     database.close()
   }
 })
+
+test('owners manage canvas access and revocation takes effect on the next request', { timeout: 30_000 }, async () => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  try {
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+    try {
+      const owner = await browser.newPage()
+      const collaborator = await browser.newPage()
+      for (const [page, name, email] of [
+        [owner, 'Owner', 'owner@example.test'],
+        [collaborator, 'Collaborator', 'collaborator@example.test'],
+      ] as const) {
+        page.setDefaultTimeout(5000)
+        const registered = await page.request.post(origin + '/register', {
+          headers: { origin }, form: { name, email, password: 'sufficient fixture password' },
+        })
+        assert.equal(registered.status(), 200)
+      }
+
+      await owner.goto(origin)
+      await owner.getByLabel('New canvas title').fill('Shared concept')
+      await owner.getByRole('button', { name: 'New canvas' }).click()
+      await owner.getByRole('heading', { name: 'Shared concept' }).waitFor()
+      const canvas = owner.url()
+      await owner.getByText('Manage access', { exact: true }).click()
+      await owner.getByLabel('Account email').fill('collaborator@example.test')
+      await owner.getByRole('combobox', { name: 'Role', exact: true }).selectOption('view')
+      await owner.getByRole('button', { name: 'Save access' }).click()
+
+      await collaborator.goto(origin)
+      await collaborator.getByRole('link', { name: /Shared concept/ }).click()
+      assert.equal(collaborator.url(), canvas)
+      assert.equal(await collaborator.getByText('Viewer', { exact: true }).isVisible(), true)
+      assert.equal(await collaborator.getByRole('button', { name: 'Save title' }).count(), 0)
+      assert.equal(await collaborator.getByText('Manage access', { exact: true }).count(), 0)
+
+      const remove = owner.getByRole('button', { name: 'Remove access for collaborator@example.test' })
+      if (!await remove.isVisible()) await owner.getByText('Manage access', { exact: true }).click()
+      await remove.click()
+      await collaborator.reload()
+      await collaborator.getByRole('heading', { name: 'Page unavailable' }).waitFor()
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  }
+})

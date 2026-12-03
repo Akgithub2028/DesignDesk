@@ -5,11 +5,14 @@ Cookie-based browser sessions are obtained through `POST /register` and `POST /s
 | Method and path | Result |
 |---|---|
 | GET `/api/v1/session` | Account id, email and name |
-| GET `/api/v1/canvas?q=...` | Up to 100 owned canvases ordered by modification time, with optional title search |
+| GET `/api/v1/canvas?q=...` | Up to 100 owned or directly shared canvases ordered by modification time, with optional title search |
 | POST `/api/v1/canvas` | Creates a private canvas with a starting page. Accepts a JSON object with `title` and returns 201 plus the resource location |
-| GET `/api/v1/canvas/:id` | Owned canvas and ordered pages |
-| POST `/api/v1/canvas/:id` | Renames an owned canvas from a JSON `title` and returns its saved record |
+| GET `/api/v1/canvas/:id` | Accessible canvas, effective role and ordered pages |
+| POST `/api/v1/canvas/:id` | Renames a canvas as its owner or directly granted editor from a JSON `title` and returns its saved record |
 
-Errors use `{ "error": { "code": "...", "message": "..." } }`. Missing sessions return 401. Foreign and nonexistent canvases return 404. An origin mismatch returns 403. Invalid fields return 422, unsupported request media return 415 and bodies over 8 KiB return 413. JSON writes currently accept only the operations above. Invitations, workspace policies, revision preconditions, verified identity and external client grants remain tracked separately.
+Errors use `{ "error": { "code": "...", "message": "..." } }`. Missing sessions return 401. Inaccessible and nonexistent canvases return 404. A visible resource with insufficient write or management permissions returns 403. An origin mismatch returns 403. Invalid fields return 422, unsupported request media return 415 and bodies over 8 KiB return 413. Workspace policies, revision preconditions and external client grants remain tracked separately.
 
 When verification is enabled, successful signup returns a pending email page. A valid password sign-in for a pending account can request a replacement link after the cooldown and still requires email proof. `GET /verify-email?proof=…` redirects to a query-free confirmation page with the proof in an HttpOnly cookie. `POST /verify-email` requires the proof cookie, correct password and application Origin. Successful confirmation consumes the proof and starts a session with the original safe return path. Expired, replaced and consumed proofs cannot verify an account.
+
+
+Canvas owners can use `GET /api/v1/canvas/:id/access` to list direct grants. `POST /api/v1/canvas/:id/access` accepts `{ "action": "grant", "email": "...", "role": "view" }` to create or update a grant, or `{ "action": "revoke", "member": "..." }` to remove the grant for that account ID from the current canvas. Valid grant roles are `view`, `comment` and `edit`. All three permit reading. Only `edit` permits title changes. Owners alone can list and manage collaborators. Comment posting is tracked independently. A revoked account loses access on its next HTTP request.
