@@ -18,3 +18,10 @@ The first Chromium run timed out on registration. A no-referrer policy caused Ch
 The workspace integration covers out-of-domain signup, duplicate registration, metadata-safe error rendering, body limits, scoped search and read/write denial, safe redirect fallback, session expiry and revocation, and restart persistence. These checks cover parts of AC-ACC-01, AC-APP-01, AC-CAN-01, AC-COL-01 and AC-OPS-01.
 
 Verified email proof, recovery, OIDC, collaboration roles, editing, renderer isolation, external providers, native clients, capacity and production checks remain unrun. No feature has passed its full acceptance gate. See the [tracker](IMPLEMENTATION_TRACKER.md) for the full mapping.
+
+
+## Verified password registration
+
+On 4 December 2026, the clean dependency install, lint, type checking and compilation passed. The Node suite passed six tests, including a loopback SMTP delivery that checked the envelope recipient and proof link and configuration checks for secure production signup. Two Chromium journeys passed. The verification journey covered no session before proof, expiry, failed relay delivery and recovery, resend cooldown, wrong password, cross-origin rejection, an authorized return after verification, sign-out and proof replay. The existing unverified local development journey still passed. npm audit reported zero known advisories.
+
+The SMTP protocol test used a loopback mail catcher fixture. The browser journey injected a deterministic sender and clock. Deployment with a live relay, production TLS delivery and identity-provider flows remain unverified.

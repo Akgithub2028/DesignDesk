@@ -1,6 +1,13 @@
 # Development status
 
-## 4 December 2026
+## 4 December 2026 · Verified registration
+
+- **ACC-01 [#11](https://github.com/Akgithub2028/DesignDesk/issues/11)** added SMTP-backed proof for new password accounts, a durable hashed 30-minute challenge, password confirmation, a resend cooldown and safe private canvas return. The pending account survives mail failure. Local signup without mail remains available.
+- **Actual checks** clean install, lint, type checking, build, six Node tests and two Chromium journeys passed. The loopback SMTP fixture checked the delivery envelope and proof link. Chromium verified the expiry, mail failure and retry, cooldown, password and origin checks, authorized return and replay behavior. npm audit reported zero known advisories.
+- **Review and blockers** verified registration is on `feat/11-verified-registration`, stacked on the foundation. Live relay credentials and deployment remain unnecessary for local development. OIDC and provider account linking are follow-up work. GitHub Projects remains inaccessible to the connector.
+- **Next task** start COL-01 [#12](https://github.com/Akgithub2028/DesignDesk/issues/12) with canvas access grants for existing accounts. Make server-side read, comment and edit permissions explicit, exercise revoked and sibling-canvas requests, and add user-facing member management before time-limited sharing links.
+
+## 4 December 2026 · Development foundation
 
 - **Intake** completed the local review for [#1](https://github.com/Akgithub2028/DesignDesk/issues/1). All 12 handoff documents, 67 exact IDs, 67 acceptance checks and 16 workflows were reconciled. The [review](SPECIFICATION_REVIEW.md) records scope limits, priority differences, circular dependencies and release decisions.
 - **GitHub** verified 67 new feature and scope issues (#9–#75), eight milestones and six tracking labels. The original eight roadmap epics remain open. The GitHub integration denied Projects board access. Use issues and the [implementation tracker](../IMPLEMENTATION_TRACKER.md) for work status.

@@ -2,11 +2,11 @@
 
 The 67 reconciled entries include 66 snapshot-evidenced requirements and one explicit hosted-only scope record. Every row links to its GitHub issue and uses the supplied dependency text. Related dependencies can be delivered in smaller increments as described in the [specification review](docs/SPECIFICATION_REVIEW.md).
 
-Five features have a tested partial implementation, 60 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope. No feature has passed its full acceptance gate.
+ACC-01 has fixture evidence for its password-registration acceptance checks and awaits review. Four other features have a tested partial implementation, 60 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
-| ACC-01 | [#11](https://github.com/Akgithub2028/DesignDesk/issues/11) | M2 | P0 | Auth, SMTP or identity provider. | Password signup, login/logout, expiry, domain policy, authorized canvas return. Verification and OIDC pending. | HTTP and Chromium subset passed. |
+| ACC-01 | [#11](https://github.com/Akgithub2028/DesignDesk/issues/11) | M2 | P0 | Auth, SMTP or identity provider. | Password signup, SMTP proof, expiry/resend, login/logout, domain policy and authorized canvas return. Provider identity remains follow-up work. | AC-ACC-01 password path passed with HTTP, loopback SMTP and Chromium fixtures. Live relay unverified. |
 | ACC-02 | [#13](https://github.com/Akgithub2028/DesignDesk/issues/13) | M2 | P1 | ACC-01, email, OIDC/social providers. | Pending | Unrun. |
 | ACC-03 | [#14](https://github.com/Akgithub2028/DesignDesk/issues/14) | M2 | P1 | ACC-01, email, CAN-01, WSP-01. | Pending | Unrun. |
 | ACC-04 | [#33](https://github.com/Akgithub2028/DesignDesk/issues/33) | M4 | P1 | APP-01. | Pending | Unrun. |
