@@ -22,3 +22,14 @@ Canvas owners can use `GET /api/v1/canvas/:id/access` to list direct grants. `PO
 Owners manage the current share link through `GET /api/v1/canvas/:id/share` and `POST /api/v1/canvas/:id/share`. GET returns its role, with `null` when sharing is off. POST accepts `{ "action": "generate", "role": "edit" }` or `{ "action": "revoke" }`. Generating or replacing a link returns a new URL. Settings queries expose only the role, so copy the URL from the creation response.
 
 `GET /share/:token` serves a reduced browser view. Guests can read the canvas title and starting page. Signed-in visitors use the link's role, subject to any existing direct grant. `POST /share/:token` changes the canvas title only if the visitor has a valid session and Editor access on that route, with the normal Origin check. Link credentials grant no ordinary API, member-management or search access. Replacing or disabling the link immediately blocks subsequent requests on the old URL. It does not remove direct grants.
+
+### Workspaces
+
+- `GET /api/v1/workspace` lists the caller’s workspaces. `POST` creates one from `{ "name": "Studio" }`.
+- `GET /api/v1/workspace/:id` returns workspace metadata and its canvases. `POST /api/v1/workspace/:id/canvases` creates a team canvas from `{ "title": "Concept" }`.
+- `GET /api/v1/workspace/:id/members` lists the roster and pending invitations for managers. `POST` accepts `{ "action": "invite", "email": "...", "role": "member" }` to grant or update access, or `{ "action": "remove", "email": "..." }` to remove access. Only the owner can manage Admin grants. A future account activates its pending invitations when it verifies the matching email. The current application records the invitation; the owner shares signup instructions separately.
+- `POST /api/v1/workspace/:id/policy` accepts `{ "allowLinks": false, "libraryPublishers": "managers" }` from a workspace manager. Disabling links invalidates all active workspace URLs. Enabling links permits new URLs. The publisher choice is persisted for the future library feature.
+- `POST /api/v1/canvas/:id/move` lets a canvas owner choose `{ "workspace": "<id>" }` for an accessible workspace, or `null` for personal ownership. Moving into a workspace that disables links invalidates the canvas's current URL atomically.
+- `POST /api/v1/workspace/:id/delete` accepts `{ "confirm": true }` only from the owner. Canvases return to their owners, with their pages and direct grants preserved.
+
+Workspace membership gives edit access to its canvases. Managers can administer direct canvas grants. Removing a workspace membership ends its derived access immediately while preserving any explicit grant. Local accounts without email verification can be added after they register. Pending email-based invitations require proof before they are consumed.

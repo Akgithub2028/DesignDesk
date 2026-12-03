@@ -37,3 +37,7 @@ Eight Node tests and three Chromium journeys passed. The expanded HTTP workspace
 ## Canvas share links
 
 Eight Node tests and four Chromium journeys passed. The HTTP suite checked owner-only link management, role validation, hashed link records, guest-write rejection, direct-role precedence, origin enforcement, private API isolation, persistence after restart, replacement and revocation. The browser suite created an edit link, viewed it as a guest, signed in through the link, edited the title and verified that revocation blocked the old URL while direct membership still worked.
+
+## Team workspaces and link policy
+
+Nine Node tests and five Chromium journeys passed. The HTTP tests verified case-insensitive pending invitations, activation only after email proof, admin rank checks, workspace-scoped edits, member revocation with direct grants preserved, workspace deletion preserving canvases, and link invalidation when restrictions turn on or a canvas moves into a restricted workspace. Re-enabling sharing did not revive old URLs. Chromium verified workspace and canvas creation through the interface and guest-access denial after the owner disabled links. Gallery, library publishing, live subscriptions and billed seats remain outside the tested scope.

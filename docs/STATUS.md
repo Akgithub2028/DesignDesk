@@ -1,5 +1,13 @@
 # Development status
 
+## 4 December 2026 · M2 workspaces and link policy
+
+- **WSP-01 [#15](https://github.com/Akgithub2028/DesignDesk/issues/15)** implemented workspace creation, Owner/Admin/Member roles, pending invitations matched after email verification, canvas creation and moves, membership revocation, and canvas preservation on workspace deletion. Billed seats remain in WSP-03. The owner shares signup instructions separately.
+- **WSP-02 [#16](https://github.com/Akgithub2028/DesignDesk/issues/16)** implemented workspace-wide link policy and stored publisher restrictions. Disabling sharing or moving a canvas into a restricted workspace revokes the applicable links. Re-enabling sharing leaves revoked URLs unusable. Gallery, library enforcement and live revocation remain.
+- **Actual checks** clean install, lint, type checking, build, nine Node tests and five Chromium journeys passed. The combined tests covered invitation deduplication and proof, role and canvas isolation, independent grants after revocation, deletion preserving data, and browser policy controls. See [test report](../TEST_REPORT.md).
+- **Milestones and board** M0 and M1 are complete. M2 remains in [draft PR #77](https://github.com/Akgithub2028/DesignDesk/pull/77). The Projects board is readable. Its last observed counts were 71 Todo, one In Progress and five Done. Writes through the integration remain unavailable, so issue comments and this file hold the latest evidence.
+- **Next task** implement the ACC-02 [#13](https://github.com/Akgithub2028/DesignDesk/issues/13) password-reset flow with a single-use expiring proof, neutral responses and session revocation. M2 also still needs ACC-03 account lifecycle and the outstanding collaboration acceptance checks.
+
 ## 4 December 2026 · M2 canvas share links
 
 - **COL-01 [#12](https://github.com/Akgithub2028/DesignDesk/issues/12)** added owner-managed share link creation, replacement and revocation. Guests receive a view-only canvas. Signed-in visitors can use the link role wherever they have no direct grant. Link-only visitors do not gain access to canvas search, ordinary APIs or member management. Direct grants remain intact when a link is disabled.

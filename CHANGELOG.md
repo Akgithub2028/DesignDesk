@@ -10,3 +10,4 @@
 - Added operator commands for consistent SQLite backups and validated restores to a new file.
 - Added owner-managed canvas membership, shared discovery, role enforcement and immediate HTTP revocation.
 - Added owner-controlled canvas share links, with a reduced guest view, authorized edits after sign-in, and immediate HTTP revocation.
+- Added team workspaces, verified invitation matching, workspace canvas ownership and access, and workspace-wide share link policy.
