@@ -2,7 +2,7 @@
 
 The 67 reconciled entries include 66 snapshot-evidenced requirements and one explicit hosted-only scope record. Every row links to its GitHub issue and uses the supplied dependency text. Related dependencies can be delivered in smaller increments as described in the [specification review](docs/SPECIFICATION_REVIEW.md).
 
-OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. ACC-02, ACC-03, COL-01 and WSP-02 passed their acceptance fixtures. Three other features have tested partial implementations, 55 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
+OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. ACC-02, ACC-03, COL-01 and WSP-02 passed their acceptance fixtures. APP-01 passed its discovery acceptance. Two other features have tested partial implementations, 55 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
@@ -20,7 +20,7 @@ OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fi
 | AI-06 | [#72](https://github.com/Akgithub2028/DesignDesk/issues/72) | M5 | P3 | AI-01, AI-04, OPS-01. | Blocked. Verify supported terms and enrollment. | Unrun. |
 | AI-07 | [#45](https://github.com/Akgithub2028/DesignDesk/issues/45) | M5 | P1 | ACC-01, COL-01, API requirements. | Pending | Unrun. |
 | AI-08 | [#51](https://github.com/Akgithub2028/DesignDesk/issues/51) | M5 | P2 | IO-01, AI-04, OPS-02. | Pending | Unrun. |
-| APP-01 | [#17](https://github.com/Akgithub2028/DesignDesk/issues/17) | M3 | P0 | ACC-01, CAN-01, COL-01. | Owner and directly shared title search, recent list and empty state. Workspace filters and layout preferences remain. | Shared lookup passed. Full AC unrun. |
+| APP-01 | [#17](https://github.com/Akgithub2028/DesignDesk/issues/17) | M3 | P0 | ACC-01, CAN-01, COL-01. | Authorized title search, ownership and workspace filters, title/recent sort, grid/list preference and recoverable empty results. An unavailable workspace resets to accessible results while retaining the search. | AC-APP-01 passed in Chromium and HTTP assertions for invited results, private exclusion, removed workspace fallback, empty results and persisted layout. |
 | APP-02 | [#37](https://github.com/Akgithub2028/DesignDesk/issues/37) | M4 | P2 | APP-01, CAN-01, OPS-03. | Pending | Unrun. |
 | AUT-01 | [#52](https://github.com/Akgithub2028/DesignDesk/issues/52) | M5 | P2 | COL-05, AUT-02, INT-02, INT-03, INT-04. | Pending | Unrun. |
 | AUT-02 | [#53](https://github.com/Akgithub2028/DesignDesk/issues/53) | M5 | P2 | AUT-01, AI-01, INT-02 through INT-04. | Pending | Unrun. |

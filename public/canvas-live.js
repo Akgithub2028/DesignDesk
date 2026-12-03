@@ -3,16 +3,23 @@ if (surface && typeof EventSource === 'function') {
   const stream = new EventSource(window.location.pathname + '/events')
   const heading = surface.querySelector('h1')
   const title = surface.querySelector('input[name="title"]')
-  let role = surface.dataset.liveCanvas
+  const role = surface.dataset.liveCanvas
+  let roleChanged = false
   stream.addEventListener('canvas', event => {
     const snapshot = JSON.parse(event.data)
-    if (snapshot.role !== role) {
-      stream.close()
-      window.location.reload()
-      return
-    }
-    role = snapshot.role
     if (heading) heading.textContent = snapshot.title
+    if (snapshot.role !== role && !roleChanged) {
+      roleChanged = true
+      surface.querySelectorAll('form').forEach(form => form.remove())
+      const notice = document.createElement('p')
+      notice.setAttribute('role', 'status')
+      notice.textContent = 'Your canvas permissions changed. '
+      const reload = document.createElement('a')
+      reload.href = window.location.pathname + window.location.search
+      reload.textContent = 'Reload canvas'
+      notice.append(reload)
+      surface.prepend(notice)
+    }
     if (title && title.value === title.defaultValue) title.value = snapshot.title
     if (title) title.defaultValue = snapshot.title
   })

@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import type { DiscoveryView } from './discovery.js'
 import { RequestError } from './http.js'
 import { createWorkspaces } from './workspaces.js'
 
@@ -115,13 +116,20 @@ export function createCanvases(database: DatabaseSync) {
 
   return {
     getSummary, getSharedSummary,
-    list(accountId: string, query: string, workspaceId: string | null = null) {
+    list(accountId: string, query: string, workspaceId: string | null = null,
+      options?: Pick<DiscoveryView, 'ownership' | 'sort'> & { personal: boolean }) {
       if (query.length > 120) throw new RequestError(422, 'INVALID_QUERY', 'Enter a shorter search term.')
       return database.prepare(accessibleCanvases + `
         AND instr(lower(c.title), lower(@query)) > 0
         AND (@workspace IS NULL OR c.workspace_id = @workspace)
-        ORDER BY c.updated_at DESC, c.id LIMIT 100
-      `).all({ viewer: accountId, query, workspace: workspaceId }) as Canvas[]
+        AND (@personal = 0 OR c.workspace_id IS NULL)
+        AND (@ownership <> 'owned' OR c.owner_id = @viewer)
+        AND (@ownership <> 'shared' OR c.owner_id <> @viewer)
+        ORDER BY ${options?.sort === 'title' ? 'c.title COLLATE NOCASE' : 'c.updated_at DESC'}, c.id LIMIT 100
+      `).all({
+        viewer: accountId, query, workspace: workspaceId,
+        personal: Number(options?.personal ?? false), ownership: options?.ownership ?? 'all',
+      }) as Canvas[]
     },
     get,
     listMembers,

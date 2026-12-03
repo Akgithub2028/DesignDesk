@@ -134,6 +134,11 @@ const migrations = [
   ) STRICT;
   CREATE INDEX native_sessions_account ON native_sessions(account_id);
   CREATE INDEX native_sessions_expiry ON native_sessions(expires_at);`,
+  `CREATE TABLE discovery_preferences (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    sort TEXT NOT NULL CHECK(sort IN ('recent', 'title')),
+    layout TEXT NOT NULL CHECK(layout IN ('grid', 'list'))
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {

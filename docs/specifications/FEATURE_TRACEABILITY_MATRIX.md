@@ -121,3 +121,5 @@ AC-COL-01 has browser acceptance coverage in `test/browser.test.ts` for guest wr
 AC-WSP-02 passed in the team HTTP and workspace Chromium fixtures covering connected guest revocation, publication denial, removal of active listings, and moves into a restricted workspace.
 
 AC-ACC-02 passed its independent recovery and signed-provider fixtures. Native handoff has HTTP and Chromium coverage for browser approval, instance binding, expiration, one-use exchange and scoped sessions. Packaged client integration is tracked separately.
+
+AC-APP-01 passed in the independent browser discovery fixture. It covers invited and private results, an unavailable workspace during search, recoverable empty results and saved view preferences.

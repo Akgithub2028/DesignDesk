@@ -375,6 +375,7 @@ test('share link stays view-only for guests and revokes without removing direct 
       assert.equal((await owner.request.post(canvas.replace('/canvas/', '/api/v1/canvas/') + '/access', {
         headers: { origin }, data: { action: 'grant', email: 'visitor@example.test', role: 'edit' },
       })).status(), 200)
+      await visitor.getByRole('link', { name: 'Reload canvas' }).click()
       await visitor.getByRole('button', { name: 'Save title' }).waitFor()
       const liveLink = visitor.waitForResponse(link + '/events')
       await visitor.goto(link)
@@ -493,6 +494,73 @@ test('native client completes browser sign-in with an explicit approval code', {
     })
     assert.equal(session.status, 200)
     assert.equal((await session.json()).account.email, email)
+  } finally {
+    await browser.close()
+  }
+})
+
+test('discovery recovers from a removed workspace and never lists unrelated canvases', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const owner = await browser.newPage()
+    const viewer = await browser.newPage()
+    viewer.setDefaultTimeout(8000)
+    const email = 'viewer@example.test'
+    const password = 'discovery fixture password'
+    for (const [page, recipient] of [[owner, 'owner@example.test'], [viewer, email]] as const) {
+      const registered = await page.request.post(origin + '/register', {
+        headers: { origin }, form: { name: 'Discovery fixture', email: recipient, password },
+      })
+      assert.equal(registered.status(), 200)
+    }
+    const post = (page: typeof owner, path: string, data: object) =>
+      page.request.post(origin + path, { headers: { origin }, data })
+    const draft = await post(owner, '/api/v1/canvas', { title: 'Discovery unrelated' })
+    assert.equal(draft.status(), 201)
+    const invited = await post(owner, '/api/v1/canvas', { title: 'Discovery invited' })
+    const { canvas } = await invited.json()
+    assert.equal((await post(owner, `/api/v1/canvas/${canvas.id}/access`, { action: 'grant', email, role: 'view' })).status(), 200)
+    const { workspace } = await (await post(owner, '/api/v1/workspace', { name: 'Removed studio' })).json()
+    assert.equal((await post(owner, `/api/v1/workspace/${workspace.id}/members`, { action: 'invite', email, role: 'member' })).status(), 200)
+    assert.equal((await post(owner, `/api/v1/workspace/${workspace.id}/canvases`, { title: 'Discovery team' })).status(), 201)
+
+    await viewer.goto(origin)
+    await viewer.getByLabel('Search by canvas title').fill('Discovery')
+    await viewer.getByRole('combobox', { name: 'Ownership', exact: true }).selectOption('shared')
+    await viewer.getByRole('combobox', { name: 'Workspace', exact: true }).selectOption(workspace.id)
+    await viewer.getByRole('combobox', { name: 'View', exact: true }).selectOption('list')
+    await viewer.getByRole('combobox', { name: 'Sort', exact: true }).selectOption('title')
+    await viewer.getByRole('button', { name: 'Save view preference' }).click()
+    await viewer.getByRole('link', { name: /Discovery team/ }).waitFor()
+    assert.equal(await viewer.getByRole('link', { name: /Discovery invited|Discovery unrelated/ }).count(), 0)
+
+    assert.equal((await post(owner, `/api/v1/workspace/${workspace.id}/delete`, { confirm: true })).status(), 200)
+    await viewer.reload()
+    await viewer.getByRole('status').getByText(/That workspace is unavailable/).waitFor()
+    assert.equal(await viewer.getByLabel('Search by canvas title').inputValue(), 'Discovery')
+    await viewer.getByRole('link', { name: /Discovery invited/ }).waitFor()
+    assert.equal(await viewer.getByRole('link', { name: /Discovery unrelated/ }).count(), 0)
+    const names = (await (await viewer.request.get(origin + '/api/v1/canvas?q=Discovery&ownership=shared')).json()).canvases
+    assert.deepEqual(names.map((row: { title: string }) => row.title), ['Discovery invited'])
+
+    await viewer.getByLabel('Search by canvas title').fill('No match')
+    await viewer.getByRole('button', { name: 'Search', exact: true }).click()
+    await viewer.getByRole('heading', { name: 'No matching canvases' }).waitFor()
+    await viewer.getByRole('link', { name: 'Clear filters' }).click()
+    await viewer.getByRole('link', { name: /Discovery invited/ }).waitFor()
+    assert.equal(await viewer.getByRole('combobox', { name: 'View', exact: true }).inputValue(), 'list')
+    assert.equal(await viewer.getByRole('combobox', { name: 'Sort', exact: true }).inputValue(), 'title')
   } finally {
     await browser.close()
   }

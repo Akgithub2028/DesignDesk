@@ -55,3 +55,7 @@ Authorized accounts can list recent comments at `GET /api/v1/canvas/:id/comments
 The native client starts at `POST /api/v1/native/challenges`. Show the returned `code` and open `verificationUri` on the same instance. The signed-in user enters the code and confirms their password there. Keep the returned `proof` in the native process. Poll `POST /api/v1/native/exchange` with `{ "proof": "…" }` at the returned interval while approval is pending. The challenge lasts five minutes and can be exchanged once.
 
 The exchanged bearer token lasts one hour and is accepted by `GET /api/v1/native/session`, `GET /api/v1/native/canvases`, and `POST /api/v1/native/logout`. It cannot be used as a browser cookie or for canvas writes. Avoid logging proofs and bearer tokens.
+
+### Canvas discovery
+
+`GET /api/v1/canvas` accepts `q` for title search, `ownership` of `all`, `owned` or `shared`, `workspace` of `all`, `personal` or an accessible workspace ID, and `sort` of `recent` or `title`. A removed or inaccessible workspace resets the scope to all authorized results while preserving the search. Browser users can save their sort and grid/list settings in their account.
