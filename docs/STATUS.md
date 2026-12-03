@@ -1,13 +1,49 @@
 # Development status
 
+## 4 December 2026 · M2 identity and sharing increment
+
+- **Delivery scope** PR #77 delivers the verified password flow (ACC-01 #11), canvas roles and HTTP sharing (COL-01 #12), team membership (WSP-01 #15), and HTTP workspace link policy (WSP-02 #16). M0 and M1 are closed. M2 remains open and its later gates include account recovery and linking (#13), account lifecycle (#14), and the remaining collaboration and workspace policy acceptance cases.
+- **Acceptance** AC-ACC-01 passed against local HTTP, Chromium and loopback SMTP fixtures. AC-WSP-01 passed with case-insensitive invitation matching after verification and immediate membership revocation. Provider sign-in and billed-seat enforcement are tracked separately. COL-01 and WSP-02 remain open for comment/live revocation and gallery/library policy enforcement.
+- **Verification** Fresh `npm ci`, `npm run lint`, `npm run typecheck`, `npm test` (9 tests), `npm run test:browser` (5 Chromium journeys), and `npm audit --audit-level=high` (zero reported vulnerabilities) passed on the reviewed M2 code.
+- **Project** The repository-scoped board query returned 77 items. GitHub denied the Status mutation despite reporting update capability, so milestone issues and pull requests record progress.
+- **Next** Implement the ACC-02 #13 password reset slice with a single-use proof, neutral request responses and session revocation. Keep provider linking open until independently verified.
+
+## 4 December 2026 · M2 workspaces and link policy
+
+- **WSP-01 [#15](https://github.com/Akgithub2028/DesignDesk/issues/15)** implemented workspace creation, Owner/Admin/Member roles, pending invitations matched after email verification, canvas creation and moves, membership revocation, and canvas preservation on workspace deletion. Billed seats remain in WSP-03. The owner shares signup instructions separately.
+- **WSP-02 [#16](https://github.com/Akgithub2028/DesignDesk/issues/16)** implemented workspace-wide link policy and stored publisher restrictions. Disabling sharing or moving a canvas into a restricted workspace revokes the applicable links. Re-enabling sharing leaves revoked URLs unusable. Gallery, library enforcement and live revocation remain.
+- **Actual checks** clean install, lint, type checking, build, nine Node tests and five Chromium journeys passed. The combined tests covered invitation deduplication and proof, role and canvas isolation, independent grants after revocation, deletion preserving data, and browser policy controls. See [test report](../TEST_REPORT.md).
+- **Milestones and board** M0 and M1 are complete. M2 remains in [draft PR #77](https://github.com/Akgithub2028/DesignDesk/pull/77). The Projects board is readable. Its last observed counts were 71 Todo, one In Progress and five Done. Writes through the integration remain unavailable, so issue comments and this file hold the latest evidence.
+- **Next task** implement the ACC-02 [#13](https://github.com/Akgithub2028/DesignDesk/issues/13) password-reset flow with a single-use expiring proof, neutral responses and session revocation. M2 also still needs ACC-03 account lifecycle and the outstanding collaboration acceptance checks.
+
+## 4 December 2026 · M2 canvas share links
+
+- **COL-01 [#12](https://github.com/Akgithub2028/DesignDesk/issues/12)** added owner-managed share link creation, replacement and revocation. Guests receive a view-only canvas. Signed-in visitors can use the link role wherever they have no direct grant. Link-only visitors do not gain access to canvas search, ordinary APIs or member management. Direct grants remain intact when a link is disabled.
+- **Actual checks** lint, type checking and compilation passed. Eight Node tests and four Chromium journeys passed, including persistence across restart, direct-role precedence, origin checks, invalidation on replacement and authorized browser edits. See the [test report](../TEST_REPORT.md).
+- **Tracking** M0 and M1 remain closed and merged. M2 is in [draft PR #77](https://github.com/Akgithub2028/DesignDesk/pull/77). The Projects board can be read and shows 71 Todo cards, one In Progress and five Done. The integration denied its last write and the separate credential is still absent.
+- **Next task** implement team workspace creation and membership in WSP-01 [#15](https://github.com/Akgithub2028/DesignDesk/issues/15). Follow with workspace link overrides in WSP-02 [#16](https://github.com/Akgithub2028/DesignDesk/issues/16). Keep the full COL-01 gate open for live revocation and the required commenting workflow.
+
+## 4 December 2026 · M2 direct canvas access
+
+- **COL-01 [#12](https://github.com/Akgithub2028/DesignDesk/issues/12)** added owner-managed Viewer, Commenter and Editor grants for existing active accounts. Direct grants control canvas reads, shared search and title edits. The browser exposes member management to owners and revocation takes effect on the next request. Comment posting, share links, workspace policy and live revocation remain open.
+- **Actual checks** lint, type checking, build, eight Node tests and three Chromium journeys passed. Tests covered allowed edits, denied role escalation and cross-canvas grants, persistence across restart and immediate HTTP revocation. The first browser run exposed an ambiguous role label, which was corrected and retested. See the [test report](../TEST_REPORT.md).
+- **Merge status** M0 and M1 are closed and PR #76 is on `main`. [Main CI passed](https://github.com/Akgithub2028/DesignDesk/actions/runs/47186183168). M2 remains in [draft PR #77](https://github.com/Akgithub2028/DesignDesk/pull/77) until its scope passes acceptance. All eight roadmap issues have milestone assignments. GitHub Projects updates are blocked by the integration’s permission.
+- **Next task** implement scoped, revocable canvas links for COL-01. Test anonymous view-only access, authenticated link roles and revocation that preserves direct grants. Coordinate workspace link overrides with WSP-02 [#16](https://github.com/Akgithub2028/DesignDesk/issues/16).
+
+## 4 December 2026 · Verified registration
+
+- **ACC-01 [#11](https://github.com/Akgithub2028/DesignDesk/issues/11)** added SMTP-backed proof for new password accounts, a durable hashed 30-minute challenge, password confirmation, a resend cooldown and safe private canvas return. The pending account survives mail failure. Local signup without mail remains available.
+- **Actual checks** clean install, lint, type checking, build, six Node tests and two Chromium journeys passed. The loopback SMTP fixture checked the delivery envelope and proof link. Chromium verified the expiry, mail failure and retry, cooldown, password and origin checks, authorized return and replay behavior. npm audit reported zero known advisories.
+- **Review and blockers** verified registration is on the M2 development branch in [PR #77](https://github.com/Akgithub2028/DesignDesk/pull/77). Live relay credentials and deployment remain unnecessary for local development. OIDC and provider account linking are follow-up work. GitHub Projects remains inaccessible to the connector.
+
 ## 4 December 2026 · M1 self-host recovery
 
 - **OPS-01 [#10](https://github.com/Akgithub2028/DesignDesk/issues/10)** added live SQLite backup and validated restoration to a new private database file. Existing and corrupt destinations are rejected safely. Legacy snapshots migrate on restore and retain their data. The service exits before listening when startup migration fails.
 - **Verification** clean install, lint, type checking and build passed. Six Node tests covered configuration, migrations, dependency readiness, live backup, legacy restore and private canvas persistence. The Chromium workflow passed. Follow the M0/M1 merge and GitHub checks in [PR #76](https://github.com/Akgithub2028/DesignDesk/pull/76).
-- **Milestone gates** the specification intake and self-hosted foundation meet their recorded exit checks. Follow-up work includes registration and canvas permissions in M2, design content editing in M3, rendering in M5 and operational safeguards in M6. M2 changes are tracked in [PR #77](https://github.com/Akgithub2028/DesignDesk/pull/77).
+- **Milestone gates** M0 and M1 passed their exit checks and merged into `main` in PR #76. Follow-up work includes registration and canvas permissions in M2, design content editing in M3, rendering in M5 and operational safeguards in M6. M2 changes are tracked in [PR #77](https://github.com/Akgithub2028/DesignDesk/pull/77).
 - **GitHub Projects** repository and account project queries returned `FORBIDDEN` for the integration. Use [GitHub milestones](https://github.com/Akgithub2028/DesignDesk/milestones), issues and the implementation tracker for status.
 
-## 4 December 2026
+## 4 December 2026 · Development foundation
 
 - **Intake** completed the local review for [#1](https://github.com/Akgithub2028/DesignDesk/issues/1). All 12 handoff documents, 67 exact IDs, 67 acceptance checks and 16 workflows were reconciled. The [review](SPECIFICATION_REVIEW.md) records scope limits, priority differences, circular dependencies and release decisions.
 - **GitHub** verified 67 new feature and scope issues (#9–#75), eight milestones and six tracking labels. The original eight roadmap epics remain open. The GitHub integration denied Projects board access. Use issues and the [implementation tracker](../IMPLEMENTATION_TRACKER.md) for work status.

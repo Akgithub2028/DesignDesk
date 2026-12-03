@@ -71,8 +71,8 @@ test('storage CLI backs up live committed edits and restores a verified private 
   const restored = join(directory, 'restore.sqlite')
   const db = openDatabase(source)
   t.after(() => db.close())
-  db.prepare('INSERT INTO accounts VALUES (?, ?, ?, ?, ?, ?)').run('owner', 'owner@example.test', 'Owner', 'fixture', 'fixture', 1)
-  db.prepare('INSERT INTO canvases VALUES (?, ?, ?, ?)').run('canvas', 'owner', 'Committed title', 1)
+  db.prepare('INSERT INTO accounts (id, email, name, salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)').run('owner', 'owner@example.test', 'Owner', 'fixture', 'fixture', 1)
+  db.prepare('INSERT INTO canvases (id, owner_id, title, updated_at) VALUES (?, ?, ?, ?)').run('canvas', 'owner', 'Committed title', 1)
   db.prepare('INSERT INTO pages VALUES (?, ?, ?, ?)').run('page', 'canvas', 'Page 1', 0)
 
   const cli = fileURLToPath(new URL('../src/storage-cli.js', import.meta.url))
@@ -116,14 +116,16 @@ test('restoring a legacy snapshot migrates the copy and preserves existing recor
   await promisify(execFile)(process.execPath, [cli, 'restore', source, destination], { timeout: 5000 })
   const original = new DatabaseSync(source, { readOnly: true })
   const restored = new DatabaseSync(destination, { readOnly: true })
+  const fresh = openDatabase(':memory:')
   try {
     assert.equal(original.prepare('PRAGMA user_version').get()?.user_version, 1)
-    assert.equal(restored.prepare('PRAGMA user_version').get()?.user_version, 2)
+    assert.deepEqual(restored.prepare('PRAGMA user_version').get(), fresh.prepare('PRAGMA user_version').get())
     assert.equal(restored.prepare('SELECT value FROM instance_metadata WHERE key = ?')
       .get('version-fixture')?.value, 'preserved')
     assert.deepEqual(restored.prepare('SELECT id FROM canvases').all(), [])
   } finally {
     original.close()
     restored.close()
+    fresh.close()
   }
 })

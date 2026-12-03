@@ -5,9 +5,31 @@ Cookie-based browser sessions are obtained through `POST /register` and `POST /s
 | Method and path | Result |
 |---|---|
 | GET `/api/v1/session` | Account id, email and name |
-| GET `/api/v1/canvas?q=...` | Up to 100 owned canvases ordered by modification time, with optional title search |
+| GET `/api/v1/canvas?q=...` | Up to 100 owned or directly shared canvases ordered by modification time, with optional title search |
 | POST `/api/v1/canvas` | Creates a private canvas with a starting page. Accepts a JSON object with `title` and returns 201 plus the resource location |
-| GET `/api/v1/canvas/:id` | Owned canvas and ordered pages |
-| POST `/api/v1/canvas/:id` | Renames an owned canvas from a JSON `title` and returns its saved record |
+| GET `/api/v1/canvas/:id` | Accessible canvas, effective role and ordered pages |
+| POST `/api/v1/canvas/:id` | Renames a canvas as its owner or directly granted editor from a JSON `title` and returns its saved record |
 
-Errors use `{ "error": { "code": "...", "message": "..." } }`. Missing sessions return 401. Foreign and nonexistent canvases return 404. An origin mismatch returns 403. Invalid fields return 422, unsupported request media return 415 and bodies over 8 KiB return 413. JSON writes currently accept only the operations above. Invitations, workspace policies, revision preconditions, verified identity and external client grants remain tracked separately.
+Errors use `{ "error": { "code": "...", "message": "..." } }`. Missing sessions return 401. Inaccessible and nonexistent canvases return 404. A visible resource with insufficient write or management permissions returns 403. An origin mismatch returns 403. Invalid fields return 422, unsupported request media return 415 and bodies over 8 KiB return 413. Workspace policies, revision preconditions and external client grants remain tracked separately.
+
+When verification is enabled, successful signup returns a pending email page. A valid password sign-in for a pending account can request a replacement link after the cooldown and still requires email proof. `GET /verify-email?proof=…` redirects to a query-free confirmation page with the proof in an HttpOnly cookie. `POST /verify-email` requires the proof cookie, correct password and application Origin. Successful confirmation consumes the proof and starts a session with the original safe return path. Expired, replaced and consumed proofs cannot verify an account.
+
+
+Canvas owners can use `GET /api/v1/canvas/:id/access` to list direct grants. `POST /api/v1/canvas/:id/access` accepts `{ "action": "grant", "email": "...", "role": "view" }` to create or update a grant, or `{ "action": "revoke", "member": "..." }` to remove the grant for that account ID from the current canvas. Valid grant roles are `view`, `comment` and `edit`. All three permit reading. Only `edit` permits title changes. Owners alone can list and manage collaborators. Comment posting is tracked independently. A revoked account loses access on its next HTTP request.
+
+### Canvas share links
+
+Owners manage the current share link through `GET /api/v1/canvas/:id/share` and `POST /api/v1/canvas/:id/share`. GET returns its role, with `null` when sharing is off. POST accepts `{ "action": "generate", "role": "edit" }` or `{ "action": "revoke" }`. Generating or replacing a link returns a new URL. Settings queries expose only the role, so copy the URL from the creation response.
+
+`GET /share/:token` serves a reduced browser view. Guests can read the canvas title and starting page. Signed-in visitors use the link's role, subject to any existing direct grant. `POST /share/:token` changes the canvas title only if the visitor has a valid session and Editor access on that route, with the normal Origin check. Link credentials grant no ordinary API, member-management or search access. Replacing or disabling the link immediately blocks subsequent requests on the old URL. It does not remove direct grants.
+
+### Workspaces
+
+- `GET /api/v1/workspace` lists the caller’s workspaces. `POST` creates one from `{ "name": "Studio" }`.
+- `GET /api/v1/workspace/:id` returns workspace metadata and its canvases. `POST /api/v1/workspace/:id/canvases` creates a team canvas from `{ "title": "Concept" }`.
+- `GET /api/v1/workspace/:id/members` lists the roster and pending invitations for managers. `POST` accepts `{ "action": "invite", "email": "...", "role": "member" }` to grant or update access, or `{ "action": "remove", "email": "..." }` to remove access. Only the owner can manage Admin grants. A future account activates its pending invitations when it verifies the matching email. The current application records the invitation; the owner shares signup instructions separately.
+- `POST /api/v1/workspace/:id/policy` accepts `{ "allowLinks": false, "libraryPublishers": "managers" }` from a workspace manager. Disabling links invalidates all active workspace URLs. Enabling links permits new URLs. The publisher choice is persisted for the future library feature.
+- `POST /api/v1/canvas/:id/move` lets a canvas owner choose `{ "workspace": "<id>" }` for an accessible workspace, or `null` for personal ownership. Moving into a workspace that disables links invalidates the canvas's current URL atomically.
+- `POST /api/v1/workspace/:id/delete` accepts `{ "confirm": true }` only from the owner. Canvases return to their owners, with their pages and direct grants preserved.
+
+Workspace membership gives edit access to its canvases. Managers can administer direct canvas grants. Removing a workspace membership ends its derived access immediately while preserving any explicit grant. Local accounts without email verification can be added after they register. Pending email-based invitations require proof before they are consumed.

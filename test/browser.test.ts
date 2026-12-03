@@ -55,3 +55,272 @@ test('mobile browser signs up, creates and revisits a private canvas', { timeout
     database.close()
   }
 })
+
+test('email proof expires, resends, resumes a private destination and cannot be replayed', { timeout: 30_000 }, async () => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const messages: URL[] = []
+  let deliveryUnavailable = false
+  let clock = Date.now()
+  const server = createApp(database, config, {
+    now: () => clock,
+    sendVerification: async (_recipient, link) => {
+      if (deliveryUnavailable) throw new Error('Synthetic relay failure')
+      messages.push(link)
+    },
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+
+  try {
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+    try {
+      const page = await browser.newPage()
+      page.setDefaultTimeout(5000)
+      const canvasId = 'a'.repeat(36)
+      const destination = `/canvas/${canvasId}`
+      const email = 'proof@example.test'
+      const password = 'fixture registration password'
+      await page.goto(origin + destination)
+      await page.getByRole('link', { name: 'Create an account' }).click()
+      await page.getByLabel('Name', { exact: true }).fill('Verification fixture')
+      await page.getByLabel('Email', { exact: true }).fill(email)
+      await page.getByLabel('Password', { exact: true }).fill(password)
+      await page.getByRole('button', { name: 'Create your account' }).click()
+      await page.getByRole('heading', { name: 'Check your email' }).waitFor()
+      assert.equal(messages.length, 1)
+      assert.equal((await page.request.get(origin + '/api/v1/session')).status(), 401)
+
+      // Provision a synthetic owned resource to prove the saved return target is also authorized.
+      const account = database.prepare('SELECT id FROM accounts WHERE email = ?').get(email)
+      assert.equal(typeof account?.id, 'string')
+      database.prepare('INSERT INTO canvases (id, owner_id, title, updated_at) VALUES (?, ?, ?, ?)').run(canvasId, account!.id!, 'Pending destination', clock)
+      clock += 30 * 60_000
+      await page.goto(messages[0]!.href)
+      await page.getByRole('heading', { name: 'Verification link unavailable' }).waitFor()
+      assert.equal(page.url(), origin + '/verify-email')
+
+      deliveryUnavailable = true
+      const failedDelivery = await page.request.post(origin + '/signin', {
+        headers: { origin }, form: { email, password },
+      })
+      assert.equal(failedDelivery.status(), 503)
+      assert.equal(messages.length, 1)
+      assert.equal((await page.request.get(origin + '/api/v1/session')).status(), 401)
+      deliveryUnavailable = false
+      clock += 60_000
+
+      await page.getByRole('link', { name: 'Sign in to request another link' }).click()
+      await page.getByLabel('Email', { exact: true }).fill(email)
+      await page.getByLabel('Password', { exact: true }).fill(password)
+      await page.getByRole('button', { name: 'Sign in' }).click()
+      await page.getByRole('heading', { name: 'Check your email' }).waitFor()
+      assert.equal(messages.length, 2)
+      assert.equal((await page.request.get(origin + '/api/v1/session')).status(), 401)
+
+      const retry = await page.request.post(origin + '/signin', {
+        headers: { origin }, form: { email, password },
+      })
+      assert.equal(retry.status(), 200)
+      assert.equal(messages.length, 2)
+
+      await page.goto(messages[1]!.href)
+      assert.equal(page.url(), origin + '/verify-email')
+      assert.equal((await page.request.get(origin + '/api/v1/session')).status(), 401)
+      const denied = await page.request.post(origin + '/verify-email', {
+        headers: { origin: 'http://unrelated.example.test' }, form: { password },
+      })
+      assert.equal(denied.status(), 403)
+      await page.getByLabel('Password', { exact: true }).fill('wrong password')
+      await page.getByRole('button', { name: 'Verify email' }).click()
+      await page.getByRole('alert').getByText('Password is incorrect.').waitFor()
+      await page.getByLabel('Password', { exact: true }).fill(password)
+      await page.getByRole('button', { name: 'Verify email' }).click()
+      await page.getByRole('heading', { name: 'Pending destination' }).waitFor()
+      assert.equal(page.url(), origin + destination)
+      assert.equal(database.prepare('SELECT email_verified_at FROM accounts WHERE email = ?').get(email)?.email_verified_at, clock)
+
+      await page.getByRole('button', { name: 'Sign out' }).click()
+      await page.goto(messages[1]!.href)
+      await page.getByRole('heading', { name: 'Verification link unavailable' }).waitFor()
+      assert.equal((await page.request.get(origin + '/api/v1/session')).status(), 401)
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  }
+})
+
+test('owners manage canvas access and revocation takes effect on the next request', { timeout: 30_000 }, async () => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  try {
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+    try {
+      const owner = await browser.newPage()
+      const collaborator = await browser.newPage()
+      for (const [page, name, email] of [
+        [owner, 'Owner', 'owner@example.test'],
+        [collaborator, 'Collaborator', 'collaborator@example.test'],
+      ] as const) {
+        page.setDefaultTimeout(5000)
+        const registered = await page.request.post(origin + '/register', {
+          headers: { origin }, form: { name, email, password: 'sufficient fixture password' },
+        })
+        assert.equal(registered.status(), 200)
+      }
+
+      await owner.goto(origin)
+      await owner.getByLabel('New canvas title').fill('Shared concept')
+      await owner.getByRole('button', { name: 'New canvas' }).click()
+      await owner.getByRole('heading', { name: 'Shared concept' }).waitFor()
+      const canvas = owner.url()
+      await owner.getByText('Manage access', { exact: true }).click()
+      await owner.getByLabel('Account email').fill('collaborator@example.test')
+      await owner.getByRole('combobox', { name: 'Role', exact: true }).selectOption('view')
+      await owner.getByRole('button', { name: 'Save access' }).click()
+
+      await collaborator.goto(origin)
+      await collaborator.getByRole('link', { name: /Shared concept/ }).click()
+      assert.equal(collaborator.url(), canvas)
+      assert.equal(await collaborator.getByText('Viewer', { exact: true }).isVisible(), true)
+      assert.equal(await collaborator.getByRole('button', { name: 'Save title' }).count(), 0)
+      assert.equal(await collaborator.getByText('Manage access', { exact: true }).count(), 0)
+
+      const remove = owner.getByRole('button', { name: 'Remove access for collaborator@example.test' })
+      if (!await remove.isVisible()) await owner.getByText('Manage access', { exact: true }).click()
+      await remove.click()
+      await collaborator.reload()
+      await collaborator.getByRole('heading', { name: 'Page unavailable' }).waitFor()
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  }
+})
+
+test('share link stays view-only for guests and revokes without removing direct access', { timeout: 30_000 }, async () => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  try {
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+    try {
+      const owner = await browser.newPage()
+      const visitor = await browser.newPage()
+      const password = 'strong showcase password'
+      for (const [page, name, email] of [
+        [owner, 'Owner', 'owner@example.test'],
+        [visitor, 'Visitor', 'visitor@example.test'],
+      ] as const) {
+        page.setDefaultTimeout(5000)
+        const registration = await page.request.post(origin + '/register', {
+          headers: { origin }, form: { name, email, password },
+        })
+        assert.equal(registration.status(), 200)
+      }
+      await visitor.request.post(origin + '/signout', { headers: { origin } })
+      await owner.goto(origin)
+      await owner.getByLabel('New canvas title').fill('Review concept')
+      await owner.getByRole('button', { name: 'New canvas' }).click()
+      await owner.getByRole('heading', { name: 'Review concept' }).waitFor()
+      const canvas = owner.url()
+      await owner.getByText('Share by link', { exact: true }).click()
+      await owner.getByRole('combobox', { name: 'Signed-in link role' }).selectOption('edit')
+      await owner.getByRole('button', { name: 'Create link' }).click()
+      const link = await owner.getByLabel('Canvas share URL').inputValue()
+      await owner.getByRole('link', { name: 'Back to canvas' }).click()
+
+      await visitor.goto(link)
+      assert.equal(await visitor.getByText('Viewer', { exact: true }).isVisible(), true)
+      assert.equal(await visitor.getByRole('button', { name: 'Save title' }).count(), 0)
+      await visitor.getByRole('link', { name: 'Sign in' }).click()
+      await visitor.getByLabel('Email', { exact: true }).fill('visitor@example.test')
+      await visitor.getByLabel('Password', { exact: true }).fill(password)
+      await visitor.getByRole('button', { name: 'Sign in' }).click()
+      await visitor.getByLabel('Canvas title', { exact: true }).fill('Shared title change')
+      await visitor.getByRole('button', { name: 'Save title' }).click()
+      await visitor.getByRole('heading', { name: 'Shared title change' }).waitFor()
+
+      await owner.getByText('Manage access', { exact: true }).click()
+      await owner.getByLabel('Account email').fill('visitor@example.test')
+      await owner.getByRole('button', { name: 'Save access' }).click()
+      await owner.getByText('Share by link', { exact: true }).click()
+      await owner.getByRole('button', { name: 'Disable link' }).click()
+      await owner.getByText('Link sharing is off.').waitFor()
+      assert.equal((await visitor.reload())?.status(), 404)
+      await visitor.goto(canvas)
+      await visitor.getByRole('heading', { name: 'Shared title change' }).waitFor()
+      assert.equal(await visitor.getByText('Viewer', { exact: true }).isVisible(), true)
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  }
+})
+
+test('workspace owner creates a team canvas and disables its guest link', { timeout: 30_000 }, async () => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  try {
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+    try {
+      const owner = await browser.newPage()
+      const guest = await browser.newPage()
+      owner.setDefaultTimeout(5000)
+      const created = await owner.request.post(origin + '/register', {
+        headers: { origin },
+        form: { name: 'Workspace owner', email: 'workspace@example.test', password: 'independent fixture password' },
+      })
+      assert.equal(created.status(), 200)
+      await owner.goto(origin)
+      await owner.getByRole('link', { name: 'Workspaces', exact: true }).click()
+      await owner.getByLabel('Workspace name').fill('Design studio')
+      await owner.getByRole('button', { name: 'Create workspace' }).click()
+      await owner.getByRole('heading', { name: 'Design studio' }).waitFor()
+      const workspace = owner.url()
+      await owner.getByLabel('New canvas title').fill('Team study')
+      await owner.getByRole('button', { name: 'New canvas' }).click()
+      await owner.getByRole('heading', { name: 'Team study' }).waitFor()
+      const canvas = owner.url()
+      await owner.getByText('Share by link', { exact: true }).click()
+      await owner.getByRole('button', { name: 'Create link' }).click()
+      const link = await owner.getByLabel('Canvas share URL').inputValue()
+      assert.equal((await guest.goto(link))?.status(), 200)
+      await owner.goto(workspace)
+      await owner.getByRole('combobox', { name: 'Canvas links' }).selectOption('off')
+      await owner.getByRole('button', { name: 'Save policy' }).click()
+      assert.equal((await guest.reload())?.status(), 404)
+      await owner.getByRole('link', { name: 'Team study', exact: true }).click()
+      assert.equal(owner.url(), canvas)
+      await owner.getByRole('heading', { name: 'Team study' }).waitFor()
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  }
+})

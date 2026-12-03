@@ -35,6 +35,49 @@ const migrations = [
     position INTEGER NOT NULL CHECK(position >= 0),
     UNIQUE(canvas_id, position)
   ) STRICT;`,
+  `ALTER TABLE accounts ADD COLUMN email_verified_at INTEGER;
+  CREATE TABLE pending_email_verification (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    return_path TEXT NOT NULL,
+    token_digest TEXT UNIQUE,
+    issued_at INTEGER
+  ) STRICT;`,
+  `CREATE TABLE canvas_members (
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK(role IN ('view', 'comment', 'edit')),
+    PRIMARY KEY (canvas_id, account_id)
+  ) STRICT;
+  CREATE INDEX canvas_members_account ON canvas_members(account_id, canvas_id);`,
+  `CREATE TABLE canvas_share_links (
+    canvas_id TEXT PRIMARY KEY REFERENCES canvases(id) ON DELETE CASCADE,
+    token_digest TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL CHECK(role IN ('view', 'comment', 'edit'))
+  ) STRICT;`,
+  `CREATE TABLE workspaces (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+    name TEXT NOT NULL,
+    allow_links INTEGER NOT NULL DEFAULT 1 CHECK(allow_links IN (0, 1)),
+    library_publishers TEXT NOT NULL DEFAULT 'managers' CHECK(library_publishers IN ('managers', 'members'))
+  ) STRICT;
+  CREATE INDEX workspaces_owner ON workspaces(owner_id);
+  CREATE TABLE workspace_members (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK(role IN ('admin', 'member')),
+    PRIMARY KEY (workspace_id, account_id)
+  ) STRICT;
+  CREATE INDEX workspace_members_account ON workspace_members(account_id, workspace_id);
+  CREATE TABLE workspace_invitations (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('admin', 'member')),
+    PRIMARY KEY (workspace_id, email)
+  ) STRICT;
+  CREATE INDEX workspace_invitations_email ON workspace_invitations(email);
+  ALTER TABLE canvases ADD COLUMN workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL;
+  CREATE INDEX canvases_workspace ON canvases(workspace_id, updated_at DESC, id);`,
 ]
 
 export function openDatabase(path: string) {

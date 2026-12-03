@@ -2,11 +2,11 @@
 
 The 67 reconciled entries include 66 snapshot-evidenced requirements and one explicit hosted-only scope record. Every row links to its GitHub issue and uses the supplied dependency text. Related dependencies can be delivered in smaller increments as described in the [specification review](docs/SPECIFICATION_REVIEW.md).
 
-OPS-01 has fixture evidence for the self-host lifecycle. Four features have a tested partial implementation, 60 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
+OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. Four other features have tested partial implementations, 58 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
-| ACC-01 | [#11](https://github.com/Akgithub2028/DesignDesk/issues/11) | M2 | P0 | Auth, SMTP or identity provider. | Password signup, login/logout, expiry, domain policy, authorized canvas return. Verification and OIDC pending. | HTTP and Chromium subset passed. |
+| ACC-01 | [#11](https://github.com/Akgithub2028/DesignDesk/issues/11) | M2 | P0 | Auth, SMTP or identity provider. | Password signup, SMTP proof, expiry/resend, login/logout, domain policy and authorized canvas return. Provider identity remains follow-up work. | AC-ACC-01 password path passed with HTTP, loopback SMTP and Chromium fixtures. Live relay unverified. |
 | ACC-02 | [#13](https://github.com/Akgithub2028/DesignDesk/issues/13) | M2 | P1 | ACC-01, email, OIDC/social providers. | Pending | Unrun. |
 | ACC-03 | [#14](https://github.com/Akgithub2028/DesignDesk/issues/14) | M2 | P1 | ACC-01, email, CAN-01, WSP-01. | Pending | Unrun. |
 | ACC-04 | [#33](https://github.com/Akgithub2028/DesignDesk/issues/33) | M4 | P1 | APP-01. | Pending | Unrun. |
@@ -20,7 +20,7 @@ OPS-01 has fixture evidence for the self-host lifecycle. Four features have a te
 | AI-06 | [#72](https://github.com/Akgithub2028/DesignDesk/issues/72) | M5 | P3 | AI-01, AI-04, OPS-01. | Blocked. Verify supported terms and enrollment. | Unrun. |
 | AI-07 | [#45](https://github.com/Akgithub2028/DesignDesk/issues/45) | M5 | P1 | ACC-01, COL-01, API requirements. | Pending | Unrun. |
 | AI-08 | [#51](https://github.com/Akgithub2028/DesignDesk/issues/51) | M5 | P2 | IO-01, AI-04, OPS-02. | Pending | Unrun. |
-| APP-01 | [#17](https://github.com/Akgithub2028/DesignDesk/issues/17) | M3 | P0 | ACC-01, CAN-01, COL-01. | Private owner search, recent list and empty state. Shared discovery and filters pending. | Owner isolation passed; invited search unrun. |
+| APP-01 | [#17](https://github.com/Akgithub2028/DesignDesk/issues/17) | M3 | P0 | ACC-01, CAN-01, COL-01. | Owner and directly shared title search, recent list and empty state. Workspace filters and layout preferences remain. | Shared lookup passed. Full AC unrun. |
 | APP-02 | [#37](https://github.com/Akgithub2028/DesignDesk/issues/37) | M4 | P2 | APP-01, CAN-01, OPS-03. | Pending | Unrun. |
 | AUT-01 | [#52](https://github.com/Akgithub2028/DesignDesk/issues/52) | M5 | P2 | COL-05, AUT-02, INT-02, INT-03, INT-04. | Pending | Unrun. |
 | AUT-02 | [#53](https://github.com/Akgithub2028/DesignDesk/issues/53) | M5 | P2 | AUT-01, AI-01, INT-02 through INT-04. | Pending | Unrun. |
@@ -37,7 +37,7 @@ OPS-01 has fixture evidence for the self-host lifecycle. Four features have a te
 | CLI-02 | [#55](https://github.com/Akgithub2028/DesignDesk/issues/55) | M5 | P2 | ACC-01, AI-05, AI-07. | Pending | Unrun. |
 | CLI-03 | [#56](https://github.com/Akgithub2028/DesignDesk/issues/56) | M5 | P2 | IO-03, AI-07. | Pending | Unrun. |
 | CLI-04 | [#57](https://github.com/Akgithub2028/DesignDesk/issues/57) | M5 | P2 | AI-07, IO-07. | Pending | Unrun. |
-| COL-01 | [#12](https://github.com/Akgithub2028/DesignDesk/issues/12) | M2 | P0 | ACC-01, CAN-01, WSP-02. | Owner isolation across implemented HTTP routes. Invites, link roles and policy revocation pending. | Foreign read/write denied. Full AC unrun. |
+| COL-01 | [#12](https://github.com/Akgithub2028/DesignDesk/issues/12) | M2 | P0 | ACC-01, CAN-01, WSP-02. | Direct and workspace grants plus view, comment and edit links. Guests are view-only. Workspace policy revokes HTTP link access. Comment posting and live revocation remain. | HTTP role, link lifecycle and isolation checks passed. Chromium verified guest view, signed-in edit and revoke with direct access preserved. Full AC unrun. |
 | COL-02 | [#26](https://github.com/Akgithub2028/DesignDesk/issues/26) | M3 | P0 | CAN-01 through CAN-08, COL-01. | Pending | Unrun. |
 | COL-03 | [#27](https://github.com/Akgithub2028/DesignDesk/issues/27) | M3 | P0 | COL-01, COL-02, AI-01. | Pending | Unrun. |
 | COL-04 | [#29](https://github.com/Akgithub2028/DesignDesk/issues/29) | M3 | P1 | COL-02, COL-03, OPS-03. | Pending | Unrun. |
@@ -70,6 +70,6 @@ OPS-01 has fixture evidence for the self-host lifecycle. Four features have a te
 | OPS-03 | [#74](https://github.com/Akgithub2028/DesignDesk/issues/74) | M6 | P1 | OPS-01, OPS-02. | Pending | Unrun. |
 | PRT-01 | [#31](https://github.com/Akgithub2028/DesignDesk/issues/31) | M3 | P1 | CAN-02, CAN-04. | Pending | Unrun. |
 | PRT-02 | [#32](https://github.com/Akgithub2028/DesignDesk/issues/32) | M3 | P1 | PRT-01, COL-02, COL-03. | Pending | Unrun. |
-| WSP-01 | [#15](https://github.com/Akgithub2028/DesignDesk/issues/15) | M2 | P1 | ACC-01, CAN-01, COL-01, WSP-03. | Pending | Unrun. |
-| WSP-02 | [#16](https://github.com/Akgithub2028/DesignDesk/issues/16) | M2 | P1 | COL-01, COL-06, WSP-01, LIB-03. | Pending | Unrun. |
+| WSP-01 | [#15](https://github.com/Akgithub2028/DesignDesk/issues/15) | M2 | P1 | ACC-01, CAN-01, COL-01, WSP-03. | Teams, Owner/Admin/Member roles, verified email invitations, scoped editing and workspace deletion. Billed-seat limits follow WSP-03. | AC-WSP-01 passed. HTTP verified case-insensitive invite matching, privilege boundaries, access loss and canvas preservation. Chromium workspace creation passed. |
+| WSP-02 | [#16](https://github.com/Akgithub2028/DesignDesk/issues/16) | M2 | P1 | COL-01, COL-06, WSP-01, LIB-03. | Workspace-wide link controls, policy-aware canvas moves and a saved publisher restriction. Gallery, library enforcement and live revocation remain. | HTTP verified revocation and non-revival, including moves. Chromium verified guest-link denial after a policy change. |
 | WSP-03 | [#71](https://github.com/Akgithub2028/DesignDesk/issues/71) | M5 | P2 | WSP-01, WSP-02, Stripe. | Pending | Unrun. |

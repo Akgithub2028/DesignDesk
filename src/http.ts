@@ -8,8 +8,8 @@ const commonHeaders = {
   'x-frame-options': 'DENY',
 }
 
-export function send(response: ServerResponse, status: number, type: string, body: string) {
-  response.writeHead(status, { ...commonHeaders, 'content-type': `${type}; charset=utf-8` })
+export function send(response: ServerResponse, status: number, type: string, body: string, referrerPolicy = commonHeaders['referrer-policy']) {
+  response.writeHead(status, { ...commonHeaders, 'referrer-policy': referrerPolicy, 'content-type': `${type}; charset=utf-8` })
   response.end(body)
 }
 

@@ -1,18 +1,100 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { RequestError } from './http.js'
+import { createWorkspaces } from './workspaces.js'
 
-export type Canvas = { id: string, title: string, updated_at: number }
+export type MemberRole = 'view' | 'comment' | 'edit'
+export type CanvasRole = 'owner' | MemberRole
+export type Canvas = {
+  id: string, title: string, updated_at: number, role: CanvasRole,
+  workspace_id: string | null, manage_members: number,
+}
+export type CanvasMember = { id: string, name: string, email: string, role: MemberRole }
 export type Page = { id: string, title: string }
 
+function isMemberRole(value: unknown): value is MemberRole {
+  return value === 'view' || value === 'comment' || value === 'edit'
+}
+
+function shareDigest(token: string) {
+  return createHash('sha256').update(token).digest('hex')
+}
+
 export function createCanvases(database: DatabaseSync) {
-  function get(owner: string, id: string) {
-    const canvas = database.prepare('SELECT id, title, updated_at FROM canvases WHERE owner_id = ? AND id = ?')
-      .get(owner, id) as Canvas | undefined
+  const workspaces = createWorkspaces(database)
+  const permissionJoins = `
+    LEFT JOIN canvas_members AS m ON m.canvas_id = c.id AND m.account_id = @viewer
+    LEFT JOIN workspaces AS w ON w.id = c.workspace_id
+    LEFT JOIN workspace_members AS wm ON wm.workspace_id = w.id AND wm.account_id = @viewer
+  `
+  const canvasRole = `CASE WHEN c.owner_id = @viewer THEN 'owner'
+    WHEN w.owner_id = @viewer OR wm.role IS NOT NULL THEN 'edit' ELSE m.role END`
+  const accessibleCanvases = `
+    SELECT c.id, c.title, c.updated_at, c.workspace_id, ${canvasRole} AS role,
+      coalesce(c.owner_id = @viewer OR w.owner_id = @viewer OR wm.role = 'admin', 0) AS manage_members
+    FROM canvases AS c ${permissionJoins}
+    WHERE (${canvasRole}) IS NOT NULL
+  `
+
+  function get(accountId: string, id: string) {
+    const canvas = database.prepare(accessibleCanvases + ' AND c.id = @canvas')
+      .get({ viewer: accountId, canvas: id }) as Canvas | undefined
     if (!canvas) throw new RequestError(404, 'NOT_FOUND', 'This canvas is unavailable.')
     const pages = database.prepare('SELECT id, title FROM pages WHERE canvas_id = ? ORDER BY position')
       .all(id) as Page[]
     return { ...canvas, pages }
+  }
+
+  function requireOwner(accountId: string, canvasId: string) {
+    const canvas = get(accountId, canvasId)
+    if (canvas.role !== 'owner') {
+      throw new RequestError(403, 'CANVAS_OWNER_REQUIRED', 'Only the canvas owner can make this change.')
+    }
+    return canvas
+  }
+
+  function requireManager(accountId: string, canvasId: string) {
+    if (!get(accountId, canvasId).manage_members) {
+      throw new RequestError(403, 'CANVAS_MANAGE_REQUIRED', 'Your role cannot manage canvas access.')
+    }
+  }
+
+  function listMembers(accountId: string, canvasId: string) {
+    requireManager(accountId, canvasId)
+    return database.prepare(`
+      SELECT a.id, a.name, a.email, m.role FROM canvas_members AS m
+      JOIN accounts AS a ON a.id = m.account_id
+      WHERE m.canvas_id = ? ORDER BY a.email
+    `).all(canvasId) as CanvasMember[]
+  }
+
+  function getShareRole(accountId: string, canvasId: string) {
+    requireOwner(accountId, canvasId)
+    const link = database.prepare('SELECT role FROM canvas_share_links WHERE canvas_id = ?')
+      .get(canvasId) as { role: MemberRole } | undefined
+    return link?.role ?? null
+  }
+
+  function getShared(token: string, accountId: string | undefined) {
+    const canvas = database.prepare(`
+      SELECT c.id, c.title, c.updated_at, c.workspace_id, 0 AS manage_members,
+        CASE WHEN @viewer IS NULL THEN 'view' ELSE coalesce((${canvasRole}), l.role) END AS role
+      FROM canvas_share_links AS l JOIN canvases AS c ON c.id = l.canvas_id
+      ${permissionJoins}
+      WHERE l.token_digest = @token AND coalesce(w.allow_links, 1) = 1
+    `).get({ viewer: accountId ?? null, token: shareDigest(token) }) as Canvas | undefined
+    if (!canvas) throw new RequestError(404, 'SHARE_UNAVAILABLE', 'This canvas link is unavailable.')
+    const pages = database.prepare('SELECT id, title FROM pages WHERE canvas_id = ? ORDER BY position')
+      .all(canvas.id) as Page[]
+    return { ...canvas, pages }
+  }
+
+  function resolveWorkspace(accountId: string, value: unknown) {
+    if (value === undefined || value === null || value === '') return null
+    if (typeof value !== 'string' || value.length !== 36) {
+      throw new RequestError(422, 'INVALID_WORKSPACE', 'Choose a valid workspace.')
+    }
+    return workspaces.get(accountId, value)
   }
 
   function title(value: unknown) {
@@ -22,21 +104,104 @@ export function createCanvases(database: DatabaseSync) {
   }
 
   return {
-    list(owner: string, query: string) {
+    list(accountId: string, query: string, workspaceId: string | null = null) {
       if (query.length > 120) throw new RequestError(422, 'INVALID_QUERY', 'Enter a shorter search term.')
-      return database.prepare(`
-        SELECT id, title, updated_at FROM canvases
-        WHERE owner_id = ? AND instr(lower(title), lower(?)) > 0
-        ORDER BY updated_at DESC, id LIMIT 100
-      `).all(owner, query) as Canvas[]
+      return database.prepare(accessibleCanvases + `
+        AND instr(lower(c.title), lower(@query)) > 0
+        AND (@workspace IS NULL OR c.workspace_id = @workspace)
+        ORDER BY c.updated_at DESC, c.id LIMIT 100
+      `).all({ viewer: accountId, query, workspace: workspaceId }) as Canvas[]
     },
     get,
-    create(owner: string, value: unknown) {
+    listMembers,
+    getShareRole,
+    getShared,
+    changeShare(accountId: string, canvasId: string, fields: Record<string, unknown>) {
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        const canvas = requireOwner(accountId, canvasId)
+        if (fields.action === 'revoke') {
+          database.prepare('DELETE FROM canvas_share_links WHERE canvas_id = ?').run(canvasId)
+          database.exec('COMMIT')
+          return null
+        }
+        if (fields.action !== 'generate' || !isMemberRole(fields.role)) {
+          throw new RequestError(422, 'INVALID_SHARE_ROLE', 'Choose a valid link role.')
+        }
+        if (canvas.workspace_id && database.prepare('SELECT allow_links FROM workspaces WHERE id = ?')
+          .get(canvas.workspace_id)?.allow_links === 0) {
+          throw new RequestError(403, 'WORKSPACE_LINKS_DISABLED', 'Link sharing is disabled for this workspace.')
+        }
+        const token = randomBytes(32).toString('hex')
+        database.prepare(`
+          INSERT INTO canvas_share_links (canvas_id, token_digest, role) VALUES (?, ?, ?)
+          ON CONFLICT(canvas_id) DO UPDATE SET token_digest = excluded.token_digest, role = excluded.role
+        `).run(canvasId, shareDigest(token), fields.role)
+        database.exec('COMMIT')
+        return { token, role: fields.role }
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
+    },
+    renameShared(token: string, accountId: string, value: unknown) {
+      // Recheck the link and direct membership in the same write transaction.
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        const canvas = getShared(token, accountId)
+        if (canvas.role !== 'owner' && canvas.role !== 'edit') {
+          throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your canvas role cannot edit the title.')
+        }
+        database.prepare('UPDATE canvases SET title = ?, updated_at = ? WHERE id = ?')
+          .run(title(value), Date.now(), canvas.id)
+        database.exec('COMMIT')
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
+    },
+    changeAccess(accountId: string, canvasId: string, fields: Record<string, unknown>) {
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        requireManager(accountId, canvasId)
+        if (fields.action === 'grant') {
+          const email = typeof fields.email === 'string' ? fields.email.trim().toLowerCase() : ''
+          const role = fields.role
+          if (!email || email.length > 254 || !isMemberRole(role)) {
+            throw new RequestError(422, 'INVALID_GRANT', 'Enter an account email and choose a role.')
+          }
+          const change = database.prepare(`
+            INSERT INTO canvas_members (canvas_id, account_id, role)
+            SELECT ?, a.id, ? FROM accounts AS a WHERE a.email = ? AND a.id <> ?
+              AND NOT EXISTS (SELECT 1 FROM pending_email_verification WHERE account_id = a.id)
+            ON CONFLICT(canvas_id, account_id) DO UPDATE SET role = excluded.role
+          `).run(canvasId, role, email, accountId)
+          if (!change.changes) {
+            throw new RequestError(422, 'MEMBER_UNAVAILABLE', 'Choose an active account other than the owner.')
+          }
+        } else if (fields.action === 'revoke' && typeof fields.member === 'string') {
+          const removed = database.prepare('DELETE FROM canvas_members WHERE canvas_id = ? AND account_id = ?')
+            .run(canvasId, fields.member)
+          if (!removed.changes) throw new RequestError(404, 'MEMBER_NOT_FOUND', 'This canvas grant is unavailable.')
+        } else {
+          throw new RequestError(422, 'INVALID_GRANT', 'Choose a valid access action.')
+        }
+        const members = listMembers(accountId, canvasId)
+        database.exec('COMMIT')
+        return members
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
+    },
+    create(owner: string, value: unknown, workspaceInput?: unknown) {
       const name = title(value)
       const id = randomUUID()
       database.exec('BEGIN IMMEDIATE')
       try {
-        database.prepare('INSERT INTO canvases VALUES (?, ?, ?, ?)').run(id, owner, name, Date.now())
+        const workspace = resolveWorkspace(owner, workspaceInput)
+        database.prepare('INSERT INTO canvases (id, owner_id, title, updated_at, workspace_id) VALUES (?, ?, ?, ?, ?)')
+          .run(id, owner, name, Date.now(), workspace?.id ?? null)
         database.prepare('INSERT INTO pages VALUES (?, ?, ?, 0)').run(randomUUID(), id, 'Page 1')
         database.exec('COMMIT')
       } catch (error) {
@@ -45,12 +210,40 @@ export function createCanvases(database: DatabaseSync) {
       }
       return get(owner, id)
     },
-    rename(owner: string, id: string, value: unknown) {
-      const name = title(value)
-      const result = database.prepare('UPDATE canvases SET title = ?, updated_at = ? WHERE owner_id = ? AND id = ?')
-        .run(name, Date.now(), owner, id)
-      if (!result.changes) throw new RequestError(404, 'NOT_FOUND', 'This canvas is unavailable.')
-      return get(owner, id)
+    move(accountId: string, id: string, workspaceInput: unknown) {
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        requireOwner(accountId, id)
+        const workspace = resolveWorkspace(accountId, workspaceInput)
+        if (workspace?.allow_links === 0) {
+          database.prepare('DELETE FROM canvas_share_links WHERE canvas_id = ?').run(id)
+        }
+        database.prepare('UPDATE canvases SET workspace_id = ?, updated_at = ? WHERE id = ?')
+          .run(workspace?.id ?? null, Date.now(), id)
+        const result = get(accountId, id)
+        database.exec('COMMIT')
+        return result
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
+    },
+    rename(accountId: string, id: string, value: unknown) {
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        const canvas = get(accountId, id)
+        if (canvas.role !== 'owner' && canvas.role !== 'edit') {
+          throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your canvas role cannot edit the title.')
+        }
+        database.prepare('UPDATE canvases SET title = ?, updated_at = ? WHERE id = ?')
+          .run(title(value), Date.now(), id)
+        const result = get(accountId, id)
+        database.exec('COMMIT')
+        return result
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
     },
   }
 }

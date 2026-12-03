@@ -19,6 +19,25 @@ The workspace integration covers out-of-domain signup, duplicate registration, m
 
 Verified email proof, recovery, OIDC, collaboration roles, editing, renderer isolation, external providers, native clients, capacity and production checks remain unrun. No feature has passed its full acceptance gate. See the [tracker](IMPLEMENTATION_TRACKER.md) for the full mapping.
 
+
+## Verified password registration
+
+On 4 December 2026, the clean dependency install, lint, type checking and compilation passed. The Node suite passed six tests, including a loopback SMTP delivery that checked the envelope recipient and proof link and configuration checks for secure production signup. Two Chromium journeys passed. The verification journey covered no session before proof, expiry, failed relay delivery and recovery, resend cooldown, wrong password, cross-origin rejection, an authorized return after verification, sign-out and proof replay. The existing unverified local development journey still passed. npm audit reported zero known advisories.
+
+The SMTP protocol test used a loopback mail catcher fixture. The browser journey injected a deterministic sender and clock. Deployment with a live relay, production TLS delivery and identity-provider flows remain unverified.
+
 ## Self-hosting recovery
 
 The M1 suite passed six Node tests and one Chromium journey. The workspace suite verified a private canvas edit across restart. The storage CLI test captured committed canvas and page records from a live SQLite WAL, restored the original values after the source changed, rejected an overwrite and left a corrupt restore unpublished. A legacy snapshot kept its metadata and gained the current schema. A process test verified that a failed migration exits without listening. The readiness test confirmed that liveness stays available when the write probe fails.
+
+## Canvas memberships
+
+Eight Node tests and three Chromium journeys passed. The expanded HTTP workspace test covered owner-only management, denial of role elevation, shared title search, edit and read distinctions, cross-canvas denial, durable grants after restart and revoked access. The browser fixture used separate owner and collaborator sessions to prove grant, shared discovery, restricted controls and revoked reads. Browser label and combined-migration fixture failures identified during integration were corrected and rerun. Share tokens, comment posting and live revocation are still pending.
+
+## Canvas share links
+
+Eight Node tests and four Chromium journeys passed. The HTTP suite checked owner-only link management, role validation, hashed link records, guest-write rejection, direct-role precedence, origin enforcement, private API isolation, persistence after restart, replacement and revocation. The browser suite created an edit link, viewed it as a guest, signed in through the link, edited the title and verified that revocation blocked the old URL while direct membership still worked.
+
+## Team workspaces and link policy
+
+Nine Node tests and five Chromium journeys passed. The HTTP tests verified case-insensitive pending invitations, activation only after email proof, admin rank checks, workspace-scoped edits, member revocation with direct grants preserved, workspace deletion preserving canvases, and link invalidation when restrictions turn on or a canvas moves into a restricted workspace. Re-enabling sharing did not revive old URLs. Chromium verified workspace and canvas creation through the interface and guest-access denial after the owner disabled links. Gallery, library publishing, live subscriptions and billed seats remain outside the tested scope.

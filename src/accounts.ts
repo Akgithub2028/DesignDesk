@@ -2,10 +2,13 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import type { DatabaseSync } from 'node:sqlite'
 import type { Config } from './config.js'
 import { RequestError } from './http.js'
+import { applyVerifiedWorkspaceInvites } from './workspaces.js'
 
 const sessionAge = 7 * 24 * 60 * 60
 type Account = { id: string, email: string, name: string }
 type Credentials = Account & { salt: string, password_hash: string }
+const verificationLifetime = 30 * 60_000
+const resendDelay = 60_000
 
 function derive(password: string, salt: string) {
   return new Promise<Buffer>((resolve, reject) => {
@@ -32,7 +35,7 @@ function credentials(fields: Record<string, unknown>) {
   return { email, password }
 }
 
-export function createAccounts(database: DatabaseSync, config: Config) {
+export function createAccounts(database: DatabaseSync, config: Config, now = Date.now) {
   let activeChecks = 0
   const attempts = new Map<string, number>()
   let windowEndsAt = 0
@@ -61,12 +64,74 @@ export function createAccounts(database: DatabaseSync, config: Config) {
     return `${cookieName}=${token}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`
   }
 
+  async function passwordMatches(stored: Credentials | undefined, password: string, address: string) {
+    const key = await boundedDerive(password, stored?.salt ?? 'missing-account', address)
+    return timingSafeEqual(key, stored ? Buffer.from(stored.password_hash, 'hex') : Buffer.alloc(64))
+  }
+
+  function expiredVerification() {
+    return new RequestError(422, 'VERIFICATION_EXPIRED', 'This verification link is expired or has already been used.')
+  }
+
   return {
-    async register(fields: Record<string, unknown>, address: string) {
+    issueVerification(accountId: string) {
+      const issued = now()
+      const proof = randomBytes(32).toString('hex')
+      const pending = database.prepare(`
+        UPDATE pending_email_verification SET token_digest = ?, issued_at = ?
+        WHERE account_id = ? AND (issued_at IS NULL OR issued_at <= ?) RETURNING account_id
+      `).get(digest(proof), issued, accountId, issued - resendDelay)
+      return pending ? proof : undefined
+    },
+
+    hasVerification(proof: string | undefined) {
+      if (!proof) return false
+      return Boolean(database.prepare(`
+        SELECT 1 FROM pending_email_verification WHERE token_digest = ? AND issued_at > ?
+      `).get(digest(proof), now() - verificationLifetime))
+    },
+
+    async verify(proof: string | undefined, password: unknown, address: string) {
+      if (!proof) throw expiredVerification()
+      if (typeof password !== 'string' || !password || Buffer.byteLength(password) > 256) {
+        throw new RequestError(422, 'INVALID_PASSWORD', 'Enter your account password.')
+      }
+      const tokenDigest = digest(proof)
+      const pending = database.prepare(`
+        SELECT a.id, a.email, a.name, a.salt, a.password_hash, p.return_path
+        FROM pending_email_verification AS p JOIN accounts AS a ON a.id = p.account_id
+        WHERE p.token_digest = ? AND p.issued_at > ?
+      `).get(tokenDigest, now() - verificationLifetime) as (Credentials & { return_path: string }) | undefined
+      if (!pending) throw expiredVerification()
+      if (!await passwordMatches(pending, password, address)) {
+        throw new RequestError(401, 'INVALID_CREDENTIALS', 'Password is incorrect.')
+      }
+
+      const verifiedAt = now()
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        const result = database.prepare(`
+          DELETE FROM pending_email_verification WHERE token_digest = ? AND issued_at > ?
+        `).run(tokenDigest, verifiedAt - verificationLifetime)
+        if (!result.changes) throw expiredVerification()
+        database.prepare('UPDATE accounts SET email_verified_at = ? WHERE id = ?').run(verifiedAt, pending.id)
+        applyVerifiedWorkspaceInvites(database, pending.id, pending.email)
+        database.exec('COMMIT')
+        return { id: pending.id, next: pending.return_path }
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
+    },
+
+    async register(fields: Record<string, unknown>, address: string, verificationNext?: string) {
       if (!config.passwordSignup) {
         throw new RequestError(403, 'SIGNUP_DISABLED', 'Account creation is disabled.')
       }
       const { email, password } = credentials(fields)
+      if (verificationNext !== undefined && !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)) {
+        throw new RequestError(422, 'INVALID_EMAIL', 'Enter a single email address.')
+      }
       const name = typeof fields.name === 'string' ? fields.name.trim() : ''
       if (name.length < 1 || name.length > 80 || password.length < 12) {
         throw new RequestError(422, 'INVALID_SIGNUP', 'Enter a name and a password of at least 12 characters.')
@@ -77,23 +142,43 @@ export function createAccounts(database: DatabaseSync, config: Config) {
       const salt = randomBytes(24).toString('hex')
       const hash = await boundedDerive(password, salt, address)
       const account = { id: randomUUID(), email, name }
-      const result = database.prepare(`
-        INSERT INTO accounts (id, email, name, salt, password_hash, created_at)
-        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING
-      `).run(account.id, email, name, salt, hash.toString('hex'), Date.now())
-      if (result.changes !== 1) {
-        throw new RequestError(409, 'SIGNUP_UNAVAILABLE', 'Could not create an account with these details.')
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        const result = database.prepare(`
+          INSERT INTO accounts (id, email, name, salt, password_hash, created_at)
+          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING
+        `).run(account.id, email, name, salt, hash.toString('hex'), Date.now())
+        if (result.changes !== 1) {
+          throw new RequestError(409, 'SIGNUP_UNAVAILABLE', 'Could not create an account with these details.')
+        }
+        if (verificationNext !== undefined) {
+          database.prepare('INSERT INTO pending_email_verification (account_id, return_path) VALUES (?, ?)')
+            .run(account.id, verificationNext)
+        }
+        database.exec('COMMIT')
+        return { ...account, verificationNext }
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
       }
-      return account
     },
 
     async signIn(fields: Record<string, unknown>, address: string) {
       const { email, password } = credentials(fields)
-      const stored = database.prepare('SELECT * FROM accounts WHERE email = ?').get(email) as Credentials | undefined
-      const key = await boundedDerive(password, stored?.salt ?? 'missing-account', address)
-      const matches = timingSafeEqual(key, stored ? Buffer.from(stored.password_hash, 'hex') : Buffer.alloc(64))
+      const stored = database.prepare(`
+        SELECT a.id, a.email, a.name, a.salt, a.password_hash
+        FROM accounts AS a
+        WHERE a.email = ?
+      `).get(email) as Credentials | undefined
+      const matches = await passwordMatches(stored, password, address)
       if (!stored || !matches) throw new RequestError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.')
-      return { id: stored.id, email: stored.email, name: stored.name }
+      // Look up pending state after the asynchronous password check, in case a concurrent request verified it.
+      const pending = database.prepare('SELECT return_path FROM pending_email_verification WHERE account_id = ?')
+        .get(stored.id)
+      return {
+        id: stored.id, email: stored.email, name: stored.name,
+        verificationNext: typeof pending?.return_path === 'string' ? pending.return_path : undefined,
+      }
     },
 
     token(cookie: string | undefined) {
@@ -108,6 +193,7 @@ export function createAccounts(database: DatabaseSync, config: Config) {
         SELECT a.id, a.email, a.name FROM sessions AS s
         JOIN accounts AS a ON a.id = s.account_id
         WHERE s.token_digest = ? AND s.expires_at > ?
+          AND NOT EXISTS (SELECT 1 FROM pending_email_verification WHERE account_id = a.id)
       `).get(digest(token), Date.now()) as Account | undefined
     },
 
