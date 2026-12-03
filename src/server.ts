@@ -10,7 +10,7 @@ import { json, readBody, RequestError, send } from './http.js'
 import { createMailer } from './mail.js'
 import { canManageWorkspace, createWorkspaces } from './workspaces.js'
 import type { SendVerificationMail } from './mail.js'
-import { authPage, canvasPage, dashboard, errorPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
+import { authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
@@ -35,36 +35,62 @@ function html(response: ServerResponse, text: string, status = 200) {
 }
 
 export function createApp(database: DatabaseSync, config: Config, options: {
-  sendVerification?: SendVerificationMail, now?: () => number,
+  sendVerification?: SendVerificationMail, sendPasswordReset?: SendVerificationMail, now?: () => number,
 } = {}) {
   const accounts = createAccounts(database, config, options.now)
-  const sendVerification = options.sendVerification ?? createMailer(config.mail)
+  const mailer = createMailer(config.mail)
+  const sendVerification = options.sendVerification ?? mailer
+  const sendPasswordReset = options.sendPasswordReset ?? (mailer && ((email, url) => mailer(email, url, 'reset')))
   const secure = config.origin.protocol === 'https:'
-  const proofCookieName = secure ? '__Host-designdesk-proof' : 'designdesk-proof'
+  const proofCookieName = `${secure ? '__Host-' : ''}designdesk-proof`
+  const resetCookieName = `${secure ? '__Host-' : ''}designdesk-reset`
 
-  function proofCookie(value: string, lifetime: number) {
-    return `${proofCookieName}=${value}; Path=/; Max-Age=${lifetime}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
+  function proofCookie(name: string, value: string, lifetime: number) {
+    return `${name}=${value}; Path=/; Max-Age=${lifetime}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
+  }
+
+  function validProof(value: string | undefined) {
+    return value && /^[a-f0-9]{64}$/.test(value) ? value : undefined
+  }
+
+  function readProof(request: IncomingMessage, name: string) {
+    return validProof(request.headers.cookie?.split(';').map(value => value.trim())
+      .find(value => value.startsWith(`${name}=`))?.slice(name.length + 1))
+  }
+
+  function captureProof(response: ServerResponse, path: string, name: string, raw: string) {
+    const proof = validProof(raw)
+    response.setHeader('set-cookie', proofCookie(name, proof ?? '', proof ? 1800 : 0))
+    response.setHeader('location', path)
+    return send(response, 303, 'text/plain', '', 'no-referrer')
   }
 
   let activeDeliveries = 0
+  async function deliver(mail: SendVerificationMail, email: string, path: string, proof: string) {
+    const link = new URL(path, config.origin)
+    link.searchParams.set('proof', proof)
+    activeDeliveries++
+    try {
+      await mail(email, link)
+      return true
+    } catch {
+      console.error(JSON.stringify({ event: 'account_email_delivery_failed' }))
+      return false
+    } finally {
+      activeDeliveries--
+    }
+  }
+
   async function emailProof(id: string, email: string) {
     if (!sendVerification || activeDeliveries >= 4) {
       throw new RequestError(503, 'MAIL_UNAVAILABLE', 'Verification email is temporarily unavailable. Sign in again to retry.')
     }
     const proof = accounts.issueVerification(id)
     if (!proof) return false
-    const link = new URL('/verify-email', config.origin)
-    link.searchParams.set('proof', proof)
-    activeDeliveries++
-    try {
-      await sendVerification(email, link)
-      return true
-    } catch {
-      console.error(JSON.stringify({ event: 'verification_delivery_failed' }))
+    if (!await deliver(sendVerification, email, '/verify-email', proof)) {
       throw new RequestError(503, 'MAIL_UNAVAILABLE', 'Delivery could not be confirmed. Wait a minute, then sign in again to retry.')
-    } finally {
-      activeDeliveries--
     }
+    return true
   }
   const canvases = createCanvases(database)
   const workspaces = createWorkspaces(database)
@@ -94,29 +120,52 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const token = accounts.token(request.headers.cookie)
     const account = accounts.find(token)
     const address = request.socket.remoteAddress ?? 'unknown'
-    if (path === '/verify-email') {
-      const rawProof = url.searchParams.get('proof')
-      if (method === 'GET' && rawProof !== null) {
-        const valid = /^[a-f0-9]{64}$/.test(rawProof)
-        response.setHeader('set-cookie', proofCookie(valid ? rawProof : '', valid ? 1800 : 0))
-        response.setHeader('location', path)
-        return send(response, 303, 'text/plain', '', 'no-referrer')
+    if (path === '/forgot-password' && sendPasswordReset && (method === 'GET' || post)) {
+      if (method === 'GET') return html(response, passwordRecoveryPage(false))
+      const fields = await readBody(request)
+      if (activeDeliveries < 4) {
+        const reset = accounts.issuePasswordReset(fields.email, address)
+        // A request has the same response regardless of mailbox existence or delivery outcome.
+        if (reset) void deliver(sendPasswordReset, reset.email, '/reset-password', reset.proof)
       }
+      return html(response, passwordRecoveryPage(true), 202)
+    }
 
-      const proof = request.headers.cookie?.split(';').map(value => value.trim())
-        .find(value => value.startsWith(`${proofCookieName}=`))?.slice(proofCookieName.length + 1)
-      const validProof = proof && /^[a-f0-9]{64}$/.test(proof) ? proof : undefined
-      if (method === 'GET') return html(response, verificationPage(accounts.hasVerification(validProof)))
+    if (path === '/reset-password' && sendPasswordReset) {
+      const rawProof = url.searchParams.get('proof')
+      if (method === 'GET' && rawProof !== null) return captureProof(response, path, resetCookieName, rawProof)
+      const proof = readProof(request, resetCookieName)
+      if (method === 'GET') return html(response, passwordResetPage(accounts.hasPasswordReset(proof)))
       if (post) {
         const fields = await readBody(request)
         try {
-          const verified = await accounts.verify(validProof, fields.password, address)
-          response.setHeader('set-cookie', [proofCookie('', 0), accounts.begin(verified.id, token)])
+          await accounts.resetPassword(proof, fields.password, address)
+          response.setHeader('set-cookie', [proofCookie(resetCookieName, '', 0), accounts.end(token)])
+          return redirect(response, '/signin')
+        } catch (error) {
+          if (!(error instanceof RequestError)) throw error
+          const active = accounts.hasPasswordReset(proof)
+          if (!active) response.setHeader('set-cookie', proofCookie(resetCookieName, '', 0))
+          return html(response, passwordResetPage(active, error.message), error.status)
+        }
+      }
+    }
+
+    if (path === '/verify-email') {
+      const rawProof = url.searchParams.get('proof')
+      if (method === 'GET' && rawProof !== null) return captureProof(response, path, proofCookieName, rawProof)
+      const proof = readProof(request, proofCookieName)
+      if (method === 'GET') return html(response, verificationPage(accounts.hasVerification(proof)))
+      if (post) {
+        const fields = await readBody(request)
+        try {
+          const verified = await accounts.verify(proof, fields.password, address)
+          response.setHeader('set-cookie', [proofCookie(proofCookieName, '', 0), accounts.begin(verified.id, token)])
           return redirect(response, returnPath(verified.next))
         } catch (error) {
           if (!(error instanceof RequestError)) throw error
-          const active = accounts.hasVerification(validProof)
-          if (!active) response.setHeader('set-cookie', proofCookie('', 0))
+          const active = accounts.hasVerification(proof)
+          if (!active) response.setHeader('set-cookie', proofCookie(proofCookieName, '', 0))
           return html(response, verificationPage(active, error.message), error.status)
         }
       }
@@ -124,7 +173,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
 
     if (path === '/signin' || path === '/register') {
       const signup = path === '/register'
-      const options = { signup, canSignup: config.passwordSignup, next: returnPath(url.searchParams.get('next')) }
+      const options = { signup, canSignup: config.passwordSignup, canReset: Boolean(sendPasswordReset), next: returnPath(url.searchParams.get('next')) }
       if (signup && !config.passwordSignup) throw new RequestError(403, 'SIGNUP_DISABLED', 'Account creation is disabled.')
       if (method === 'GET') return account ? redirect(response, options.next) : html(response, authPage(options))
       if (post) {

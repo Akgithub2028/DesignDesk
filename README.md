@@ -12,7 +12,7 @@ npm run build
 npm start
 ```
 
-Open localhost on port 3000. Local defaults keep the SQLite file under `data/`. Copy `.env.example` to `.env` to set a different origin, data path or signup policy. With SMTP configured, new accounts must verify their email. Local development can run without a relay.
+Open localhost on port 3000. Local defaults keep the SQLite file under `data/`. Copy `.env.example` to `.env` to set a different origin, data path or signup policy. With SMTP configured, new accounts must verify their email. Verified accounts can request a password reset from sign-in. Local development can run without a relay.
 
 ```sh
 npm run lint

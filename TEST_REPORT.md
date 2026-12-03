@@ -41,3 +41,7 @@ Eight Node tests and four Chromium journeys passed. The HTTP suite checked owner
 ## Team workspaces and link policy
 
 Nine Node tests and five Chromium journeys passed. The HTTP tests verified case-insensitive pending invitations, activation only after email proof, admin rank checks, workspace-scoped edits, member revocation with direct grants preserved, workspace deletion preserving canvases, and link invalidation when restrictions turn on or a canvas moves into a restricted workspace. Re-enabling sharing did not revive old URLs. Chromium verified workspace and canvas creation through the interface and guest-access denial after the owner disabled links. Gallery, library publishing, live subscriptions and billed seats remain outside the tested scope.
+
+## M2 password recovery
+
+On 4 December 2026, lint and type checking passed. The Node suite compiled the application and passed 10 tests. The loopback SMTP fixture checked the reset message and proof URL. The recovery challenge survived reopening SQLite, and only one of two concurrent requests could consume it. The Chromium suite passed six journeys. The recovery journey covered neutral responses for unknown, pending and verified addresses, resend throttling, expiry, wrong Origin, short passwords, replay, existing-session revocation and sign-in with the replacement password. The tests used synthetic accounts and local mail fixtures. Live SMTP and provider identity linking remain unverified.

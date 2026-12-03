@@ -8,7 +8,9 @@ const sessionAge = 7 * 24 * 60 * 60
 type Account = { id: string, email: string, name: string }
 type Credentials = Account & { salt: string, password_hash: string }
 const verificationLifetime = 30 * 60_000
+const resetLifetime = 30 * 60_000
 const resendDelay = 60_000
+const mailbox = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i
 
 function derive(password: string, salt: string) {
   return new Promise<Buffer>((resolve, reject) => {
@@ -40,7 +42,7 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
   const attempts = new Map<string, number>()
   let windowEndsAt = 0
 
-  async function boundedDerive(password: string, salt: string, address: string) {
+  function countAttempt(address: string) {
     if (Date.now() >= windowEndsAt) {
       attempts.clear()
       windowEndsAt = Date.now() + 60_000
@@ -50,6 +52,10 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
       throw new RequestError(429, 'AUTH_BUSY', 'Too many attempts. Try again in a minute.')
     }
     attempts.set(address, used + 1)
+  }
+
+  async function boundedDerive(password: string, salt: string, address: string) {
+    countAttempt(address)
     activeChecks++
     try {
       return await derive(password, salt)
@@ -73,7 +79,58 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
     return new RequestError(422, 'VERIFICATION_EXPIRED', 'This verification link is expired or has already been used.')
   }
 
+  function hasPasswordReset(proof: string | undefined) {
+    return Boolean(proof && database.prepare(`
+      SELECT 1 FROM password_resets WHERE token_digest = ? AND issued_at > ?
+    `).get(digest(proof), now() - resetLifetime))
+  }
+
+  function expiredReset() {
+    return new RequestError(422, 'RESET_EXPIRED', 'This reset link has expired or already been used.')
+  }
+
   return {
+    issuePasswordReset(value: unknown, address: string) {
+      countAttempt(address)
+      const email = typeof value === 'string' ? value.trim().toLowerCase() : ''
+      if (email.length > 254 || !mailbox.test(email)) return undefined
+      const issued = now()
+      const proof = randomBytes(32).toString('hex')
+      const reset = database.prepare(`
+        INSERT INTO password_resets (account_id, token_digest, issued_at)
+        SELECT id, ?, ? FROM accounts WHERE email = ? AND email_verified_at IS NOT NULL
+        ON CONFLICT(account_id) DO UPDATE SET token_digest = excluded.token_digest, issued_at = excluded.issued_at
+        WHERE password_resets.issued_at <= ?
+        RETURNING account_id
+      `).get(digest(proof), issued, email, issued - resendDelay)
+      return reset ? { email, proof } : undefined
+    },
+
+    hasPasswordReset,
+
+    async resetPassword(proof: string | undefined, value: unknown, address: string) {
+      if (!proof || !hasPasswordReset(proof)) throw expiredReset()
+      if (typeof value !== 'string' || value.length < 12 || Buffer.byteLength(value) > 256) {
+        throw new RequestError(422, 'INVALID_PASSWORD', 'Use at least 12 characters and at most 256 bytes.')
+      }
+      const salt = randomBytes(24).toString('hex')
+      const hash = await boundedDerive(value, salt, address)
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        const reset = database.prepare(`
+          DELETE FROM password_resets WHERE token_digest = ? AND issued_at > ? RETURNING account_id
+        `).get(digest(proof), now() - resetLifetime) as { account_id: string } | undefined
+        if (!reset) throw expiredReset()
+        database.prepare('UPDATE accounts SET salt = ?, password_hash = ? WHERE id = ?')
+          .run(salt, hash.toString('hex'), reset.account_id)
+        database.prepare('DELETE FROM sessions WHERE account_id = ?').run(reset.account_id)
+        database.exec('COMMIT')
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
+    },
+
     issueVerification(accountId: string) {
       const issued = now()
       const proof = randomBytes(32).toString('hex')
@@ -129,7 +186,7 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
         throw new RequestError(403, 'SIGNUP_DISABLED', 'Account creation is disabled.')
       }
       const { email, password } = credentials(fields)
-      if (verificationNext !== undefined && !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)) {
+      if (verificationNext !== undefined && !mailbox.test(email)) {
         throw new RequestError(422, 'INVALID_EMAIL', 'Enter a single email address.')
       }
       const name = typeof fields.name === 'string' ? fields.name.trim() : ''
@@ -171,7 +228,11 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
         WHERE a.email = ?
       `).get(email) as Credentials | undefined
       const matches = await passwordMatches(stored, password, address)
-      if (!stored || !matches) throw new RequestError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.')
+      // Password recovery can rotate the credential while scrypt is running.
+      if (!stored || !matches || !database.prepare('SELECT 1 FROM accounts WHERE id = ? AND password_hash = ?')
+        .get(stored.id, stored.password_hash)) {
+        throw new RequestError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.')
+      }
       // Look up pending state after the asynchronous password check, in case a concurrent request verified it.
       const pending = database.prepare('SELECT return_path FROM pending_email_verification WHERE account_id = ?')
         .get(stored.id)
