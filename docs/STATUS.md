@@ -1,5 +1,12 @@
 # Development status
 
+## 4 December 2026 · M2 canvas share links
+
+- **COL-01 [#12](https://github.com/Akgithub2028/DesignDesk/issues/12)** added owner-managed share link creation, replacement and revocation. Guests receive a view-only canvas. Signed-in visitors can use the link role wherever they have no direct grant. Link-only visitors do not gain access to canvas search, ordinary APIs or member management. Direct grants remain intact when a link is disabled.
+- **Actual checks** lint, type checking and compilation passed. Eight Node tests and four Chromium journeys passed, including persistence across restart, direct-role precedence, origin checks, invalidation on replacement and authorized browser edits. See the [test report](../TEST_REPORT.md).
+- **Tracking** M0 and M1 remain closed and merged. M2 is in [draft PR #77](https://github.com/Akgithub2028/DesignDesk/pull/77). The Projects board can be read and shows 71 Todo cards, one In Progress and five Done. The integration denied its last write and the separate credential is still absent.
+- **Next task** implement team workspace creation and membership in WSP-01 [#15](https://github.com/Akgithub2028/DesignDesk/issues/15). Follow with workspace link overrides in WSP-02 [#16](https://github.com/Akgithub2028/DesignDesk/issues/16). Keep the full COL-01 gate open for live revocation and the required commenting workflow.
+
 ## 4 December 2026 · M2 direct canvas access
 
 - **COL-01 [#12](https://github.com/Akgithub2028/DesignDesk/issues/12)** added owner-managed Viewer, Commenter and Editor grants for existing active accounts. Direct grants control canvas reads, shared search and title edits. The browser exposes member management to owners and revocation takes effect on the next request. Comment posting, share links, workspace policy and live revocation remain open.

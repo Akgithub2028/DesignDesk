@@ -33,3 +33,7 @@ The M1 suite passed six Node tests and one Chromium journey. The workspace suite
 ## Canvas memberships
 
 Eight Node tests and three Chromium journeys passed. The expanded HTTP workspace test covered owner-only management, denial of role elevation, shared title search, edit and read distinctions, cross-canvas denial, durable grants after restart and revoked access. The browser fixture used separate owner and collaborator sessions to prove grant, shared discovery, restricted controls and revoked reads. Browser label and combined-migration fixture failures identified during integration were corrected and rerun. Share tokens, comment posting and live revocation are still pending.
+
+## Canvas share links
+
+Eight Node tests and four Chromium journeys passed. The HTTP suite checked owner-only link management, role validation, hashed link records, guest-write rejection, direct-role precedence, origin enforcement, private API isolation, persistence after restart, replacement and revocation. The browser suite created an edit link, viewed it as a guest, signed in through the link, edited the title and verified that revocation blocked the old URL while direct membership still worked.

@@ -16,3 +16,9 @@ When verification is enabled, successful signup returns a pending email page. A 
 
 
 Canvas owners can use `GET /api/v1/canvas/:id/access` to list direct grants. `POST /api/v1/canvas/:id/access` accepts `{ "action": "grant", "email": "...", "role": "view" }` to create or update a grant, or `{ "action": "revoke", "member": "..." }` to remove the grant for that account ID from the current canvas. Valid grant roles are `view`, `comment` and `edit`. All three permit reading. Only `edit` permits title changes. Owners alone can list and manage collaborators. Comment posting is tracked independently. A revoked account loses access on its next HTTP request.
+
+### Canvas share links
+
+Owners manage the current share link through `GET /api/v1/canvas/:id/share` and `POST /api/v1/canvas/:id/share`. GET returns its role, with `null` when sharing is off. POST accepts `{ "action": "generate", "role": "edit" }` or `{ "action": "revoke" }`. Generating or replacing a link returns a new URL. Settings queries expose only the role, so copy the URL from the creation response.
+
+`GET /share/:token` serves a reduced browser view. Guests can read the canvas title and starting page. Signed-in visitors use the link's role, subject to any existing direct grant. `POST /share/:token` changes the canvas title only if the visitor has a valid session and Editor access on that route, with the normal Origin check. Link credentials grant no ordinary API, member-management or search access. Replacing or disabling the link immediately blocks subsequent requests on the old URL. It does not remove direct grants.

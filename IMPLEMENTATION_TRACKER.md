@@ -37,7 +37,7 @@ OPS-01 was verified and merged with M1. ACC-01 has password-path fixture evidenc
 | CLI-02 | [#55](https://github.com/Akgithub2028/DesignDesk/issues/55) | M5 | P2 | ACC-01, AI-05, AI-07. | Pending | Unrun. |
 | CLI-03 | [#56](https://github.com/Akgithub2028/DesignDesk/issues/56) | M5 | P2 | IO-03, AI-07. | Pending | Unrun. |
 | CLI-04 | [#57](https://github.com/Akgithub2028/DesignDesk/issues/57) | M5 | P2 | AI-07, IO-07. | Pending | Unrun. |
-| COL-01 | [#12](https://github.com/Akgithub2028/DesignDesk/issues/12) | M2 | P0 | ACC-01, CAN-01, WSP-02. | Owner-managed view, comment and edit grants, with immediate HTTP revocation. Links, workspace policy and live revocation remain. | HTTP role tests and browser grant/revoke passed. Full AC unrun. |
+| COL-01 | [#12](https://github.com/Akgithub2028/DesignDesk/issues/12) | M2 | P0 | ACC-01, CAN-01, WSP-02. | Owner-managed direct grants and revocable view, comment and edit links. Guest read-only views and HTTP revocation are implemented. Workspace policy, comment posting and live revocation remain. | HTTP role, link lifecycle and isolation checks passed. Chromium verified guest view, signed-in edit and revoke with direct access preserved. Full AC unrun. |
 | COL-02 | [#26](https://github.com/Akgithub2028/DesignDesk/issues/26) | M3 | P0 | CAN-01 through CAN-08, COL-01. | Pending | Unrun. |
 | COL-03 | [#27](https://github.com/Akgithub2028/DesignDesk/issues/27) | M3 | P0 | COL-01, COL-02, AI-01. | Pending | Unrun. |
 | COL-04 | [#29](https://github.com/Akgithub2028/DesignDesk/issues/29) | M3 | P1 | COL-02, COL-03, OPS-03. | Pending | Unrun. |
