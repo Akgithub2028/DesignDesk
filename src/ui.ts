@@ -19,9 +19,9 @@ function feedback(error?: string) {
 }
 
 export function authPage(options: {
-  signup: boolean, canSignup: boolean, canReset: boolean, next: string, email?: string, name?: string, error?: string,
+  signup: boolean, canSignup: boolean, canReset: boolean, canUseOidc: boolean, next: string, email?: string, name?: string, error?: string,
 }) {
-  const { signup, canSignup, canReset, next, email, name, error } = options
+  const { signup, canSignup, canReset, canUseOidc, next, email, name, error } = options
   const heading = signup ? 'Create your account' : 'Sign in'
   const other = signup ? 'Sign in' : 'Create an account'
   const link = signup ? '/signin' : '/register'
@@ -39,6 +39,10 @@ export function authPage(options: {
         ${signup ? '<small>Use at least 12 characters.</small>' : ''}
         <button class="primary" type="submit">${heading}</button>
       </form>
+      ${!signup && canUseOidc ? `<form method="post" action="/auth/oidc">
+        <input type="hidden" name="next" value="${escape(next)}">
+        <button type="submit">Sign in with identity provider</button>
+      </form>` : ''}
       ${canSignup || signup ? `<a class="switch" href="${link}?next=${encodeURIComponent(next)}">${other}</a>` : ''}
       ${!signup && canReset ? '<a class="switch" href="/forgot-password">Forgot password?</a>' : ''}
     </main></div>
@@ -46,6 +50,17 @@ export function authPage(options: {
       <div class="art-frame"><div class="art-object"></div><i></i><i></i><i></i><i></i></div>
     </div>
   </div>`)
+}
+
+export function identityPage(email: string, canUseOidc: boolean) {
+  return html('Account', `<header class="topbar">${brand}</header>
+    <main id="main" class="auth-form"><h1>Account</h1><p>${escape(email)}</p>
+    ${canUseOidc ? `<form method="post" action="/auth/oidc">
+      <input type="hidden" name="action" value="link">
+      <label>Current password<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="primary" type="submit">Connect identity provider</button>
+    </form>` : ''}
+    <a href="/">Back to canvases</a></main>`)
 }
 
 export function passwordRecoveryPage(sent: boolean) {
@@ -98,7 +113,7 @@ export function verificationPage(active: boolean, error?: string) {
 function shell(title: string, name: string, main: string, sidebar = '') {
   return html(title, `
     <header class="topbar">${brand}
-      <div class="account"><span>${escape(name)}</span><form method="post" action="/signout"><button type="submit">Sign out</button></form></div>
+      <div class="account"><a href="/account">${escape(name)}</a><form method="post" action="/signout"><button type="submit">Sign out</button></form></div>
     </header>
     <div class="workspace">
       <aside><nav aria-label="Workspace"><a href="/">All canvases</a><a href="/workspace">Workspaces</a></nav>${sidebar}</aside>

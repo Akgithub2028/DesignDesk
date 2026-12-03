@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · OIDC account linking
+
+- **ACC-02 #13** added an opt-in OIDC provider for explicit identity linking and browser sign-in. An existing account must confirm its password, and the provider must supply its matching verified email. Issuer and subject identify the link.
+- **Acceptance** independent HTTP tests use signed fixture tokens to verify the authorization-code and PKCE exchange, browser and session binding, expiry, replay, deep-link return, signature validation and rejection of unverified email. A live provider and native handoff remain open.
+- **Next** continue ACC-03 #14 account lifecycle and the remaining COL-01 #12 and WSP-02 #16 acceptance checks. M2 remains open.
+
 ## 4 December 2026 · Password recovery
 
 - **ACC-02 [#13](https://github.com/Akgithub2028/DesignDesk/issues/13)** added SMTP password recovery for verified accounts. Recovery requests return a neutral response. The expiring proof is stored as a digest, can be consumed once across concurrent requests, and revokes all of the account's sessions when the new password is saved.

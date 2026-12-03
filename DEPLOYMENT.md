@@ -28,3 +28,9 @@ The destination directory must already exist. The backup uses SQLite’s online 
 To validate a recovery, start an isolated instance with the restored path, check `/health/ready`, sign in and reopen a known canvas. Stop the original service before switching its configured database path. Retain the previous database and its sidecar files together until you've verified the recovered instance. Deployment-specific recovery time, data loss targets and off-host backup scheduling remain operator decisions.
 
 Share links are bearer URLs. Exclude the `/share/` token segment and sign-in return parameters from proxy logs, tracing and analytics. Link pages and creation responses use `Cache-Control: no-store`. Keep the database and backups private. A link can remain in a pending registration’s return path until verification.
+
+## OpenID Connect
+
+Configure an HTTPS issuer, client ID and protected client secret using `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. Register the exact `APP_ORIGIN` plus `/auth/oidc/callback` as the redirect URI. The provider must support authorization code with S256 PKCE, signed ID tokens with verified email claims, and client secret POST authentication. Treat the configured issuer as trusted and exclude callback query strings from request logs.
+
+Users sign in with their password first, open Account, confirm their password and connect an identity with the same verified email. Future browser sign-ins can use that issuer and subject. The integration has deterministic signed-provider fixture coverage. Live provider setup and native handoff still need verification.

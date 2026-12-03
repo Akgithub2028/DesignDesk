@@ -111,3 +111,5 @@ The M2 HTTP and browser checks cover direct and link-only canvas access, verifie
 PR #77 verified AC-ACC-01 (password path) and AC-WSP-01 with independent HTTP and Chromium fixtures. The [test report](../../TEST_REPORT.md) records the workspace policy and link-role coverage for the partial AC-COL-01 and AC-WSP-02 implementations.
 
 AC-ACC-02 password recovery has independent SMTP, database and Chromium evidence in the [test report](../../TEST_REPORT.md). Provider identity linking and the conflicting verification-state case remain open under [#13](https://github.com/Akgithub2028/DesignDesk/issues/13).
+
+The browser linking portion of AC-ACC-02 now has a signed-provider HTTP fixture in `test/oidc.test.ts`. The fixture rejects unverified claims for an existing password account and accepts a matching verified identity after explicit linking.

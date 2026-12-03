@@ -26,6 +26,22 @@ function readMailConfig(values: NodeJS.ProcessEnv, production: boolean) {
   return { url, from, cleartext }
 }
 
+function readOidcConfig(values: NodeJS.ProcessEnv) {
+  const { OIDC_ISSUER: raw, OIDC_CLIENT_ID: clientId, OIDC_CLIENT_SECRET: clientSecret } = values
+  if (!raw && !clientId && !clientSecret) return undefined
+  let issuer: URL
+  try {
+    issuer = new URL(raw ?? '')
+  } catch {
+    throw new Error('OIDC requires a valid HTTPS issuer')
+  }
+  if (issuer.protocol !== 'https:' || issuer.username || issuer.password || issuer.search || issuer.hash ||
+      issuer.pathname.includes('/.well-known/') || !clientId || !clientSecret) {
+    throw new Error('OIDC requires an HTTPS issuer, client ID and client secret')
+  }
+  return { issuer, clientId, clientSecret }
+}
+
 export function readConfig(values: NodeJS.ProcessEnv) {
   const production = values.NODE_ENV === 'production'
   const port = Number(values.PORT ?? 3000)
@@ -62,6 +78,7 @@ export function readConfig(values: NodeJS.ProcessEnv) {
 
   return {
     mail,
+    oidc: readOidcConfig(values),
     host: values.HOST ?? '127.0.0.1',
     port,
     origin,
