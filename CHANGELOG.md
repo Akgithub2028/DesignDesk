@@ -6,3 +6,4 @@
 - Added a typed HTTP and SQLite foundation, migration guards and storage readiness checks.
 - Added password-account entry, durable revocable sessions, a responsive private canvas dashboard and initial canvas creation and renaming.
 - Added independent HTTP, storage, isolation and Chromium checks for the first workflow.
+- Added optional SMTP-backed email verification for new password accounts, with expiry, resend, session gating and safe return destinations.

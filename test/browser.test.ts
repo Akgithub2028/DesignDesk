@@ -55,3 +55,102 @@ test('mobile browser signs up, creates and revisits a private canvas', { timeout
     database.close()
   }
 })
+
+test('email proof expires, resends, resumes a private destination and cannot be replayed', { timeout: 30_000 }, async () => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const messages: URL[] = []
+  let deliveryUnavailable = false
+  let clock = Date.now()
+  const server = createApp(database, config, {
+    now: () => clock,
+    sendVerification: async (_recipient, link) => {
+      if (deliveryUnavailable) throw new Error('Synthetic relay failure')
+      messages.push(link)
+    },
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+
+  try {
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+    try {
+      const page = await browser.newPage()
+      page.setDefaultTimeout(5000)
+      const canvasId = 'a'.repeat(36)
+      const destination = `/canvas/${canvasId}`
+      const email = 'proof@example.test'
+      const password = 'fixture registration password'
+      await page.goto(origin + destination)
+      await page.getByRole('link', { name: 'Create an account' }).click()
+      await page.getByLabel('Name', { exact: true }).fill('Verification fixture')
+      await page.getByLabel('Email', { exact: true }).fill(email)
+      await page.getByLabel('Password', { exact: true }).fill(password)
+      await page.getByRole('button', { name: 'Create your account' }).click()
+      await page.getByRole('heading', { name: 'Check your email' }).waitFor()
+      assert.equal(messages.length, 1)
+      assert.equal((await page.request.get(origin + '/api/v1/session')).status(), 401)
+
+      // Provision a synthetic owned resource to prove the saved return target is also authorized.
+      const account = database.prepare('SELECT id FROM accounts WHERE email = ?').get(email)
+      assert.equal(typeof account?.id, 'string')
+      database.prepare('INSERT INTO canvases VALUES (?, ?, ?, ?)').run(canvasId, account!.id!, 'Pending destination', clock)
+      clock += 30 * 60_000
+      await page.goto(messages[0]!.href)
+      await page.getByRole('heading', { name: 'Verification link unavailable' }).waitFor()
+      assert.equal(page.url(), origin + '/verify-email')
+
+      deliveryUnavailable = true
+      const failedDelivery = await page.request.post(origin + '/signin', {
+        headers: { origin }, form: { email, password },
+      })
+      assert.equal(failedDelivery.status(), 503)
+      assert.equal(messages.length, 1)
+      assert.equal((await page.request.get(origin + '/api/v1/session')).status(), 401)
+      deliveryUnavailable = false
+      clock += 60_000
+
+      await page.getByRole('link', { name: 'Sign in to request another link' }).click()
+      await page.getByLabel('Email', { exact: true }).fill(email)
+      await page.getByLabel('Password', { exact: true }).fill(password)
+      await page.getByRole('button', { name: 'Sign in' }).click()
+      await page.getByRole('heading', { name: 'Check your email' }).waitFor()
+      assert.equal(messages.length, 2)
+      assert.equal((await page.request.get(origin + '/api/v1/session')).status(), 401)
+
+      const retry = await page.request.post(origin + '/signin', {
+        headers: { origin }, form: { email, password },
+      })
+      assert.equal(retry.status(), 200)
+      assert.equal(messages.length, 2)
+
+      await page.goto(messages[1]!.href)
+      assert.equal(page.url(), origin + '/verify-email')
+      assert.equal((await page.request.get(origin + '/api/v1/session')).status(), 401)
+      const denied = await page.request.post(origin + '/verify-email', {
+        headers: { origin: 'http://unrelated.example.test' }, form: { password },
+      })
+      assert.equal(denied.status(), 403)
+      await page.getByLabel('Password', { exact: true }).fill('wrong password')
+      await page.getByRole('button', { name: 'Verify email' }).click()
+      await page.getByRole('alert').getByText('Password is incorrect.').waitFor()
+      await page.getByLabel('Password', { exact: true }).fill(password)
+      await page.getByRole('button', { name: 'Verify email' }).click()
+      await page.getByRole('heading', { name: 'Pending destination' }).waitFor()
+      assert.equal(page.url(), origin + destination)
+      assert.equal(database.prepare('SELECT email_verified_at FROM accounts WHERE email = ?').get(email)?.email_verified_at, clock)
+
+      await page.getByRole('button', { name: 'Sign out' }).click()
+      await page.goto(messages[1]!.href)
+      await page.getByRole('heading', { name: 'Verification link unavailable' }).waitFor()
+      assert.equal((await page.request.get(origin + '/api/v1/session')).status(), 401)
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  }
+})

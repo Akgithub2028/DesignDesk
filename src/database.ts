@@ -35,6 +35,13 @@ const migrations = [
     position INTEGER NOT NULL CHECK(position >= 0),
     UNIQUE(canvas_id, position)
   ) STRICT;`,
+  `ALTER TABLE accounts ADD COLUMN email_verified_at INTEGER;
+  CREATE TABLE pending_email_verification (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    return_path TEXT NOT NULL,
+    token_digest TEXT UNIQUE,
+    issued_at INTEGER
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {

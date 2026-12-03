@@ -1,3 +1,31 @@
+function readMailConfig(values: NodeJS.ProcessEnv, production: boolean) {
+  const rawUrl = values.SMTP_URL
+  const from = values.EMAIL_FROM
+  if (!rawUrl && !from) return undefined
+  if (!rawUrl || !from || !/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(from)) {
+    throw new Error('Email delivery requires SMTP_URL and a single EMAIL_FROM address')
+  }
+  let url: URL
+  try {
+    url = new URL(rawUrl)
+    // Decode here so malformed credentials fail startup with a redacted error.
+    decodeURIComponent(url.username)
+    decodeURIComponent(url.password)
+  } catch {
+    throw new Error('SMTP_URL is invalid')
+  }
+  const cleartext = url.protocol === 'smtp:' && url.hostname === 'localhost' && !production &&
+    values.SMTP_LOCAL_PLAINTEXT === 'true'
+  if (
+    (url.protocol !== 'smtp:' && url.protocol !== 'smtps:') || !url.hostname ||
+    (url.pathname && url.pathname !== '/') || url.search || url.hash ||
+    (Boolean(url.username) !== Boolean(url.password)) || (cleartext && url.username)
+  ) {
+    throw new Error('SMTP_URL must be a plain SMTP(S) connection URL')
+  }
+  return { url, from, cleartext }
+}
+
 export function readConfig(values: NodeJS.ProcessEnv) {
   const production = values.NODE_ENV === 'production'
   const port = Number(values.PORT ?? 3000)
@@ -26,12 +54,19 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     throw new Error('Production requires a persistent database path')
   }
 
+  const passwordSignup = signup ? signup === 'true' : !production
+  const mail = readMailConfig(values, production)
+  if (production && passwordSignup && !mail) {
+    throw new Error('Production password signup requires SMTP delivery')
+  }
+
   return {
+    mail,
     host: values.HOST ?? '127.0.0.1',
     port,
     origin,
     databasePath,
-    passwordSignup: signup ? signup === 'true' : !production,
+    passwordSignup,
     signupDomains: new Set((values.SIGNUP_DOMAINS ?? '').toLowerCase().split(',')
       .map(domain => domain.trim()).filter(Boolean)),
   }

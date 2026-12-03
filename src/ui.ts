@@ -46,6 +46,28 @@ export function authPage(options: {
   </div>`)
 }
 
+export function verificationSentPage(sent: boolean, error?: string) {
+  const title = error ? 'Email delivery unavailable' : 'Check your email'
+  const copy = sent
+    ? 'Follow the verification link and enter the password you chose at signup.'
+    : 'Use the most recent email, or sign in again after a minute to request a new link.'
+  return html(title, `<header class="topbar">${brand}</header>
+    <main id="main" class="error-page"><h1>${title}</h1>${feedback(error)}<p>${copy}</p>
+    <a href="/signin">Back to sign in</a></main>`)
+}
+
+export function verificationPage(active: boolean, error?: string) {
+  const title = active ? 'Verify your email' : 'Verification link unavailable'
+  return html(title, `<header class="topbar">${brand}</header>
+    <main id="main" class="auth-form"><h1>${title}</h1>${feedback(error)}
+    ${active ? `<p>Enter the password you chose at signup to finish verifying your email.</p>
+      <form method="post" action="/verify-email">
+        <label>Password<input required type="password" name="password" autocomplete="current-password"></label>
+        <button type="submit" class="primary">Verify email</button>
+      </form>` : '<p>The link may have expired or already been used.</p>'}
+    <a href="/signin">Sign in to request another link</a></main>`)
+}
+
 function shell(title: string, name: string, main: string, sidebar = '') {
   return html(title, `
     <header class="topbar">${brand}

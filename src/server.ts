@@ -7,7 +7,9 @@ import { createCanvases } from './canvases.js'
 import type { Config } from './config.js'
 import { verifyWritable } from './database.js'
 import { json, readBody, RequestError, send } from './http.js'
-import { authPage, canvasPage, dashboard, errorPage } from './ui.js'
+import { createMailer } from './mail.js'
+import type { SendVerificationMail } from './mail.js'
+import { authPage, canvasPage, dashboard, errorPage, verificationPage, verificationSentPage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
@@ -26,8 +28,38 @@ function html(response: ServerResponse, text: string, status = 200) {
   send(response, status, 'text/html', text)
 }
 
-export function createApp(database: DatabaseSync, config: Config) {
-  const accounts = createAccounts(database, config)
+export function createApp(database: DatabaseSync, config: Config, options: {
+  sendVerification?: SendVerificationMail, now?: () => number,
+} = {}) {
+  const accounts = createAccounts(database, config, options.now)
+  const sendVerification = options.sendVerification ?? createMailer(config.mail)
+  const secure = config.origin.protocol === 'https:'
+  const proofCookieName = secure ? '__Host-designdesk-proof' : 'designdesk-proof'
+
+  function proofCookie(value: string, lifetime: number) {
+    return `${proofCookieName}=${value}; Path=/; Max-Age=${lifetime}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
+  }
+
+  let activeDeliveries = 0
+  async function emailProof(id: string, email: string) {
+    if (!sendVerification || activeDeliveries >= 4) {
+      throw new RequestError(503, 'MAIL_UNAVAILABLE', 'Verification email is temporarily unavailable. Sign in again to retry.')
+    }
+    const proof = accounts.issueVerification(id)
+    if (!proof) return false
+    const link = new URL('/verify-email', config.origin)
+    link.searchParams.set('proof', proof)
+    activeDeliveries++
+    try {
+      await sendVerification(email, link)
+      return true
+    } catch {
+      console.error(JSON.stringify({ event: 'verification_delivery_failed' }))
+      throw new RequestError(503, 'MAIL_UNAVAILABLE', 'Delivery could not be confirmed. Wait a minute, then sign in again to retry.')
+    } finally {
+      activeDeliveries--
+    }
+  }
   const canvases = createCanvases(database)
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
@@ -54,6 +86,35 @@ export function createApp(database: DatabaseSync, config: Config) {
 
     const token = accounts.token(request.headers.cookie)
     const account = accounts.find(token)
+    const address = request.socket.remoteAddress ?? 'unknown'
+    if (path === '/verify-email') {
+      const rawProof = url.searchParams.get('proof')
+      if (method === 'GET' && rawProof !== null) {
+        const valid = /^[a-f0-9]{64}$/.test(rawProof)
+        response.setHeader('set-cookie', proofCookie(valid ? rawProof : '', valid ? 1800 : 0))
+        response.setHeader('location', path)
+        return send(response, 303, 'text/plain', '', 'no-referrer')
+      }
+
+      const proof = request.headers.cookie?.split(';').map(value => value.trim())
+        .find(value => value.startsWith(`${proofCookieName}=`))?.slice(proofCookieName.length + 1)
+      const validProof = proof && /^[a-f0-9]{64}$/.test(proof) ? proof : undefined
+      if (method === 'GET') return html(response, verificationPage(accounts.hasVerification(validProof)))
+      if (post) {
+        const fields = await readBody(request)
+        try {
+          const verified = await accounts.verify(validProof, fields.password, address)
+          response.setHeader('set-cookie', [proofCookie('', 0), accounts.begin(verified.id, token)])
+          return redirect(response, returnPath(verified.next))
+        } catch (error) {
+          if (!(error instanceof RequestError)) throw error
+          const active = accounts.hasVerification(validProof)
+          if (!active) response.setHeader('set-cookie', proofCookie('', 0))
+          return html(response, verificationPage(active, error.message), error.status)
+        }
+      }
+    }
+
     if (path === '/signin' || path === '/register') {
       const signup = path === '/register'
       const options = { signup, canSignup: config.passwordSignup, next: returnPath(url.searchParams.get('next')) }
@@ -63,8 +124,18 @@ export function createApp(database: DatabaseSync, config: Config) {
         const fields = await readBody(request)
         options.next = returnPath(fields.next)
         try {
-          const address = request.socket.remoteAddress ?? 'unknown'
-          const authenticated = signup ? await accounts.register(fields, address) : await accounts.signIn(fields, address)
+          const authenticated = signup
+            ? await accounts.register(fields, address, sendVerification ? options.next : undefined)
+            : await accounts.signIn(fields, address)
+          if (authenticated.verificationNext !== undefined) {
+            try {
+              const sent = await emailProof(authenticated.id, authenticated.email)
+              return html(response, verificationSentPage(sent))
+            } catch (error) {
+              if (!(error instanceof RequestError)) throw error
+              return html(response, verificationSentPage(false, error.message), error.status)
+            }
+          }
           response.setHeader('set-cookie', accounts.begin(authenticated.id, token))
           return redirect(response, options.next)
         } catch (error) {
