@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { frameVersion, recordFrameVersion } from './frame-history.js'
+import { frameVersion, recordFrameVersion, reversalVersion } from './frame-history.js'
 import { RequestError } from './http.js'
 
 export type Frame = {
@@ -157,6 +157,16 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
       requireCapacity(database, canvas, page)
       database.prepare('UPDATE frames SET page_id = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?')
         .run(page, canvas, frame.id)
+      break
+    }
+    case 'undo':
+    case 'redo': {
+      const version = reversalVersion(database, frame.id, frame.revision, actor, action)
+      database.prepare(`
+        UPDATE frames SET title = ?, x = ?, y = ?, source = ?, width = ?, height = ?, rotation = ?, fill = ?,
+          approval = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?
+      `).run(version.title, version.x, version.y, version.source, version.width, version.height, version.rotation,
+        version.fill, nextApproval(frame, version), canvas, frame.id)
       break
     }
     case 'restore': {

@@ -381,7 +381,7 @@ function frameControls(canvasId: string, active: Page, pages: Page[], frame?: Fr
 }
 
 function frameReview(canvasId: string, frame: Frame, history: { revision: number, timestamp: number,
-  operation: string, author: string | null }[], editable: boolean) {
+  operation: string, author: string | null }[], editable: boolean, reversals?: { undo: boolean, redo: boolean }) {
   const path = `/canvas/${canvasId}/frames`
   const action = `<input type="hidden" name="frame" value="${frame.id}">
     <input type="hidden" name="revision" value="${frame.revision}">`
@@ -391,7 +391,11 @@ function frameReview(canvasId: string, frame: Frame, history: { revision: number
     ${editable ? `<form method="post" action="${path}">${action}
       <button name="action" value="${frame.approval === 'approved' ? 'revoke-approval' : 'approve'}">
         ${frame.approval === 'approved' ? 'Revoke approval' : 'Approve current frame'}
-      </button></form>` : ''}
+      </button></form>
+      ${reversals?.undo || reversals?.redo ? `<form method="post" action="${path}">${action}
+        <button name="action" value="undo"${reversals.undo ? '' : ' disabled'}>Undo my frame edit</button>
+        <button name="action" value="redo"${reversals.redo ? '' : ' disabled'}>Redo my frame edit</button>
+      </form>` : ''}` : ''}
     <details><summary>Version history</summary>
       <ul>${history.map(version => `<li>Revision ${version.revision}${version.timestamp ? ' · ' + date.format(version.timestamp) : ''}
         ${version.author ? ' · ' + escape(version.author) : ''} · ${escape(version.operation)}
@@ -424,7 +428,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
   error?: string, pendingTitle?: string, members?: CanvasMember[], accessOpen?: boolean,
   shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[], comments?: CanvasComment[], publication?: boolean,
   activePage?: Page, pageRevision?: number, unavailableTarget?: boolean, frames?: FrameSummary[], selectedFrame?: Frame,
-  history?: Parameters<typeof frameReview>[2],
+  history?: Parameters<typeof frameReview>[2], reversals?: { undo: boolean, redo: boolean },
 } = {}) {
   const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces, comments = [], publication } = options
   const active = options.activePage ?? canvas.pages[0]
@@ -466,7 +470,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     ${options.unavailableTarget ? '<p role="status">That design target is unavailable. Showing the closest available page.</p>' : ''}
     ${pageBoard(canvas.id, active, frames, options.selectedFrame)}
     ${editable && active ? frameControls(canvas.id, active, canvas.pages, options.selectedFrame) : ''}
-    ${options.selectedFrame ? frameReview(canvas.id, options.selectedFrame, options.history ?? [], editable) : ''}
+    ${options.selectedFrame ? frameReview(canvas.id, options.selectedFrame, options.history ?? [], editable, options.reversals) : ''}
     ${typeof options.pageRevision === 'number' && editable
       ? pageTools(canvas.id, canvas.pages, active, options.pageRevision) : ''}
     ${commentPanel(canvas, `/canvas/${canvas.id}`, comments)}

@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { frameHistory, frameVersion } from './frame-history.js'
+import { frameHistory, frameVersion, reversalAvailability } from './frame-history.js'
 import { changeFrame, getFrame, listFrames } from './frames.js'
 import type { DiscoveryView } from './discovery.js'
 import { RequestError } from './http.js'
@@ -273,6 +273,10 @@ export function createCanvases(database: DatabaseSync) {
     history(accountId: string, canvasId: string, frameId: string) {
       const frame = readableFrame(accountId, canvasId, frameId)
       return frameHistory(database, frame.id)
+    },
+    reversals(accountId: string, canvasId: string, frameId: string) {
+      const frame = readableFrame(accountId, canvasId, frameId)
+      return frame.locked ? { undo: false, redo: false } : reversalAvailability(database, frame.id, frame.revision, accountId)
     },
     version(accountId: string, canvasId: string, frameId: string, version: unknown) {
       const frame = readableFrame(accountId, canvasId, frameId)

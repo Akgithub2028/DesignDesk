@@ -131,11 +131,25 @@ test('page writes are revision checked and canvas copies remain independent afte
   assert.equal(restoredFrame.x, 72)
   assert.equal(restoredFrame.width, 512)
   assert.match(await (await request(previewPath + '?revision=7', editor)).text(), /Revised document/)
+  const { frame: independent } = await (await request(framePath, editor, {
+    action: 'create', page: second, title: 'Independent collaborator frame', source: '<p>Separate work</p>',
+  })).json()
+  assert.equal((await request(framePath, editor, { action: 'undo', frame: frame.id, revision: 8 })).status, 409)
+  assert.equal((await request(framePath, owner, { action: 'undo', frame: frame.id, revision: 7 })).status, 409)
+  const undone = await request(framePath, owner, { action: 'undo', frame: frame.id, revision: 8 })
+  assert.equal(undone.status, 200)
+  assert.equal((await undone.json()).frame.width, 640)
+  const redone = await request(framePath, owner, { action: 'redo', frame: frame.id, revision: 9 })
+  assert.equal(redone.status, 200)
+  assert.equal((await redone.json()).frame.width, 512)
+  const otherFrame = (await (await request(framePath + '/' + independent.id, owner)).json()).frame
+  assert.equal(otherFrame.source, '<p>Separate work</p>')
+  assert.equal(otherFrame.revision, 0)
   assert.equal((await request(pagePath, editor, { action: 'delete', page: second, revision: 3, confirm: true })).status, 409)
   const third = await (await request(pagePath, owner, { action: 'add', title: 'Temporary', revision: 3 })).json()
   const deletion = await request(pagePath, owner, { action: 'delete', page: third.active, revision: 4, confirm: true })
   assert.equal(deletion.status, 200)
-  assert.equal((await request(framePath, editor, { action: 'transfer', frame: frame.id, page: third.active, revision: 8 })).status, 404)
+  assert.equal((await request(framePath, editor, { action: 'transfer', frame: frame.id, page: third.active, revision: 10 })).status, 404)
 
   assert.equal((await request(source + '/comments', editor, { body: 'Do not copy discussion' })).status, 201)
   const copied = await request(source + '/duplicate', editor, {})

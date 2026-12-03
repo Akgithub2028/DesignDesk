@@ -77,3 +77,5 @@ Frame previews allow inert markup and CSS in a sandbox with no network access or
 `GET /api/v1/canvas/:id/frames/:frame-id/history` returns retained revisions with actor, time, and operation. Use `revision=<version>` on the authorized preview URL to view a past design. An editor can submit `action: restore` with the current `revision` and a historical `version`. A restore creates a fresh revision without changing the frame's placement or page. Retention is bounded to 50 recent revisions plus the pinned review revision.
 
 Use `action: approve` or `action: revoke-approval` with the frame's current revision. Moving or renaming a frame preserves approval. Source, fill, dimension, or rotation changes mark it for review. Use `approved=1` on the frame collection to list currently approved frames.
+
+Use `action: undo` or `action: redo` with the frame's current revision to reverse or reapply the caller's latest eligible frame edit. These operations create new revisions. A different actor's current frame revision, an expired history entry or a stale expected revision returns 409.
