@@ -11,6 +11,8 @@ import { discoveryPreferences, readDiscovery, saveDiscoveryPreferences } from '.
 import { verifyWritable } from './database.js'
 import { json, readBody, readBytes, RequestError, send } from './http.js'
 import { createNativeAuth } from './native-auth.js'
+import type { Frame } from './frames.js'
+import { framePreview } from './frame-preview.js'
 import { createGallery } from './gallery.js'
 import { createProfiles } from './profile.js'
 import { createOidc } from './oidc.js'
@@ -25,6 +27,7 @@ const liveScript = readFileSync(new URL('../../public/canvas-live.js', import.me
 const commentRoute = /^\/(?:api\/v1\/)?(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/comments$/
 const eventsRoute = /^\/(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/events$/
 const publicationRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/publication$/
+const frameRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/frames(?:\/([a-f0-9-]{36})(?:\/(preview))?)?$/
 const lifecycleRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/(duplicate|delete|pages)$/
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
 const accessRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/access$/
@@ -589,6 +592,47 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
     }
 
+    const frameMatch = frameRoute.exec(path)
+    if (frameMatch && (method === 'GET' || post)) {
+      if (!account) {
+        if (!api && method === 'GET' && frameMatch[3]) {
+          throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to preview this frame.')
+        }
+        if (api) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access frames.')
+        return redirect(response, '/signin')
+      }
+      const [, canvasId, frameId, preview] = frameMatch
+      if (method === 'GET') {
+        if (frameId) {
+          const frame = canvases.frame(account.id, canvasId!, frameId)
+          if (preview && !api) {
+            const document = framePreview(frame.source, frame.fill)
+            response.writeHead(200, {
+              'content-type': 'text/html; charset=utf-8',
+              'cache-control': 'no-store',
+              'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+              'x-content-type-options': 'nosniff',
+              'referrer-policy': 'no-referrer',
+            })
+            return response.end(document)
+          }
+          if (!preview && api) return json(response, 200, { frame })
+        } else if (api) {
+          const canvas = canvases.get(account.id, canvasId!)
+          const page = url.searchParams.get('page') ?? canvas.pages[0]?.id
+          return json(response, 200, { frames: page ? canvases.frames(account.id, canvas.id, page) : [] })
+        }
+        throw new RequestError(404, 'NOT_FOUND', 'This route could not be found.')
+      }
+      if (preview || frameId) throw new RequestError(404, 'NOT_FOUND', 'This route could not be found.')
+      const fields = await readBody(request, 160 * 1024)
+      if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+      const result = canvases.editFrame(account.id, canvasId!, fields)
+      if (api) return json(response, fields.action === 'create' ? 201 : 200, result)
+      const focus = result.frame ? '&frame=' + result.frame.id : ''
+      return redirect(response, `/canvas/${canvasId}?page=${result.page}${focus}`)
+    }
+
     const lifecycle = lifecycleRoute.exec(path)
     if (lifecycle && (post || (method === 'GET' && lifecycle[2] === 'pages' && api))) {
       if (!account) {
@@ -662,15 +706,27 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (id && method === 'GET') {
         const result = canvases.get(account.id, id)
         const pageId = url.searchParams.get('page')
-        const page = result.pages.find(item => item.id === pageId) ?? result.pages[0]
-        const unavailableTarget = Boolean((pageId && page?.id !== pageId) ||
-          url.searchParams.has('frame') || url.searchParams.has('element'))
+        let page = result.pages.find(item => item.id === pageId) ?? result.pages[0]
+        const frameId = url.searchParams.get('frame')
+        let selectedFrame: Frame | undefined
+        if (frameId) {
+          try {
+            selectedFrame = canvases.frame(account.id, id, frameId)
+            const framePageId = selectedFrame.page_id
+            page = result.pages.find(item => item.id === framePageId) ?? page
+          } catch (error) {
+            if (!(error instanceof RequestError) || error.status !== 404) throw error
+          }
+        }
+        const unavailableTarget = Boolean((pageId && page?.id !== pageId && !selectedFrame) ||
+          (frameId && !selectedFrame) || url.searchParams.has('element'))
         if (api) {
           const focus = nestedCanvasTargets.some(target => url.searchParams.has(target))
-          return json(response, 200, focus ? { canvas: result, page, unavailableTarget } : { canvas: result })
+          return json(response, 200, focus ? { canvas: result, page, frame: selectedFrame, unavailableTarget } : { canvas: result })
         }
         return html(response, canvasPage(account.name, result, {
           activePage: page, unavailableTarget, pageRevision: result.pageRevision,
+          frames: page ? canvases.frames(account.id, id, page.id) : [], selectedFrame,
           members: result.manage_members ? canvases.listMembers(account.id, id) : undefined,
           accessOpen: url.searchParams.get('access') === '1',
           shareRole: result.role === 'owner' ? canvases.getShareRole(account.id, id) : undefined,

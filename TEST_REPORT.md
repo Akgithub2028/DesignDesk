@@ -49,3 +49,7 @@ On 4 December 2026, lint and type checking passed. The Node suite compiled the a
 ## M2 acceptance verification
 
 Lint, type checking, build, 13 Node tests and seven Chromium journeys passed. The M2 fixtures cover signed OpenID Connect claims, account and avatar isolation, proof expiry and replay, deletion rollback, verified address change, guest disconnection with durable editor access, workspace publication policy, and device approval from a browser. A second isolated instance rejects the first instance's native challenge and bearer token. Live mail and identity deployments and packaged native clients require release validation.
+
+## M3 discovery, canvas, pages and frames
+
+Independent Chromium journeys cover invited discovery, removed-workspace fallback, saved views, active page links, canvas duplication and frame editing. The HTTP design fixture verifies stale page and frame conflicts, access isolation, last-page policy, source size limits and preview isolation. It confirms frame transfer preserves identity, deletion preserves explicitly relocated frames, and a copy's pages and frame content survive source deletion and process restart. The local suite passed 14 Node tests and ten Chromium journeys.

@@ -46,3 +46,22 @@ if (surface && typeof EventSource === 'function') {
     if (event.persisted) window.location.reload()
   })
 }
+
+for (const stage of document.querySelectorAll('.frame-stage')) {
+  const layouts = [...stage.querySelectorAll('[data-frame-position]')].map(element => ({
+    element, geometry: element.dataset.framePosition.split(',').map(Number),
+  }))
+  const left = Math.min(0, ...layouts.map(({ geometry }) => geometry[0]))
+  const top = Math.min(0, ...layouts.map(({ geometry }) => geometry[1]))
+  const right = Math.max(680, ...layouts.map(({ geometry: [x, , width] }) => x + width))
+  const bottom = Math.max(420, ...layouts.map(({ geometry: [, y, , height] }) => y + height))
+  stage.style.width = (right - left + 64) + 'px'
+  stage.style.height = (bottom - top + 64) + 'px'
+  for (const { element, geometry: [x, y, width, height, rotation] } of layouts) {
+    element.style.left = (x - left + 24) + 'px'
+    element.style.top = (y - top + 24) + 'px'
+    element.style.width = width + 'px'
+    element.style.setProperty('--frame-height', height + 'px')
+    element.style.transform = 'rotate(' + rotation + 'deg)'
+  }
+}

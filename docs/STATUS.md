@@ -1,5 +1,12 @@
 # Development status
 
+## 4 December 2026 · Durable frame editing
+
+- **CAN-04 #21** adds persistent frame source and geometry, locking, hiding, and a sandboxed allowlisted preview. Stale frame changes fail with a revision conflict. Pointer gestures, fit-to-content and streaming arbitration remain open.
+- **CAN-02 #19** can transfer frames without changing their identity and can atomically move a page's frames before deleting it. A transfer into a deleted page is rejected. Page undo remains tracked with CAN-08 #25.
+- **CAN-01 #18** duplicates frame source and geometry with fresh identities. Prototype reference remapping is still required once prototype targets are implemented.
+- **Verification** lint, typecheck, build, 14 Node tests and ten Chromium journeys cover frame source, geometry after reload, stale and locked writes, preview containment, independent copies and transfer. See the test report and acceptance matrix.
+
 ## 4 December 2026 · Canvas and page lifecycle
 
 - **CAN-01 #18** adds copies for durable collaborators, owner-only confirmed deletion, and page-aware links that preserve an authorized return after sign-in. Copies receive fresh canvas and page IDs and remain independent after the source is deleted. Prototype reference remapping remains open.

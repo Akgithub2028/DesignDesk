@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { changeFrame, getFrame, listFrames } from './frames.js'
 import type { DiscoveryView } from './discovery.js'
 import { RequestError } from './http.js'
 import { canvasPageRevision, changePages, copyPages, listPages } from './pages.js'
@@ -248,6 +249,35 @@ export function createCanvases(database: DatabaseSync) {
         requireOwner(accountId, id)
         database.prepare('DELETE FROM canvases WHERE id = ?').run(id)
         database.exec('COMMIT')
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
+    },
+    frames(accountId: string, id: string, page: string) {
+      const canvas = getSummary(accountId, id)
+      const frames = listFrames(database, id, page)
+      return canvas.role === 'owner' || canvas.role === 'edit' ? frames : frames.filter(frame => !frame.hidden)
+    },
+    frame(accountId: string, id: string, frameId: string) {
+      const canvas = getSummary(accountId, id)
+      const frame = getFrame(database, id, frameId)
+      if (frame.hidden && canvas.role !== 'owner' && canvas.role !== 'edit') {
+        throw new RequestError(404, 'FRAME_UNAVAILABLE', 'This frame is unavailable.')
+      }
+      return frame
+    },
+    editFrame(accountId: string, id: string, fields: Record<string, unknown>) {
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        const canvas = getSummary(accountId, id)
+        if (canvas.role !== 'owner' && canvas.role !== 'edit') {
+          throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot make changes to frames.')
+        }
+        const result = changeFrame(database, id, accountId, canvas.role === 'owner', fields)
+        database.prepare('UPDATE canvases SET updated_at = ? WHERE id = ?').run(Date.now(), id)
+        database.exec('COMMIT')
+        return result
       } catch (error) {
         database.exec('ROLLBACK')
         throw error
