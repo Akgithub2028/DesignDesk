@@ -49,6 +49,11 @@ const migrations = [
     PRIMARY KEY (canvas_id, account_id)
   ) STRICT;
   CREATE INDEX canvas_members_account ON canvas_members(account_id, canvas_id);`,
+  `CREATE TABLE canvas_share_links (
+    canvas_id TEXT PRIMARY KEY REFERENCES canvases(id) ON DELETE CASCADE,
+    token_digest TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL CHECK(role IN ('view', 'comment', 'edit'))
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {

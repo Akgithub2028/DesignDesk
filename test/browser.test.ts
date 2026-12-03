@@ -209,3 +209,69 @@ test('owners manage canvas access and revocation takes effect on the next reques
     database.close()
   }
 })
+
+test('share link stays view-only for guests and revokes without removing direct access', { timeout: 30_000 }, async () => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  try {
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+    try {
+      const owner = await browser.newPage()
+      const visitor = await browser.newPage()
+      const password = 'strong showcase password'
+      for (const [page, name, email] of [
+        [owner, 'Owner', 'owner@example.test'],
+        [visitor, 'Visitor', 'visitor@example.test'],
+      ] as const) {
+        page.setDefaultTimeout(5000)
+        const registration = await page.request.post(origin + '/register', {
+          headers: { origin }, form: { name, email, password },
+        })
+        assert.equal(registration.status(), 200)
+      }
+      await visitor.request.post(origin + '/signout', { headers: { origin } })
+      await owner.goto(origin)
+      await owner.getByLabel('New canvas title').fill('Review concept')
+      await owner.getByRole('button', { name: 'New canvas' }).click()
+      await owner.getByRole('heading', { name: 'Review concept' }).waitFor()
+      const canvas = owner.url()
+      await owner.getByText('Share by link', { exact: true }).click()
+      await owner.getByRole('combobox', { name: 'Signed-in link role' }).selectOption('edit')
+      await owner.getByRole('button', { name: 'Create link' }).click()
+      const link = await owner.getByLabel('Canvas share URL').inputValue()
+      await owner.getByRole('link', { name: 'Back to canvas' }).click()
+
+      await visitor.goto(link)
+      assert.equal(await visitor.getByText('Viewer', { exact: true }).isVisible(), true)
+      assert.equal(await visitor.getByRole('button', { name: 'Save title' }).count(), 0)
+      await visitor.getByRole('link', { name: 'Sign in' }).click()
+      await visitor.getByLabel('Email', { exact: true }).fill('visitor@example.test')
+      await visitor.getByLabel('Password', { exact: true }).fill(password)
+      await visitor.getByRole('button', { name: 'Sign in' }).click()
+      await visitor.getByLabel('Canvas title', { exact: true }).fill('Shared title change')
+      await visitor.getByRole('button', { name: 'Save title' }).click()
+      await visitor.getByRole('heading', { name: 'Shared title change' }).waitFor()
+
+      await owner.getByText('Manage access', { exact: true }).click()
+      await owner.getByLabel('Account email').fill('visitor@example.test')
+      await owner.getByRole('button', { name: 'Save access' }).click()
+      await owner.getByText('Share by link', { exact: true }).click()
+      await owner.getByRole('button', { name: 'Disable link' }).click()
+      await owner.getByText('Link sharing is off.').waitFor()
+      assert.equal((await visitor.reload())?.status(), 404)
+      await visitor.goto(canvas)
+      await visitor.getByRole('heading', { name: 'Shared title change' }).waitFor()
+      assert.equal(await visitor.getByText('Viewer', { exact: true }).isVisible(), true)
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  }
+})

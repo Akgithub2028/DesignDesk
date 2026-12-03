@@ -9,15 +9,17 @@ import { verifyWritable } from './database.js'
 import { json, readBody, RequestError, send } from './http.js'
 import { createMailer } from './mail.js'
 import type { SendVerificationMail } from './mail.js'
-import { authPage, canvasPage, dashboard, errorPage, verificationPage, verificationSentPage } from './ui.js'
+import { authPage, canvasPage, dashboard, errorPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
 const accessRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/access$/
+const shareRoute = /^\/share\/([a-f0-9]{64})$/
+const manageShareRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/share$/
 const returnRoute = /^\/canvas\/[a-f0-9-]{36}$/
 
 function returnPath(value: unknown) {
-  return typeof value === 'string' && returnRoute.test(value) ? value : '/'
+  return typeof value === 'string' && (returnRoute.test(value) || shareRoute.test(value)) ? value : '/'
 }
 
 function redirect(response: ServerResponse, location: string) {
@@ -156,6 +158,51 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return redirect(response, '/signin')
     }
 
+    const shareToken = shareRoute.exec(path)?.[1]
+    if (shareToken && (method === 'GET' || post)) {
+      if (!post) {
+        return html(response, sharedCanvasPage(canvases.getShared(shareToken, account?.id), path, Boolean(account)))
+      }
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to edit a shared canvas.')
+      const fields = await readBody(request)
+      try {
+        canvases.renameShared(shareToken, account.id, fields.title)
+        return redirect(response, path)
+      } catch (error) {
+        if (!(error instanceof RequestError) || error.status !== 422) throw error
+        return html(response, sharedCanvasPage(canvases.getShared(shareToken, account.id), path, true, error.message), 422)
+      }
+    }
+
+    const shareId = manageShareRoute.exec(path)?.[1]
+    if (shareId && (method === 'GET' || post)) {
+      const canvasPath = `/canvas/${shareId}`
+      if (!account) {
+        if (api) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        return redirect(response, `/signin?next=${encodeURIComponent(canvasPath)}`)
+      }
+      const settingsPath = canvasPath + '?share=1#canvas-sharing'
+      if (!post) {
+        const role = canvases.getShareRole(account.id, shareId)
+        return api ? json(response, 200, { role }) : redirect(response, settingsPath)
+      }
+      const fields = await readBody(request)
+      try {
+        const shared = canvases.changeShare(account.id, shareId, fields)
+        if (!shared) return api ? json(response, 200, { role: null }) : redirect(response, settingsPath)
+        const link = new URL(`/share/${shared.token}`, config.origin).href
+        return api ? json(response, 201, { link, role: shared.role })
+          : send(response, 201, 'text/html', shareCreatedPage(link, settingsPath), 'no-referrer')
+      } catch (error) {
+        if (api || !(error instanceof RequestError) || error.status !== 422) throw error
+        return html(response, canvasPage(account.name, canvases.get(account.id, shareId), {
+          members: canvases.listMembers(account.id, shareId),
+          shareRole: canvases.getShareRole(account.id, shareId),
+          shareOpen: true, error: error.message,
+        }), error.status)
+      }
+    }
+
     const accessId = accessRoute.exec(path)?.[2]
     if (accessId && (method === 'GET' || post)) {
       const canvasPath = `/canvas/${accessId}`
@@ -175,6 +222,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         if (api || !(error instanceof RequestError) || error.status !== 422) throw error
         return html(response, canvasPage(account.name, canvases.get(account.id, accessId), {
           members: canvases.listMembers(account.id, accessId), error: error.message, accessOpen: true,
+          shareRole: canvases.getShareRole(account.id, accessId),
         }), error.status)
       }
     }
@@ -200,6 +248,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         return api ? json(response, 200, { canvas: result }) : html(response, canvasPage(account.name, result, {
           members: result.role === 'owner' ? canvases.listMembers(account.id, id) : undefined,
           accessOpen: url.searchParams.get('access') === '1',
+          shareRole: result.role === 'owner' ? canvases.getShareRole(account.id, id) : undefined,
+          shareOpen: url.searchParams.get('share') === '1',
         }))
       }
       const fields = await readBody(request)
@@ -218,6 +268,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         return html(response, canvasPage(account.name, result, {
           error: error.message, pendingTitle: title,
           members: result.role === 'owner' ? canvases.listMembers(account.id, id) : undefined,
+          shareRole: result.role === 'owner' ? canvases.getShareRole(account.id, id) : undefined,
         }), error.status)
       }
     }

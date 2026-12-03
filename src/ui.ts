@@ -1,4 +1,4 @@
-import type { Canvas, CanvasMember, Page } from './canvases.js'
+import type { Canvas, CanvasMember, MemberRole, Page } from './canvases.js'
 
 function escape(value: string) {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
@@ -127,10 +127,62 @@ function accessPanel(id: string, members: CanvasMember[], open: boolean) {
   </details>`
 }
 
+function sharingPanel(id: string, role: MemberRole | null, open: boolean) {
+  const action = `/canvas/${id}/share`
+  return `<details class="canvas-access" id="canvas-sharing"${open ? ' open' : ''}>
+    <summary>Share by link</summary>
+    <p>${role ? `Link active · ${roleLabels[role]} for signed-in visitors` : 'Link sharing is off.'}</p>
+    <p>Anyone with the link can view the canvas. Existing collaborators keep their assigned role.</p>
+    <form method="post" action="${action}" class="access-grant">
+      <input type="hidden" name="action" value="generate">
+      <div class="access-role"><label for="share-role">Signed-in link role</label>
+        <select id="share-role" name="role">
+          <option value="view">Viewer</option><option value="comment">Commenter</option><option value="edit">Editor</option>
+        </select>
+      </div>
+      <button type="submit">${role ? 'Replace link' : 'Create link'}</button>
+    </form>
+    ${role ? `<p>Replacing the link disables the previous URL.</p>
+      <form method="post" action="${action}">
+        <input type="hidden" name="action" value="revoke">
+        <button type="submit">Disable link</button>
+      </form>` : ''}
+  </details>`
+}
+
+export function shareCreatedPage(link: string, canvas: string) {
+  return html('Share link created', `<header class="topbar">${brand}</header>
+    <main id="main" class="error-page"><h1>Share link created</h1>
+      <p>Copy the link before leaving this page.</p>
+      <label>Canvas share URL<input readonly value="${escape(link)}"></label>
+      <a href="${escape(canvas)}">Back to canvas</a>
+    </main>`)
+}
+
+export function sharedCanvasPage(canvas: Canvas & { pages: Page[] }, path: string, signedIn: boolean, error?: string) {
+  const credential = signedIn ? '<a href="/">My canvases</a>'
+    : `<a href="/signin?next=${encodeURIComponent(path)}">Sign in</a>`
+  const editor = canvas.role === 'owner' || canvas.role === 'edit'
+  return html(canvas.title, `<header class="topbar">${brand}${credential}</header>
+    <main id="main" class="canvas">
+      <div class="canvas-toolbar">
+        <h1>${escape(canvas.title)}</h1>
+        ${editor ? `<form method="post" action="${escape(path)}">
+          <label class="sr-only" for="shared-title">Canvas title</label>
+          <input id="shared-title" name="title" value="${escape(canvas.title)}" required maxlength="120">
+          <button type="submit">Save title</button>
+        </form>` : `<span>${roleLabels[canvas.role]}</span>`}
+      </div>
+      ${feedback(error)}
+      <div class="board"><div class="blank-frame">${escape(canvas.pages[0]?.title ?? 'Canvas')}</div></div>
+    </main>`)
+}
+
 export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, options: {
   error?: string, pendingTitle?: string, members?: CanvasMember[], accessOpen?: boolean,
+  shareRole?: MemberRole | null, shareOpen?: boolean,
 } = {}) {
-  const { error, pendingTitle, members, accessOpen } = options
+  const { error, pendingTitle, members, accessOpen, shareRole, shareOpen } = options
   const sidebar = `<h2>Pages</h2><ul class="pages">${canvas.pages.map(page => `<li>${escape(page.title)}</li>`).join('')}</ul>`
   return shell(canvas.title, name, `<main id="main" class="canvas" aria-label="${escape(canvas.title)}">
     <div class="canvas-toolbar">
@@ -143,6 +195,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     </div>
     ${feedback(error)}
     ${members ? accessPanel(canvas.id, members, accessOpen ?? false) : ''}
+    ${shareRole !== undefined ? sharingPanel(canvas.id, shareRole, shareOpen ?? false) : ''}
     <div class="board"><div class="blank-frame">${escape(canvas.pages[0]?.title ?? 'Canvas')}</div></div>
   </main>`, sidebar)
 }
