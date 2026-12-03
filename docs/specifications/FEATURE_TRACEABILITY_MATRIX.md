@@ -119,3 +119,5 @@ AC-ACC-03 has independent HTTP acceptance coverage in `test/profile.test.ts` for
 AC-COL-01 has browser acceptance coverage in `test/browser.test.ts` for guest write denial, commenter-only access and concurrent live link revocation. AC-WSP-02 now also has browser evidence for revoking a connected guest through workspace policy.
 
 AC-WSP-02 passed in the team HTTP and workspace Chromium fixtures covering connected guest revocation, publication denial, removal of active listings, and moves into a restricted workspace.
+
+AC-ACC-02 passed its independent recovery and signed-provider fixtures. Native handoff has HTTP and Chromium coverage for browser approval, instance binding, expiration, one-use exchange and scoped sessions. Packaged client integration is tracked separately.

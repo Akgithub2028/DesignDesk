@@ -74,7 +74,7 @@ export function createProfiles(database: DatabaseSync, config: Config, now = Dat
         if (!email) throw new RequestError(422, 'EMAIL_CHANGE_EXPIRED', 'This email change link is unavailable.')
         requireAvailableEmail(email)
         database.prepare('UPDATE accounts SET email = ?, email_verified_at = ? WHERE id = ?').run(email, now(), id)
-        for (const table of ['pending_email_changes', 'password_resets', 'sessions', 'oidc_identities', 'oidc_flows']) {
+        for (const table of ['pending_email_changes', 'password_resets', 'sessions', 'native_sessions', 'native_challenges', 'oidc_identities', 'oidc_flows']) {
           database.prepare(`DELETE FROM ${table} WHERE account_id = ?`).run(id)
         }
         applyVerifiedWorkspaceInvites(database, id, email)

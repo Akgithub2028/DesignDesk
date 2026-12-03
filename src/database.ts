@@ -119,6 +119,21 @@ const migrations = [
     published_at INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX gallery_listings_date ON gallery_listings(published_at DESC, canvas_id);`,
+  `CREATE TABLE native_challenges (
+    proof_digest TEXT PRIMARY KEY,
+    code_digest TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL,
+    account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE,
+    last_polled_at INTEGER
+  ) STRICT;
+  CREATE INDEX native_challenges_account ON native_challenges(account_id);
+  CREATE TABLE native_sessions (
+    token_digest TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX native_sessions_account ON native_sessions(account_id);
+  CREATE INDEX native_sessions_expiry ON native_sessions(expires_at);`,
 ]
 
 export function openDatabase(path: string) {

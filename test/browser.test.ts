@@ -446,3 +446,54 @@ test('workspace owner creates a team canvas and disables its guest link', { time
     database.close()
   }
 })
+
+test('native client completes browser sign-in with an explicit approval code', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5000)
+    const email = 'native-browser@example.test'
+    const password = 'native browser fixture password'
+    await page.request.post(origin + '/register', {
+      headers: { origin }, form: { name: 'Native browser fixture', email, password },
+    })
+    await page.request.post(origin + '/signout', { headers: { origin } })
+    const started = await fetch(origin + '/api/v1/native/challenges', { method: 'POST' })
+    assert.equal(started.status, 201)
+    const challenge = await started.json()
+    await page.goto(challenge.verificationUri)
+    await page.getByLabel('Email', { exact: true }).fill(email)
+    await page.getByLabel('Password', { exact: true }).fill(password)
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByRole('heading', { name: 'Connect native client' }).waitFor()
+    await page.getByLabel('Client code').fill(challenge.code)
+    await page.getByLabel('Current password').fill(password)
+    await page.getByRole('button', { name: 'Approve client' }).click()
+    await page.getByRole('status').getByText('Client approved.', { exact: false }).waitFor()
+    const exchange = await fetch(origin + '/api/v1/native/exchange', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ proof: challenge.proof }),
+    })
+    assert.equal(exchange.status, 200)
+    const grant = await exchange.json()
+    const session = await fetch(origin + '/api/v1/native/session', {
+      headers: { authorization: 'Bearer ' + grant.token },
+    })
+    assert.equal(session.status, 200)
+    assert.equal((await session.json()).account.email, email)
+  } finally {
+    await browser.close()
+  }
+})

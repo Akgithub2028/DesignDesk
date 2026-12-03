@@ -123,7 +123,9 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
         if (!reset) throw expiredReset()
         database.prepare('UPDATE accounts SET salt = ?, password_hash = ? WHERE id = ?')
           .run(salt, hash.toString('hex'), reset.account_id)
-        database.prepare('DELETE FROM sessions WHERE account_id = ?').run(reset.account_id)
+        for (const table of ['sessions', 'native_sessions', 'native_challenges']) {
+          database.prepare(`DELETE FROM ${table} WHERE account_id = ?`).run(reset.account_id)
+        }
         database.exec('COMMIT')
       } catch (error) {
         database.exec('ROLLBACK')

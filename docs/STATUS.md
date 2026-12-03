@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M2 acceptance
+
+- **ACC-02 #13** added browser approval and single-use exchange for native sign-in. Native sessions can read account identity and discover authorized canvases. The grant cannot be used as a browser session or for canvas edits, and password reset, email change or account deletion revokes it.
+- **Verification** lint, type checking, build, 13 Node tests and seven Chromium journeys passed. The native fixtures prove instance binding, expiry, approval, replay denial and logout. Earlier M2 fixtures verify password recovery, signed OIDC identity claims, account lifecycle, canvas role isolation and workspace exposure policy.
+- **Release checks** provider and SMTP delivery were verified with independent fixtures. Live identity providers and mail relay configuration still need deployment validation. Packaged desktop clients, gallery copying and library releases remain in their later feature issues.
+
 ## 4 December 2026 · Workspace publication policy
 
 - **WSP-02 #16** disables active share links and removes existing gallery listings. Reenabling sharing leaves old links and listings inactive. Publication checks current workspace policy at the write, and moving into a restricted workspace removes previously exposed entries. Workspace responses expose the caller's current library publisher eligibility. Library release workflows remain LIB-03 #39.
