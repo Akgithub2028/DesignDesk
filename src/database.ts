@@ -78,6 +78,12 @@ const migrations = [
   CREATE INDEX workspace_invitations_email ON workspace_invitations(email);
   ALTER TABLE canvases ADD COLUMN workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL;
   CREATE INDEX canvases_workspace ON canvases(workspace_id, updated_at DESC, id);`,
+  `CREATE TABLE password_resets (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    token_digest TEXT NOT NULL UNIQUE,
+    issued_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX sessions_account ON sessions(account_id);`,
 ]
 
 export function openDatabase(path: string) {

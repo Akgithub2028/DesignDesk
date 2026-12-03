@@ -155,6 +155,105 @@ test('email proof expires, resends, resumes a private destination and cannot be 
   }
 })
 
+test('password recovery rejects expired and replayed proofs and revokes other sessions', { timeout: 30_000 }, async () => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const verifications: URL[] = []
+  const resets: URL[] = []
+  let clock = Date.now()
+  const server = createApp(database, config, {
+    now: () => clock,
+    sendVerification: async (_recipient, link) => { verifications.push(link) },
+    sendPasswordReset: async (_recipient, link) => { resets.push(link) },
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+
+  try {
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+    try {
+      const priorSession = await browser.newPage()
+      const recovery = await browser.newPage()
+      recovery.setDefaultTimeout(5000)
+      const email = 'recovery@example.test'
+      const password = 'previous fixture password'
+      const replacement = 'replacement fixture password'
+      const signup = await priorSession.request.post(origin + '/register', {
+        headers: { origin }, form: { name: 'Recovery fixture', email, password },
+      })
+      assert.equal(signup.status(), 200)
+      const requestReset = (target: string) => recovery.request.post(origin + '/forgot-password', {
+        headers: { origin }, form: { email: target },
+      })
+      const missing = await requestReset('missing@example.test')
+      const pending = await requestReset(email)
+      assert.equal(missing.status(), 202)
+      assert.equal(pending.status(), 202)
+      assert.equal(await missing.text(), await pending.text())
+      assert.equal(resets.length, 0)
+      await priorSession.goto(verifications[0]!.href)
+      await priorSession.getByLabel('Password', { exact: true }).fill(password)
+      await priorSession.getByRole('button', { name: 'Verify email' }).click()
+      assert.equal((await priorSession.request.get(origin + '/api/v1/session')).status(), 200)
+
+      await recovery.goto(origin + '/signin')
+      await recovery.getByRole('link', { name: 'Forgot password?' }).click()
+      await recovery.getByLabel('Email', { exact: true }).fill(email)
+      await recovery.getByRole('button', { name: 'Send reset link' }).click()
+      await recovery.getByRole('heading', { name: 'Check your email' }).waitFor()
+      assert.equal(resets.length, 1)
+      const throttled = await requestReset(email)
+      assert.equal(await throttled.text(), await missing.text())
+      assert.equal(resets.length, 1)
+
+      clock += 30 * 60_000
+      await recovery.goto(resets[0]!.href)
+      await recovery.getByRole('heading', { name: 'Password reset link unavailable' }).waitFor()
+      assert.equal(recovery.url(), origin + '/reset-password')
+      const expired = await recovery.request.post(origin + '/reset-password', {
+        headers: { origin }, form: { password: replacement },
+      })
+      assert.equal(expired.status(), 422)
+      const issued = await requestReset(email)
+      assert.equal(await issued.text(), await missing.text())
+      assert.equal(resets.length, 2)
+      await recovery.goto(resets[1]!.href)
+      assert.equal(recovery.url(), origin + '/reset-password')
+      const denied = await recovery.request.post(origin + '/reset-password', {
+        headers: { origin: 'http://unrelated.example.test' }, form: { password: replacement },
+      })
+      assert.equal(denied.status(), 403)
+      const weak = await recovery.request.post(origin + '/reset-password', {
+        headers: { origin }, form: { password: 'short' },
+      })
+      assert.equal(weak.status(), 422)
+      await recovery.getByLabel('New password', { exact: true }).fill(replacement)
+      await recovery.getByRole('button', { name: 'Reset password' }).click()
+      await recovery.getByRole('heading', { name: 'Sign in' }).waitFor()
+      assert.equal((await recovery.request.get(origin + '/api/v1/session')).status(), 401)
+      assert.equal((await priorSession.request.get(origin + '/api/v1/session')).status(), 401)
+      await recovery.goto(resets[1]!.href)
+      await recovery.getByRole('heading', { name: 'Password reset link unavailable' }).waitFor()
+      const replay = await recovery.request.post(origin + '/reset-password', {
+        headers: { origin }, form: { password },
+      })
+      assert.equal(replay.status(), 422)
+      const signIn = (value: string) => recovery.request.post(origin + '/signin', {
+        headers: { origin }, form: { email, password: value }, maxRedirects: 0,
+      })
+      assert.equal((await signIn(password)).status(), 401)
+      assert.equal((await signIn(replacement)).status(), 303)
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  }
+})
+
 test('owners manage canvas access and revocation takes effect on the next request', { timeout: 30_000 }, async () => {
   const database = openDatabase(':memory:')
   const config = readConfig({})

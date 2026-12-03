@@ -19,9 +19,9 @@ function feedback(error?: string) {
 }
 
 export function authPage(options: {
-  signup: boolean, canSignup: boolean, next: string, email?: string, name?: string, error?: string,
+  signup: boolean, canSignup: boolean, canReset: boolean, next: string, email?: string, name?: string, error?: string,
 }) {
-  const { signup, canSignup, next, email, name, error } = options
+  const { signup, canSignup, canReset, next, email, name, error } = options
   const heading = signup ? 'Create your account' : 'Sign in'
   const other = signup ? 'Sign in' : 'Create an account'
   const link = signup ? '/signin' : '/register'
@@ -40,11 +40,37 @@ export function authPage(options: {
         <button class="primary" type="submit">${heading}</button>
       </form>
       ${canSignup || signup ? `<a class="switch" href="${link}?next=${encodeURIComponent(next)}">${other}</a>` : ''}
+      ${!signup && canReset ? '<a class="switch" href="/forgot-password">Forgot password?</a>' : ''}
     </main></div>
     <div class="auth-art" aria-hidden="true">
       <div class="art-frame"><div class="art-object"></div><i></i><i></i><i></i><i></i></div>
     </div>
   </div>`)
+}
+
+export function passwordRecoveryPage(sent: boolean) {
+  const title = sent ? 'Check your email' : 'Forgot your password?'
+  return html(title, `<header class="topbar">${brand}</header>
+    <main id="main" class="auth-form"><h1>${title}</h1>
+    ${sent ? '<p>If the address belongs to an eligible account, a reset link will arrive shortly.</p><a href="/forgot-password">Request another link</a>' : `
+      <form method="post" action="/forgot-password">
+        <label>Email<input required type="email" name="email" maxlength="254" autocomplete="username"></label>
+        <button class="primary" type="submit">Send reset link</button>
+      </form>`}
+      <a href="/signin">Back to sign in</a>
+    </main>`)
+}
+
+export function passwordResetPage(active: boolean, error?: string) {
+  const title = active ? 'Choose a new password' : 'Password reset link unavailable'
+  return html(title, `<header class="topbar">${brand}</header>
+    <main id="main" class="auth-form"><h1>${title}</h1>${feedback(error)}
+    ${active ? `<form method="post" action="/reset-password">
+      <label>New password<input required type="password" name="password" minlength="12" autocomplete="new-password"></label>
+      <small>Use at least 12 characters.</small>
+      <button class="primary" type="submit">Reset password</button>
+    </form>` : '<p>The link may have expired or already been used.</p><a href="/forgot-password">Request another link</a>'}
+    </main>`)
 }
 
 export function verificationSentPage(sent: boolean, error?: string) {
