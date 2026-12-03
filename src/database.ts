@@ -165,6 +165,24 @@ const migrations = [
     FOREIGN KEY (canvas_id, page_id) REFERENCES pages(canvas_id, id) ON DELETE CASCADE
   ) STRICT;
   CREATE INDEX frames_page ON frames(canvas_id, page_id);`,
+  `ALTER TABLE frames ADD COLUMN approval TEXT NOT NULL DEFAULT 'draft' CHECK(approval IN ('draft', 'approved', 'needs-review'));
+  ALTER TABLE frames ADD COLUMN approved_revision INTEGER;
+  ALTER TABLE frames ADD COLUMN approved_by TEXT REFERENCES accounts(id) ON DELETE SET NULL;
+  CREATE TABLE frame_versions (
+    frame_id TEXT NOT NULL REFERENCES frames(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    author_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+    timestamp INTEGER NOT NULL,
+    operation TEXT NOT NULL,
+    source TEXT NOT NULL,
+    width REAL NOT NULL,
+    height REAL NOT NULL,
+    rotation REAL NOT NULL,
+    fill TEXT NOT NULL,
+    PRIMARY KEY (frame_id, revision)
+  ) STRICT;
+  INSERT INTO frame_versions (frame_id, revision, timestamp, operation, source, width, height, rotation, fill)
+    SELECT id, revision, 0, 'existing', source, width, height, rotation, fill FROM frames;`,
 ]
 
 export function openDatabase(path: string) {

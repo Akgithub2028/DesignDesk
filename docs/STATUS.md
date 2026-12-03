@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · Frame review and history
+
+- **CAN-09 #28** records bounded immutable frame revisions with actor and time. An editor can preview and restore old content and geometry in a new revision while preserving the previously current design. Streaming replay remains.
+- **COL-05 #30** ties approval to an exact revision and records the approving user. A move keeps approval, a design change marks the frame for review, and a stale client cannot approve. Batch review and handoff integrations remain.
+- **Verification** lint, typecheck, build, 14 Node tests and ten Chromium journeys passed locally. The design fixtures cover stale approvals, authorization, preview isolation, historical source recovery, resize invalidation and placement preservation.
+
 ## 4 December 2026 · Durable frame editing
 
 - **CAN-04 #21** adds persistent frame source and geometry, locking, hiding, and a sandboxed allowlisted preview. Stale frame changes fail with a revision conflict. Pointer gestures, fit-to-content and streaming arbitration remain open.

@@ -48,7 +48,7 @@ function applyOrder(database: DatabaseSync, canvasId: string, old: Page[], ids: 
 }
 
 // The caller checks canvas edit rights within the same write transaction.
-export function changePages(database: DatabaseSync, canvasId: string, fields: Record<string, unknown>) {
+export function changePages(database: DatabaseSync, canvasId: string, fields: Record<string, unknown>, actor: string) {
   const revision = canvasPageRevision(database, canvasId)
   if (fields.revision !== revision && fields.revision !== String(revision)) {
     throw new RequestError(409, 'STALE_PAGES', 'Pages changed in another session. Reload the canvas and try again.')
@@ -89,7 +89,7 @@ export function changePages(database: DatabaseSync, canvasId: string, fields: Re
       if (fields.confirm !== 'delete' && fields.confirm !== true) {
         throw new RequestError(422, 'CONFIRM_PAGE_DELETE', 'Confirm that you want to delete this page.')
       }
-      preparePageDeletion(database, canvasId, page.id, fields.destination)
+      preparePageDeletion(database, canvasId, page.id, fields.destination, actor)
       database.prepare('DELETE FROM pages WHERE canvas_id = ? AND id = ?').run(canvasId, page.id)
       active = (pages[index + 1] ?? pages[index - 1])?.id
       break

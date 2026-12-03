@@ -27,7 +27,7 @@ const liveScript = readFileSync(new URL('../../public/canvas-live.js', import.me
 const commentRoute = /^\/(?:api\/v1\/)?(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/comments$/
 const eventsRoute = /^\/(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/events$/
 const publicationRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/publication$/
-const frameRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/frames(?:\/([a-f0-9-]{36})(?:\/(preview))?)?$/
+const frameRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/frames(?:\/([a-f0-9-]{36})(?:\/(preview|history))?)?$/
 const lifecycleRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/(duplicate|delete|pages)$/
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
 const accessRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/access$/
@@ -601,12 +601,17 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         if (api) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access frames.')
         return redirect(response, '/signin')
       }
-      const [, canvasId, frameId, preview] = frameMatch
+      const [, canvasId, frameId, operation] = frameMatch
       if (method === 'GET') {
         if (frameId) {
           const frame = canvases.frame(account.id, canvasId!, frameId)
-          if (preview && !api) {
-            const document = framePreview(frame.source, frame.fill)
+          if (operation === 'history' && api) {
+            return json(response, 200, { history: canvases.history(account.id, canvasId!, frameId) })
+          }
+          if (operation === 'preview' && !api) {
+            const revision = url.searchParams.get('revision')
+            const design = revision === null ? frame : canvases.version(account.id, canvasId!, frameId, revision)
+            const document = framePreview(design.source, design.fill)
             response.writeHead(200, {
               'content-type': 'text/html; charset=utf-8',
               'cache-control': 'no-store',
@@ -616,15 +621,17 @@ export function createApp(database: DatabaseSync, config: Config, options: {
             })
             return response.end(document)
           }
-          if (!preview && api) return json(response, 200, { frame })
+          if (!operation && api) return json(response, 200, { frame })
         } else if (api) {
           const canvas = canvases.get(account.id, canvasId!)
           const page = url.searchParams.get('page') ?? canvas.pages[0]?.id
-          return json(response, 200, { frames: page ? canvases.frames(account.id, canvas.id, page) : [] })
+          const frames = page ? canvases.frames(account.id, canvas.id, page) : []
+          return json(response, 200, { frames: url.searchParams.get('approved') === '1'
+            ? frames.filter(frame => frame.approval === 'approved') : frames })
         }
         throw new RequestError(404, 'NOT_FOUND', 'This route could not be found.')
       }
-      if (preview || frameId) throw new RequestError(404, 'NOT_FOUND', 'This route could not be found.')
+      if (operation || frameId) throw new RequestError(404, 'NOT_FOUND', 'This route could not be found.')
       const fields = await readBody(request, 160 * 1024)
       if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
       const result = canvases.editFrame(account.id, canvasId!, fields)
@@ -727,6 +734,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         return html(response, canvasPage(account.name, result, {
           activePage: page, unavailableTarget, pageRevision: result.pageRevision,
           frames: page ? canvases.frames(account.id, id, page.id) : [], selectedFrame,
+          history: selectedFrame ? canvases.history(account.id, id, selectedFrame.id) : [],
           members: result.manage_members ? canvases.listMembers(account.id, id) : undefined,
           accessOpen: url.searchParams.get('access') === '1',
           shareRole: result.role === 'owner' ? canvases.getShareRole(account.id, id) : undefined,

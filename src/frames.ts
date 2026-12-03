@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { frameVersion, recordFrameVersion } from './frame-history.js'
 import { RequestError } from './http.js'
 
 export type Frame = {
@@ -17,12 +18,15 @@ export type Frame = {
   locked: number
   locked_by: string | null
   revision: number
+  approval: 'draft' | 'approved' | 'needs-review'
+  approved_revision: number | null
+  approved_by: string | null
 }
 export type FrameSummary = Omit<Frame, 'source' | 'locked_by'>
 
 const sourceLimit = 24 * 1024
 const frameCapacity = 100
-const summary = 'id, page_id, title, x, y, width, height, rotation, fill, hidden, locked, revision'
+const summary = 'id, page_id, title, x, y, width, height, rotation, fill, hidden, locked, revision, approval, approved_revision, approved_by'
 
 function unavailable() {
   return new RequestError(404, 'FRAME_UNAVAILABLE', 'This frame is unavailable.')
@@ -95,10 +99,14 @@ function insertFrame(database: DatabaseSync, id: string, canvas: string, page: s
 export function copyPageFrames(database: DatabaseSync, from: string, sourcePage: string, to: string, targetPage: string) {
   const original = database.prepare(`SELECT ${summary}, source FROM frames WHERE canvas_id = ? AND page_id = ? ORDER BY rowid`)
     .all(from, sourcePage) as Frame[]
-  for (const frame of original) insertFrame(database, randomUUID(), to, targetPage, frame, frame.hidden)
+  for (const frame of original) {
+    const id = randomUUID()
+    insertFrame(database, id, to, targetPage, frame, frame.hidden)
+    recordFrameVersion(database, id, null, 'copy')
+  }
 }
 
-export function preparePageDeletion(database: DatabaseSync, canvas: string, source: string, destination: unknown) {
+export function preparePageDeletion(database: DatabaseSync, canvas: string, source: string, destination: unknown, actor: string) {
   const frames = listFrames(database, canvas, source)
   if (!frames.length) return
   if (frames.some(frame => frame.locked)) throw new RequestError(409, 'FRAME_LOCKED', 'Unlock frames before removing their page.')
@@ -109,6 +117,7 @@ export function preparePageDeletion(database: DatabaseSync, canvas: string, sour
   requireCapacity(database, canvas, page, frames.length)
   database.prepare('UPDATE frames SET page_id = ?, revision = revision + 1 WHERE canvas_id = ? AND page_id = ?')
     .run(page, canvas, source)
+  for (const frame of frames) recordFrameVersion(database, frame.id, actor, 'transfer')
 }
 
 // The caller resolves canvas edit access inside the same write transaction.
@@ -118,6 +127,7 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
     requireCapacity(database, canvas, page)
     const id = randomUUID()
     insertFrame(database, id, canvas, page, readDesign(fields))
+    recordFrameVersion(database, id, actor, 'create')
     return { frame: getFrame(database, canvas, id), page }
   }
   if (typeof fields.frame !== 'string') throw unavailable()
@@ -125,17 +135,20 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
   if (fields.revision !== frame.revision && fields.revision !== String(frame.revision)) {
     throw new RequestError(409, 'STALE_FRAME', 'The frame changed in another session. Reload and try again.')
   }
-  if (frame.locked && (fields.action !== 'unlock' || (!owner && frame.locked_by !== actor))) {
+  const action = fields.action
+  const review = action === 'approve' || action === 'revoke-approval'
+  if (frame.locked && !review && (action !== 'unlock' || (!owner && frame.locked_by !== actor))) {
     throw new RequestError(409, 'FRAME_LOCKED', 'This frame is locked.')
   }
 
-  switch (fields.action) {
+  switch (action) {
     case 'edit': {
       const data = readDesign(fields, frame)
+      const approval = nextApproval(frame, data)
       database.prepare(`
         UPDATE frames SET title = ?, x = ?, y = ?, width = ?, height = ?, rotation = ?, fill = ?, source = ?,
-          revision = revision + 1 WHERE canvas_id = ? AND id = ?
-      `).run(data.title, data.x, data.y, data.width, data.height, data.rotation, data.fill, data.source, canvas, frame.id)
+          approval = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?
+      `).run(data.title, data.x, data.y, data.width, data.height, data.rotation, data.fill, data.source, approval, canvas, frame.id)
       break
     }
     case 'transfer': {
@@ -144,6 +157,24 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
       requireCapacity(database, canvas, page)
       database.prepare('UPDATE frames SET page_id = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?')
         .run(page, canvas, frame.id)
+      break
+    }
+    case 'restore': {
+      const restored = frameVersion(database, frame.id, fields.version)
+      database.prepare(`
+        UPDATE frames SET source = ?, width = ?, height = ?, rotation = ?, fill = ?, approval = ?,
+          revision = revision + 1 WHERE canvas_id = ? AND id = ?
+      `).run(restored.source, restored.width, restored.height, restored.rotation, restored.fill,
+        nextApproval(frame, restored), canvas, frame.id)
+      break
+    }
+    case 'approve':
+    case 'revoke-approval': {
+      const approve = action === 'approve'
+      database.prepare(`
+        UPDATE frames SET approval = ?, approved_revision = ?, approved_by = ?, revision = revision + 1
+        WHERE canvas_id = ? AND id = ?
+      `).run(approve ? 'approved' : 'draft', approve ? frame.revision : null, approve ? actor : null, canvas, frame.id)
       break
     }
     case 'lock':
@@ -167,6 +198,13 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
     default:
       throw new RequestError(422, 'INVALID_FRAME_ACTION', 'Choose a valid frame action.')
   }
+  recordFrameVersion(database, frame.id, actor, action)
   const result = getFrame(database, canvas, frame.id)
   return { frame: result, page: result.page_id }
+}
+
+function nextApproval(frame: Frame, design: Pick<Frame, 'source' | 'width' | 'height' | 'rotation' | 'fill'>) {
+  const changed = design.source !== frame.source || design.width !== frame.width || design.height !== frame.height ||
+    design.rotation !== frame.rotation || design.fill !== frame.fill
+  return changed && frame.approval === 'approved' ? 'needs-review' : frame.approval
 }
