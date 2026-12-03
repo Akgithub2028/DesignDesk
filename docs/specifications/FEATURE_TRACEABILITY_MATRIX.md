@@ -127,3 +127,5 @@ AC-APP-01 passed in the independent browser discovery fixture. It covers invited
 CAN-01 and CAN-02 now have independent HTTP and Chromium evidence for source/copy isolation, nested page fallback, persisted page backgrounds and stale page-order denial. Full acceptance also needs frame transfer, undo and prototype reference remapping.
 
 CAN-02 stale page ordering and identity-preserving frame transfer passed the HTTP design fixture. CAN-04 source and geometry persistence, lock enforcement, source budget and preview containment have HTTP and Chromium evidence. Streaming arbitration remains open.
+
+CAN-09 saved-frame history and COL-05 revision-bound approval have HTTP and Chromium evidence for restoring prior source without losing the newer revision, stale approval rejection, and approval transitions after design changes. Stream replay and handoff remain open.

@@ -2,7 +2,7 @@
 
 The 67 reconciled entries include 66 snapshot-evidenced requirements and one explicit hosted-only scope record. Every row links to its GitHub issue and uses the supplied dependency text. Related dependencies can be delivered in smaller increments as described in the [specification review](docs/SPECIFICATION_REVIEW.md).
 
-OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. ACC-02, ACC-03, COL-01 and WSP-02 passed their acceptance fixtures. APP-01 passed its discovery acceptance. Four other features have tested partial implementations, 53 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
+OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. ACC-02, ACC-03, COL-01 and WSP-02 passed their acceptance fixtures. APP-01 passed its discovery acceptance. Six other features have tested partial implementations, 51 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
@@ -32,7 +32,7 @@ OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fi
 | CAN-06 | [#23](https://github.com/Akgithub2028/DesignDesk/issues/23) | M3 | P0 | CAN-04, CAN-07, LIB-04. | Pending | Unrun. |
 | CAN-07 | [#24](https://github.com/Akgithub2028/DesignDesk/issues/24) | M3 | P0 | CAN-02 through CAN-06. | Pending | Unrun. |
 | CAN-08 | [#25](https://github.com/Akgithub2028/DesignDesk/issues/25) | M3 | P0 | CAN-02 through CAN-07, COL-02. | Pending | Unrun. |
-| CAN-09 | [#28](https://github.com/Akgithub2028/DesignDesk/issues/28) | M3 | P1 | CAN-04, COL-05, AI-03. | Pending | Unrun. |
+| CAN-09 | [#28](https://github.com/Akgithub2028/DesignDesk/issues/28) | M3 | P1 | CAN-04, COL-05, AI-03. | Saved frame history has author/timestamp attribution, inert revision previews, and revision-checked restore. Streaming replay remains. | HTTP and Chromium verified restore into a new revision, previously current source recovery, missing-version denial and scoped history. |
 | CLI-01 | [#54](https://github.com/Akgithub2028/DesignDesk/issues/54) | M5 | P2 | AI-07, CAN-09, LIB-01, LIB-02, IO-07. | Pending | Unrun. |
 | CLI-02 | [#55](https://github.com/Akgithub2028/DesignDesk/issues/55) | M5 | P2 | ACC-01, AI-05, AI-07. | Pending | Unrun. |
 | CLI-03 | [#56](https://github.com/Akgithub2028/DesignDesk/issues/56) | M5 | P2 | IO-03, AI-07. | Pending | Unrun. |
@@ -41,7 +41,7 @@ OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fi
 | COL-02 | [#26](https://github.com/Akgithub2028/DesignDesk/issues/26) | M3 | P0 | CAN-01 through CAN-08, COL-01. | Pending | Unrun. |
 | COL-03 | [#27](https://github.com/Akgithub2028/DesignDesk/issues/27) | M3 | P0 | COL-01, COL-02, AI-01. | Pending | Unrun. |
 | COL-04 | [#29](https://github.com/Akgithub2028/DesignDesk/issues/29) | M3 | P1 | COL-02, COL-03, OPS-03. | Pending | Unrun. |
-| COL-05 | [#30](https://github.com/Akgithub2028/DesignDesk/issues/30) | M3 | P1 | CAN-04, CAN-09, AUT-01. | Pending | Unrun. |
+| COL-05 | [#30](https://github.com/Akgithub2028/DesignDesk/issues/30) | M3 | P1 | CAN-04, CAN-09, AUT-01. | Revision-bound approve/revoke, actor attribution, approved-frame filtering and invalidation on design edits. Batch review and streamed or automated handoff remain. | HTTP and Chromium verified stale approval denial, approval preservation on move and invalidation on resize or content change. |
 | COL-06 | [#38](https://github.com/Akgithub2028/DesignDesk/issues/38) | M4 | P2 | CAN-01, COL-01, WSP-02. | Owner opt-in and title listings honor workspace policy. Gallery previews and copying remain. | HTTP verified publish, withdraw and suppression by policy. Full AC unrun. |
 | INT-01 | [#58](https://github.com/Akgithub2028/DesignDesk/issues/58) | M5 | P2 | ACC-01, OPS-01. | Pending | Unrun. |
 | INT-02 | [#59](https://github.com/Akgithub2028/DesignDesk/issues/59) | M5 | P2 | INT-01, AI-01, AUT-02. | Pending | Unrun. |

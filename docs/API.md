@@ -71,3 +71,9 @@ The exchanged bearer token lasts one hour and is accepted by `GET /api/v1/native
 `GET /api/v1/canvas/:id/frames?page=<page-id>` lists frames on an authorized page. `GET /api/v1/canvas/:id/frames/:frame-id` loads one frame and its source. Create through `POST /api/v1/canvas/:id/frames` with `action: create`, a `page` and a `title`. Other operations use `frame` and its current `revision`. Supported actions are `edit`, `transfer`, `lock`, `unlock`, `hide`, `show` and confirmed `delete`. A transfer changes only the page membership and revision. Deleting a page with frames requires an eligible `destination` and fails while any of its frames are locked.
 
 Frame previews allow inert markup and CSS in a sandbox with no network access or script execution. They require an authorized canvas session. The source budget is 24 KiB per frame.
+
+### Frame review and saved versions
+
+`GET /api/v1/canvas/:id/frames/:frame-id/history` returns retained revisions with actor, time, and operation. Use `revision=<version>` on the authorized preview URL to view a past design. An editor can submit `action: restore` with the current `revision` and a historical `version`. A restore creates a fresh revision without changing the frame's placement or page. Retention is bounded to 50 recent revisions plus the pinned review revision.
+
+Use `action: approve` or `action: revoke-approval` with the frame's current revision. Moving or renaming a frame preserves approval. Source, fill, dimension, or rotation changes mark it for review. Use `approved=1` on the frame collection to list currently approved frames.

@@ -380,6 +380,30 @@ function frameControls(canvasId: string, active: Page, pages: Page[], frame?: Fr
   </section>`
 }
 
+function frameReview(canvasId: string, frame: Frame, history: { revision: number, timestamp: number,
+  operation: string, author: string | null }[], editable: boolean) {
+  const path = `/canvas/${canvasId}/frames`
+  const action = `<input type="hidden" name="frame" value="${frame.id}">
+    <input type="hidden" name="revision" value="${frame.revision}">`
+  const label = { draft: 'Draft', approved: 'Approved', 'needs-review': 'Needs review' }
+  return `<section class="canvas-access"><h2>Frame review</h2>
+    <p>${label[frame.approval]}${frame.approval === 'approved' ? ` · Revision ${frame.approved_revision}` : ''}</p>
+    ${editable ? `<form method="post" action="${path}">${action}
+      <button name="action" value="${frame.approval === 'approved' ? 'revoke-approval' : 'approve'}">
+        ${frame.approval === 'approved' ? 'Revoke approval' : 'Approve current frame'}
+      </button></form>` : ''}
+    <details><summary>Version history</summary>
+      <ul>${history.map(version => `<li>Revision ${version.revision}${version.timestamp ? ' · ' + date.format(version.timestamp) : ''}
+        ${version.author ? ' · ' + escape(version.author) : ''} · ${escape(version.operation)}
+        <a href="${path}/${frame.id}/preview?revision=${version.revision}" target="_blank" rel="noreferrer">Preview revision ${version.revision}</a></li>`).join('')}</ul>
+      ${editable && !frame.locked && history.some(version => version.revision < frame.revision) ? `<form method="post" action="${path}">
+        ${action}<label>Restore revision<select name="version">${history.filter(version => version.revision < frame.revision).map(version =>
+          `<option value="${version.revision}">Revision ${version.revision}</option>`).join('')}</select></label>
+        <button name="action" value="restore">Restore frame</button></form>` : ''}
+    </details>
+  </section>`
+}
+
 function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummary[], selected?: Frame) {
   const background = page?.background ? ` data-page-background="${escape(page.background)}"` : ''
   if (!frames.some(frame => !frame.hidden)) {
@@ -400,6 +424,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
   error?: string, pendingTitle?: string, members?: CanvasMember[], accessOpen?: boolean,
   shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[], comments?: CanvasComment[], publication?: boolean,
   activePage?: Page, pageRevision?: number, unavailableTarget?: boolean, frames?: FrameSummary[], selectedFrame?: Frame,
+  history?: Parameters<typeof frameReview>[2],
 } = {}) {
   const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces, comments = [], publication } = options
   const active = options.activePage ?? canvas.pages[0]
@@ -441,6 +466,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     ${options.unavailableTarget ? '<p role="status">That design target is unavailable. Showing the closest available page.</p>' : ''}
     ${pageBoard(canvas.id, active, frames, options.selectedFrame)}
     ${editable && active ? frameControls(canvas.id, active, canvas.pages, options.selectedFrame) : ''}
+    ${options.selectedFrame ? frameReview(canvas.id, options.selectedFrame, options.history ?? [], editable) : ''}
     ${typeof options.pageRevision === 'number' && editable
       ? pageTools(canvas.id, canvas.pages, active, options.pageRevision) : ''}
     ${commentPanel(canvas, `/canvas/${canvas.id}`, comments)}
