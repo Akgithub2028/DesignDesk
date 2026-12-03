@@ -322,6 +322,8 @@ test('share link stays view-only for guests and revokes without removing direct 
     try {
       const owner = await browser.newPage()
       const visitor = await browser.newPage()
+      const guest = await browser.newPage()
+      guest.setDefaultTimeout(5000)
       const password = 'strong showcase password'
       for (const [page, name, email] of [
         [owner, 'Owner', 'owner@example.test'],
@@ -345,6 +347,7 @@ test('share link stays view-only for guests and revokes without removing direct 
       const link = await owner.getByLabel('Canvas share URL').inputValue()
       await owner.getByRole('link', { name: 'Back to canvas' }).click()
 
+      await guest.goto(link)
       await visitor.goto(link)
       assert.equal(await visitor.getByText('Viewer', { exact: true }).isVisible(), true)
       assert.equal(await visitor.getByRole('button', { name: 'Save title' }).count(), 0)
@@ -355,17 +358,36 @@ test('share link stays view-only for guests and revokes without removing direct 
       await visitor.getByLabel('Canvas title', { exact: true }).fill('Shared title change')
       await visitor.getByRole('button', { name: 'Save title' }).click()
       await visitor.getByRole('heading', { name: 'Shared title change' }).waitFor()
+      await guest.getByRole('heading', { name: 'Shared title change' }).waitFor()
 
       await owner.getByText('Manage access', { exact: true }).click()
       await owner.getByLabel('Account email').fill('visitor@example.test')
+      await owner.getByRole('combobox', { name: 'Role', exact: true }).selectOption('comment')
       await owner.getByRole('button', { name: 'Save access' }).click()
+      await visitor.goto(canvas)
+      assert.equal(await visitor.getByRole('button', { name: 'Save title' }).count(), 0)
+      assert.equal((await visitor.request.post(canvas, { headers: { origin }, form: { title: 'Denied' } })).status(), 403)
+      await visitor.getByLabel('Comment', { exact: true }).fill('Private review note')
+      await visitor.getByRole('button', { name: 'Post comment' }).click()
+      await visitor.getByText('Private review note').waitFor()
+      assert.equal(await guest.getByText('Private review note').count(), 0)
+      assert.equal((await guest.request.post(link + '/comments', { headers: { origin }, form: { body: 'Denied' } })).status(), 401)
+      assert.equal((await owner.request.post(canvas.replace('/canvas/', '/api/v1/canvas/') + '/access', {
+        headers: { origin }, data: { action: 'grant', email: 'visitor@example.test', role: 'edit' },
+      })).status(), 200)
+      await visitor.getByRole('button', { name: 'Save title' }).waitFor()
+      const liveLink = visitor.waitForResponse(link + '/events')
+      await visitor.goto(link)
+      assert.equal((await liveLink).status(), 200)
       await owner.getByText('Share by link', { exact: true }).click()
       await owner.getByRole('button', { name: 'Disable link' }).click()
       await owner.getByText('Link sharing is off.').waitFor()
-      assert.equal((await visitor.reload())?.status(), 404)
-      await visitor.goto(canvas)
-      await visitor.getByRole('heading', { name: 'Shared title change' }).waitFor()
-      assert.equal(await visitor.getByText('Viewer', { exact: true }).isVisible(), true)
+      await guest.getByRole('heading', { name: 'Canvas access ended' }).waitFor()
+      assert.equal((await guest.reload())?.status(), 404)
+      await visitor.waitForURL(canvas)
+      await visitor.getByLabel('Canvas title', { exact: true }).fill('Editor still connected')
+      await visitor.getByRole('button', { name: 'Save title' }).click()
+      await visitor.getByRole('heading', { name: 'Editor still connected' }).waitFor()
     } finally {
       await browser.close()
     }
@@ -411,6 +433,7 @@ test('workspace owner creates a team canvas and disables its guest link', { time
       await owner.goto(workspace)
       await owner.getByRole('combobox', { name: 'Canvas links' }).selectOption('off')
       await owner.getByRole('button', { name: 'Save policy' }).click()
+      await guest.getByRole('heading', { name: 'Canvas access ended' }).waitFor()
       assert.equal((await guest.reload())?.status(), 404)
       await owner.getByRole('link', { name: 'Team study', exact: true }).click()
       assert.equal(owner.url(), canvas)

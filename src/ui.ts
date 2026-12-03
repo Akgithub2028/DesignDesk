@@ -1,3 +1,5 @@
+import { canComment } from './comments.js'
+import type { CanvasComment } from './comments.js'
 import type { Canvas, CanvasMember, MemberRole, Page } from './canvases.js'
 import type { Workspace, WorkspaceInvite, WorkspaceMember } from './workspaces.js'
 
@@ -243,12 +245,26 @@ export function shareCreatedPage(link: string, canvas: string) {
     </main>`)
 }
 
-export function sharedCanvasPage(canvas: Canvas & { pages: Page[] }, path: string, signedIn: boolean, error?: string) {
+function commentPanel(canvas: Canvas, path: string, comments: CanvasComment[]) {
+  return `<section class="canvas-access" id="comments"><h2>Comments</h2>
+    ${canComment(canvas.role) ? `<form method="post" action="${escape(path)}/comments">
+      <label>Comment<textarea name="body" maxlength="2000" required></textarea></label>
+      <button type="submit">Post comment</button>
+    </form>` : ''}
+    ${comments.length ? `<ul>${comments.map(comment =>
+      `<li><strong>${escape(comment.author)}</strong><p>${escape(comment.body)}</p></li>`).join('')}</ul>`
+      : '<p>No comments yet.</p>'}
+  </section>`
+}
+
+const liveScript = '<script src="/assets/canvas-live.js" defer></script>'
+
+export function sharedCanvasPage(canvas: Canvas & { pages: Page[] }, path: string, signedIn: boolean, error?: string, comments: CanvasComment[] = []) {
   const credential = signedIn ? '<a href="/">My canvases</a>'
     : `<a href="/signin?next=${encodeURIComponent(path)}">Sign in</a>`
   const editor = canvas.role === 'owner' || canvas.role === 'edit'
   return html(canvas.title, `<header class="topbar">${brand}${credential}</header>
-    <main id="main" class="canvas">
+    <main id="main" class="canvas" data-live-canvas="${canvas.role}">
       <div class="canvas-toolbar">
         <h1>${escape(canvas.title)}</h1>
         ${editor ? `<form method="post" action="${escape(path)}">
@@ -259,16 +275,17 @@ export function sharedCanvasPage(canvas: Canvas & { pages: Page[] }, path: strin
       </div>
       ${feedback(error)}
       <div class="board"><div class="blank-frame">${escape(canvas.pages[0]?.title ?? 'Canvas')}</div></div>
-    </main>`)
+      ${signedIn ? commentPanel(canvas, path, comments) : ''}
+    </main>${liveScript}`)
 }
 
 export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, options: {
   error?: string, pendingTitle?: string, members?: CanvasMember[], accessOpen?: boolean,
-  shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[],
+  shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[], comments?: CanvasComment[],
 } = {}) {
-  const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces } = options
+  const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces, comments = [] } = options
   const sidebar = `<h2>Pages</h2><ul class="pages">${canvas.pages.map(page => `<li>${escape(page.title)}</li>`).join('')}</ul>`
-  return shell(canvas.title, name, `<main id="main" class="canvas" aria-label="${escape(canvas.title)}">
+  return shell(canvas.title, name, `<main id="main" class="canvas" data-live-canvas="${canvas.role}" aria-label="${escape(canvas.title)}">
     <div class="canvas-toolbar">
       <h1>${escape(canvas.title)}</h1>
       ${canvas.role === 'owner' || canvas.role === 'edit' ? `<form method="post" action="/canvas/${canvas.id}">
@@ -290,7 +307,8 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
         <button type="submit">Move canvas</button>
       </form></details>` : ''}
     <div class="board"><div class="blank-frame">${escape(canvas.pages[0]?.title ?? 'Canvas')}</div></div>
-  </main>`, sidebar)
+    ${commentPanel(canvas, `/canvas/${canvas.id}`, comments)}
+  </main>${liveScript}`, sidebar)
 }
 
 const workspaceLabels = { owner: 'Owner', admin: 'Admin', member: 'Member' }

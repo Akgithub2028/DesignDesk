@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · Comment roles and live revocation
+
+- **COL-01 #12** added canvas-level comments with separate comment and edit permissions. The live view rechecks persisted role and workspace policy and stops serving a revoked link. An invited editor connected through that link can continue via the direct authorized route.
+- **WSP-02 #16** live policy changes now disconnect signed-out visitors. The gallery and library policy checks continue under this issue.
+- **Verification** lint, type checking, 12 Node tests and six Chromium journeys passed. The live Chromium fixtures exercised simultaneous guest and editor sessions, commenter-only writes, private comment visibility, link revocation and workspace policy changes.
+
 ## 4 December 2026 · Account lifecycle
 
 - **ACC-03 #14** added profile and PNG avatar settings, SMTP-backed confirmation of a replacement address, and password-confirmed account deletion. Email change revokes existing sessions and identity links. Deletion preserves team and shared canvases by transferring ownership and deletes exclusive personal canvases.

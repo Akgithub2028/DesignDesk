@@ -36,10 +36,15 @@ export function createCanvases(database: DatabaseSync) {
     WHERE (${canvasRole}) IS NOT NULL
   `
 
-  function get(accountId: string, id: string) {
+  function getSummary(accountId: string, id: string) {
     const canvas = database.prepare(accessibleCanvases + ' AND c.id = @canvas')
       .get({ viewer: accountId, canvas: id }) as Canvas | undefined
     if (!canvas) throw new RequestError(404, 'NOT_FOUND', 'This canvas is unavailable.')
+    return canvas
+  }
+
+  function get(accountId: string, id: string) {
+    const canvas = getSummary(accountId, id)
     const pages = database.prepare('SELECT id, title FROM pages WHERE canvas_id = ? ORDER BY position')
       .all(id) as Page[]
     return { ...canvas, pages }
@@ -75,7 +80,7 @@ export function createCanvases(database: DatabaseSync) {
     return link?.role ?? null
   }
 
-  function getShared(token: string, accountId: string | undefined) {
+  function getSharedSummary(token: string, accountId: string | undefined) {
     const canvas = database.prepare(`
       SELECT c.id, c.title, c.updated_at, c.workspace_id, 0 AS manage_members,
         CASE WHEN @viewer IS NULL THEN 'view' ELSE coalesce((${canvasRole}), l.role) END AS role
@@ -84,6 +89,11 @@ export function createCanvases(database: DatabaseSync) {
       WHERE l.token_digest = @token AND coalesce(w.allow_links, 1) = 1
     `).get({ viewer: accountId ?? null, token: shareDigest(token) }) as Canvas | undefined
     if (!canvas) throw new RequestError(404, 'SHARE_UNAVAILABLE', 'This canvas link is unavailable.')
+    return canvas
+  }
+
+  function getShared(token: string, accountId: string | undefined) {
+    const canvas = getSharedSummary(token, accountId)
     const pages = database.prepare('SELECT id, title FROM pages WHERE canvas_id = ? ORDER BY position')
       .all(canvas.id) as Page[]
     return { ...canvas, pages }
@@ -104,6 +114,7 @@ export function createCanvases(database: DatabaseSync) {
   }
 
   return {
+    getSummary, getSharedSummary,
     list(accountId: string, query: string, workspaceId: string | null = null) {
       if (query.length > 120) throw new RequestError(422, 'INVALID_QUERY', 'Enter a shorter search term.')
       return database.prepare(accessibleCanvases + `

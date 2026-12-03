@@ -3,6 +3,8 @@ import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { DatabaseSync } from 'node:sqlite'
 import { createAccounts } from './accounts.js'
+import { createComments } from './comments.js'
+import { createLiveCanvases } from './live-canvas.js'
 import { createCanvases } from './canvases.js'
 import type { Config } from './config.js'
 import { verifyWritable } from './database.js'
@@ -16,6 +18,9 @@ import type { SendVerificationMail } from './mail.js'
 import { identityPage, confirmEmailPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
+const liveScript = readFileSync(new URL('../../public/canvas-live.js', import.meta.url), 'utf8')
+const commentRoute = /^\/(?:api\/v1\/)?(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/comments$/
+const eventsRoute = /^\/(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/events$/
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
 const accessRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/access$/
 const shareRoute = /^\/share\/([a-f0-9]{64})$/
@@ -101,6 +106,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     return true
   }
   const canvases = createCanvases(database)
+  const comments = createComments(database)
+  const streamCanvas = createLiveCanvases()
   const workspaces = createWorkspaces(database)
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
@@ -120,6 +127,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           return json(response, 503, { status: 'unavailable', storage: 'unavailable' })
         }
       }
+      if (path === '/assets/canvas-live.js') return send(response, 200, 'text/javascript', liveScript)
       if (path === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
     } else if (post && request.headers.origin !== config.origin.origin) {
       throw new RequestError(403, 'ORIGIN_DENIED', 'This submission must come from the DesignDesk origin.')
@@ -384,10 +392,56 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return api ? json(response, 200, { canvas }) : redirect(response, `/canvas/${moveId}`)
     }
 
+    const live = eventsRoute.exec(path)?.[1]
+    if (live && method === 'GET') {
+      if (request.headers['sec-fetch-site'] === 'cross-site') {
+        throw new RequestError(403, 'ORIGIN_DENIED', 'Live canvases require the DesignDesk origin.')
+      }
+      const [kind, id] = live.split('/') as [string, string]
+      let sharedCanvasId: string | undefined
+      return streamCanvas(response, () => {
+        const viewer = accounts.find(token)
+        try {
+          if (kind === 'share') {
+            if (account && viewer?.id !== account.id) return undefined
+            const canvas = canvases.getSharedSummary(id, viewer?.id)
+            sharedCanvasId = canvas.id
+            return canvas
+          }
+          return viewer && canvases.getSummary(viewer.id, id)
+        } catch (error) {
+          if (!(error instanceof RequestError) || error.status !== 404) throw error
+          if (viewer && sharedCanvasId) {
+            try {
+              canvases.getSummary(viewer.id, sharedCanvasId)
+              return { location: '/canvas/' + sharedCanvasId }
+            } catch (fallbackError) {
+              if (!(fallbackError instanceof RequestError) || fallbackError.status !== 404) throw fallbackError
+            }
+          }
+          return undefined
+        }
+      })
+    }
+
+    const discussion = commentRoute.exec(path)?.[1]
+    if (discussion && (method === 'GET' || post)) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access comments.')
+      const [kind, id] = discussion.split('/') as [string, string]
+      if (api && kind === 'share') throw new RequestError(404, 'NOT_FOUND', 'This route could not be found.')
+      const fields = post ? await readBody(request) : undefined
+      if (!accounts.find(token)) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access comments.')
+      const canvas = kind === 'share' ? canvases.getSharedSummary(id, account.id) : canvases.getSummary(account.id, id)
+      const commentId = fields && comments.add(canvas, account.id, fields.body)
+      if (!api) return redirect(response, '/' + discussion + '#comments')
+      return fields ? json(response, 201, { id: commentId }) : json(response, 200, { comments: comments.list(canvas) })
+    }
+
     const shareToken = shareRoute.exec(path)?.[1]
     if (shareToken && (method === 'GET' || post)) {
       if (!post) {
-        return html(response, sharedCanvasPage(canvases.getShared(shareToken, account?.id), path, Boolean(account)))
+        const canvas = canvases.getShared(shareToken, account?.id)
+        return html(response, sharedCanvasPage(canvas, path, Boolean(account), undefined, account ? comments.list(canvas) : []))
       }
       if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to edit a shared canvas.')
       const fields = await readBody(request)
@@ -396,7 +450,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         return redirect(response, path)
       } catch (error) {
         if (!(error instanceof RequestError) || error.status !== 422) throw error
-        return html(response, sharedCanvasPage(canvases.getShared(shareToken, account.id), path, true, error.message), 422)
+        const canvas = canvases.getShared(shareToken, account.id)
+        return html(response, sharedCanvasPage(canvas, path, true, error.message, comments.list(canvas)), 422)
       }
     }
 
@@ -477,6 +532,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           shareRole: result.role === 'owner' ? canvases.getShareRole(account.id, id) : undefined,
           shareOpen: url.searchParams.get('share') === '1',
           workspaces: result.role === 'owner' ? workspaces.list(account.id) : undefined,
+          comments: comments.list(result),
         }))
       }
       const fields = await readBody(request)

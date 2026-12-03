@@ -39,3 +39,9 @@ Workspace membership gives edit access to its canvases. Managers can administer 
 ### Account settings
 
 `GET /account` requires a session. `POST /account` accepts the `profile`, `email`, `remove-avatar` and `delete` form actions. Avatar upload uses a bounded multipart PNG at `POST /account/avatar` and the current user's avatar is served at `GET /account/avatar`. SMTP email changes need the current password and a 30-minute mailbox proof confirmed while signed in. A successful address change revokes all sessions and linked provider identities. Deletion requires the current password and literal confirmation. Workspace ownership transfers to an admin or member when available. Shared personal canvases require a direct editor to accept ownership. A missing eligible editor aborts deletion without partial transfers.
+
+### Canvas discussion and live access
+
+Authorized accounts can list recent comments at `GET /api/v1/canvas/:id/comments` or post a bounded `body` there with comment or edit access. The shared browser view supports the same action for signed-in link visitors with sufficient rights. Signed-out share views omit all discussion.
+
+`GET /canvas/:id/events` and `GET /share/:token/events` stream title and effective role over server-sent events. The stream periodically rechecks session and resource authorization. Revocation ends the stream and clears the browser canvas. An existing signed-in viewer with a durable grant can continue via the independent authorized canvas route.
