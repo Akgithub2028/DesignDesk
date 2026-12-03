@@ -18,3 +18,7 @@ The first Chromium run timed out on registration. A no-referrer policy caused Ch
 The workspace integration covers out-of-domain signup, duplicate registration, metadata-safe error rendering, body limits, scoped search and read/write denial, safe redirect fallback, session expiry and revocation, and restart persistence. These checks cover parts of AC-ACC-01, AC-APP-01, AC-CAN-01, AC-COL-01 and AC-OPS-01.
 
 Verified email proof, recovery, OIDC, collaboration roles, editing, renderer isolation, external providers, native clients, capacity and production checks remain unrun. No feature has passed its full acceptance gate. See the [tracker](IMPLEMENTATION_TRACKER.md) for the full mapping.
+
+## Self-hosting recovery
+
+The M1 suite passed six Node tests and one Chromium journey. The workspace suite verified a private canvas edit across restart. The storage CLI test captured committed canvas and page records from a live SQLite WAL, restored the original values after the source changed, rejected an overwrite and left a corrupt restore unpublished. A legacy snapshot kept its metadata and gained the current schema. A process test verified that a failed migration exits without listening. The readiness test confirmed that liveness stays available when the write probe fails.

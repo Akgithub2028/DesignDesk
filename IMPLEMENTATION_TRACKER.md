@@ -2,7 +2,7 @@
 
 The 67 reconciled entries include 66 snapshot-evidenced requirements and one explicit hosted-only scope record. Every row links to its GitHub issue and uses the supplied dependency text. Related dependencies can be delivered in smaller increments as described in the [specification review](docs/SPECIFICATION_REVIEW.md).
 
-Five features have a tested partial implementation, 60 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope. No feature has passed its full acceptance gate.
+OPS-01 has fixture evidence for the self-host lifecycle. Four features have a tested partial implementation, 60 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
@@ -65,7 +65,7 @@ Five features have a tested partial implementation, 60 are pending, one experime
 | MOB-01 | [#68](https://github.com/Akgithub2028/DesignDesk/issues/68) | M5 | P2 | ACC-01, COL-02, AI-01. | Pending | Unrun. |
 | MOB-02 | [#69](https://github.com/Akgithub2028/DesignDesk/issues/69) | M5 | P2 | ACC-01, COL-02, AI-01, IO-07. | Pending | Unrun. |
 | MOB-03 | [#70](https://github.com/Akgithub2028/DesignDesk/issues/70) | M5 | P2 | MOB-01, MOB-02, AI-03. | Pending | Unrun. |
-| OPS-01 | [#10](https://github.com/Akgithub2028/DesignDesk/issues/10) | M1 | P0 | OPS-02, OPS-03. | Persistent local startup, migrations and storage readiness. Backup/restore and full editing pending. | Migration, readiness and restart passed. Full AC unrun. |
+| OPS-01 | [#10](https://github.com/Akgithub2028/DesignDesk/issues/10) | M1 | P0 | OPS-02, OPS-03. | Persistent local startup, migrations, storage readiness, backup and restore. Renderer and deeper operational monitoring have separate issues. | AC-OPS-01 passed for the self-hosted foundation. Canvas metadata edit survived restart, legacy data migrated, failed migration blocked listening and live backup restored committed records. |
 | OPS-02 | [#49](https://github.com/Akgithub2028/DesignDesk/issues/49) | M5 | P1 | CAN-04, IO-01, IO-03, IO-07. | Pending | Unrun. |
 | OPS-03 | [#74](https://github.com/Akgithub2028/DesignDesk/issues/74) | M6 | P1 | OPS-01, OPS-02. | Pending | Unrun. |
 | PRT-01 | [#31](https://github.com/Akgithub2028/DesignDesk/issues/31) | M3 | P1 | CAN-02, CAN-04. | Pending | Unrun. |
