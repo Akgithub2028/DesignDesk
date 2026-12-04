@@ -1,0 +1,189 @@
+import { createHash, randomUUID } from 'node:crypto'
+import type { DatabaseSync } from 'node:sqlite'
+import type { Canvas } from './canvases.js'
+import { getFrame } from './frames.js'
+import { recordFrameVersion } from './frame-history.js'
+import { requireIdleFrame } from './frame-streams.js'
+import { RequestError } from './http.js'
+
+const KiB = 1024
+const MiB = KiB * KiB
+export const mediaUploadLimit = 5 * MiB
+type Attachment = { font: string | null, image: string | null, x: number, y: number, w: number, h: number }
+type Kind = 'font' | 'image'
+type Asset = { id: string, name: string, kind: Kind, width: number, height: number, bytes: Uint8Array }
+
+function invalid(message: string) {
+  return new RequestError(422, 'INVALID_CANVAS_MEDIA', message)
+}
+
+function requireEdit(canvas: Canvas) {
+  if (canvas.role !== 'edit' && canvas.role !== 'owner') throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot manage canvas media.')
+}
+
+export function listMedia(database: DatabaseSync, canvas: string) {
+  return database.prepare('SELECT id, name, kind, width, height, length(bytes) AS size FROM canvas_media WHERE canvas_id = ? ORDER BY name')
+    .all(canvas) as { id: string, name: string, kind: Kind, width: number, height: number, size: number }[]
+}
+
+export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind: unknown, name: unknown, type: string, bytes: Buffer }) {
+  requireEdit(canvas)
+  const { kind, bytes } = fields
+  const name = typeof fields.name === 'string' ? fields.name.trim() : ''
+  if (!name || name.length > 80) throw invalid('Enter an asset name up to 80 characters.')
+  let width = 0, height = 0
+  if (kind === 'font') {
+    if (bytes.length < 49 || bytes.length > 512 * KiB || bytes.toString('ascii', 0, 4) !== 'wOF2' ||
+        bytes.readUInt32BE(8) !== bytes.length || bytes.readUInt16BE(12) === 0 || bytes.readUInt32BE(16) > 2 * MiB) {
+      throw invalid('Choose a valid WOFF2 font under 512 KiB.')
+    }
+    if (!['font/woff2', 'application/octet-stream', ''].includes(fields.type)) throw invalid('Choose a WOFF2 file.')
+  } else if (kind === 'image') {
+    if (bytes.length < 45 || bytes.length > mediaUploadLimit || !bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) ||
+        bytes.readUInt32BE(8) !== 13 || bytes.toString('ascii', 12, 16) !== 'IHDR' ||
+        bytes.toString('ascii', bytes.length - 8, bytes.length - 4) !== 'IEND' || !['image/png', 'application/octet-stream', ''].includes(fields.type)) {
+      throw invalid('Choose a valid PNG image under 5 MiB.')
+    }
+    width = bytes.readUInt32BE(16)
+    height = bytes.readUInt32BE(20)
+    if (width < 1 || height < 1 || width > 4096 || height > 4096) throw invalid('Choose an image at most 4096 pixels on either side.')
+    let imageData = false
+    let imageEnd = false
+    for (let offset = 8; offset <= bytes.length - 12;) {
+      const length = bytes.readUInt32BE(offset)
+      const type = bytes.toString('ascii', offset + 4, offset + 8)
+      if (length > bytes.length - offset - 12) throw invalid('The PNG contains an incomplete chunk.')
+      if (type === 'IDAT' && length) imageData = true
+      if (type === 'IEND') {
+        if (length !== 0 || offset + 12 !== bytes.length) throw invalid('The PNG has invalid trailing data.')
+        imageEnd = true
+      }
+      offset += length + 12
+    }
+    if (!imageData || !imageEnd) throw invalid('The PNG has incomplete image data.')
+  } else {
+    throw invalid('Choose a WOFF2 font or PNG image.')
+  }
+  database.exec('BEGIN IMMEDIATE')
+  try {
+    const hash = createHash('sha256').update(bytes).digest('hex')
+    const existing = database.prepare('SELECT id FROM canvas_media WHERE canvas_id = ? AND kind = ? AND checksum = ?')
+      .get(canvas.id, kind, hash)
+    if (existing) {
+      database.exec('COMMIT')
+      return String(existing.id)
+    }
+    const media = listMedia(database, canvas.id)
+    if (media.some(item => item.kind === kind && item.name.toLowerCase() === name.toLowerCase())) throw invalid('Choose a unique asset name.')
+    if (kind === 'font' && media.filter(item => item.kind === 'font').length >= 2) throw invalid('Free canvases support two uploaded font families.')
+    if (media.length >= 24 || media.reduce((total, item) => total + item.size, 0) + bytes.length > 16 * MiB) {
+      throw invalid('This canvas has reached its 24-asset or 16 MiB limit.')
+    }
+    const id = randomUUID()
+    database.prepare('INSERT INTO canvas_media VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, canvas.id, name, kind, width, height, bytes, hash)
+    database.exec('COMMIT')
+    return id
+  } catch (error) {
+    database.exec('ROLLBACK')
+    throw error
+  }
+}
+
+export function setFrameMedia(database: DatabaseSync, canvas: Canvas, actor: string, fields: Record<string, unknown>) {
+  requireEdit(canvas)
+  if (typeof fields.frame !== 'string') throw invalid('Choose a frame.')
+  const frame = getFrame(database, canvas.id, fields.frame)
+  if (fields.revision !== frame.revision && fields.revision !== String(frame.revision)) {
+    throw new RequestError(409, 'STALE_FRAME', 'The frame changed. Reload before applying media.')
+  }
+  requireIdleFrame(database, frame.id)
+  if (frame.locked) throw new RequestError(409, 'FRAME_LOCKED', 'This frame is locked.')
+  const select = (field: unknown, kind: Kind) => {
+    if (!field) return null
+    if (typeof field !== 'string' || !database.prepare('SELECT 1 FROM canvas_media WHERE canvas_id = ? AND id = ? AND kind = ?').get(canvas.id, field, kind)) {
+      throw invalid('Choose a media file from this canvas.')
+    }
+    return field
+  }
+  const crop = (value: unknown, fallback: number) => {
+    const n = value === '' || value === undefined ? fallback :
+      typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN
+    if (!Number.isFinite(n) || n < 0 || n > 100) throw invalid('Choose crop values between 0 and 100 percent.')
+    return n / 100
+  }
+  const media: Attachment = { font: select(fields.font, 'font'), image: select(fields.image, 'image'),
+    x: crop(fields.x, 0), y: crop(fields.y, 0), w: crop(fields.w, 100), h: crop(fields.h, 100) }
+  if (media.image && (media.w < 0.01 || media.h < 0.01 || media.x + media.w > 1.00001 || media.y + media.h > 1.00001)) {
+    throw invalid('Keep the crop within the image, with positive width and height.')
+  }
+  if (!media.image) Object.assign(media, { x: 0, y: 0, w: 1, h: 1 })
+  const encoded = JSON.stringify(media)
+  database.exec('BEGIN IMMEDIATE')
+  try {
+    database.prepare(`
+      UPDATE frames SET media_document = ?, revision = revision + 1,
+        approval = CASE WHEN approval = 'approved' THEN 'needs-review' ELSE approval END
+      WHERE id = ?
+    `).run(encoded, frame.id)
+    recordFrameVersion(database, frame.id, actor, 'media')
+    database.exec('COMMIT')
+  } catch (error) {
+    database.exec('ROLLBACK')
+    throw error
+  }
+  return getFrame(database, canvas.id, frame.id)
+}
+
+export function removeMedia(database: DatabaseSync, canvas: Canvas, id: unknown) {
+  requireEdit(canvas)
+  if (typeof id !== 'string') throw invalid('Choose media to delete.')
+  if (database.prepare(`
+    SELECT 1 FROM frame_versions v JOIN frames f ON f.id = v.frame_id
+    WHERE f.canvas_id = ? AND (json_extract(v.media_document, '$.font') = ? OR json_extract(v.media_document, '$.image') = ?)
+    LIMIT 1
+  `).get(canvas.id, id, id)) throw new RequestError(409, 'MEDIA_IN_USE', 'This media is used by a saved frame revision.')
+  database.prepare('DELETE FROM canvas_media WHERE canvas_id = ? AND id = ?').run(canvas.id, id)
+}
+
+export type PreviewMedia = { head: string, image: string }
+export function renderMedia(database: DatabaseSync, canvas: string, document: string): PreviewMedia | undefined {
+  const media = JSON.parse(document) as Attachment
+  const load = (id: string | null, kind: Kind) => id ? database.prepare(
+    'SELECT id, name, kind, width, height, bytes FROM canvas_media WHERE canvas_id = ? AND id = ? AND kind = ?',
+  ).get(canvas, id, kind) as Asset | undefined : undefined
+  const font = load(media.font, 'font')
+  const image = load(media.image, 'image')
+  if (!font && !image) return undefined
+  const head = font ? '<style>@font-face{font-family:DesignDeskCustom;src:url(data:font/woff2;base64,' +
+    Buffer.from(font.bytes).toString('base64') + ") format('woff2');font-display:swap}body,svg text{font-family:DesignDeskCustom,system-ui,sans-serif}</style>" : ''
+  const data = image ? Buffer.from(image.bytes).toString('base64') : ''
+  return { head, image: image ? `<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
+    style="position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none"
+    viewBox="${media.x * image.width} ${media.y * image.height} ${media.w * image.width} ${media.h * image.height}" preserveAspectRatio="xMidYMid slice">
+    <image href="data:image/png;base64,${data}" width="${image.width}" height="${image.height}"/></svg>` : '' }
+}
+
+
+export function copyMedia(database: DatabaseSync, source: string, destination: string, frames: Map<string, string>) {
+  const assets = new Map<string, string>()
+  for (const record of database.prepare('SELECT id FROM canvas_media WHERE canvas_id = ?').all(source)) {
+    const id = randomUUID()
+    const original = String(record.id)
+    database.prepare(`
+      INSERT INTO canvas_media SELECT ?, ?, name, kind, width, height, bytes, checksum FROM canvas_media WHERE canvas_id = ? AND id = ?
+    `).run(id, destination, source, original)
+    assets.set(original, id)
+  }
+  if (!assets.size) return
+  for (const [original, copied] of frames) {
+    const record = database.prepare('SELECT media_document FROM frames WHERE canvas_id = ? AND id = ?').get(source, original)
+    if (!record) continue
+    const media = JSON.parse(String(record.media_document)) as Attachment
+    if (!media.font && !media.image) continue
+    const data = JSON.stringify({ ...media, font: media.font ? assets.get(media.font) ?? null : null,
+      image: media.image ? assets.get(media.image) ?? null : null })
+    database.prepare('UPDATE frames SET media_document = ? WHERE canvas_id = ? AND id = ?').run(data, destination, copied)
+    database.prepare('UPDATE frame_versions SET media_document = ? WHERE frame_id = ? AND revision = 0').run(data, copied)
+  }
+}

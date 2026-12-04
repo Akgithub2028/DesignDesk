@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
@@ -1417,6 +1418,7 @@ test('appearance persists, the starter requires no key, and gallery copies survi
     await owner.getByRole('heading', { name: 'Todas as telas' }).waitFor()
     await owner.goto(canvasUrl)
     await owner.getByRole('heading', { name: 'Páginas' }).waitFor()
+    await owner.getByRole('button', { name: 'Adicionar quadro' }).waitFor()
     assert.equal(await owner.locator('html').getAttribute('lang'), 'pt-BR')
     assert.equal(await owner.locator('html').evaluate(root => getComputedStyle(root).colorScheme), 'light')
 
@@ -1441,6 +1443,110 @@ test('appearance persists, the starter requires no key, and gallery copies survi
     assert.equal((await reader.request.post(copy, { headers, data: {} })).status(), 404)
     await reader.goto(copyUrl)
     await reader.getByRole('heading', { name: 'Starter canvas (copy)' }).waitFor()
+  } finally {
+    await browser.close()
+  }
+})
+
+test('uploaded fonts and cropped transparent media survive reload and export while guidance respects review', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const owner = await browser.newPage()
+    const reader = await browser.newPage()
+    const headers = { origin }
+    for (const [page, name] of [[owner, 'media-owner'], [reader, 'media-reader']] as const) {
+      assert.equal((await page.request.post(origin + '/register', {
+        headers, data: { name, email: name + '@example.test', password: 'synthetic asset fixture passphrase' },
+      })).status(), 200)
+    }
+    const { canvas } = await (await owner.request.post(origin + '/api/v1/canvas', { headers, data: { title: 'Brand design' } })).json()
+    const base = origin + '/api/v1/canvas/' + canvas.id
+    const page = canvas.pages[0].id
+    const frameResponse = await owner.request.post(base + '/frames', { headers, data: { action: 'create', page, title: 'Example', source: '<h1>A</h1>' } })
+    assert.equal(frameResponse.status(), 201)
+    const { frame } = await frameResponse.json()
+    async function upload(kind: string, name: string, extension: string, mimeType: string) {
+      // These tiny, original fixtures contain a triangle glyph and a 2×2 RGBA image.
+      const buffer = readFileSync(new URL('../../test/fixtures/' + extension, import.meta.url))
+      const response = await owner.request.post(base + '/media', { headers, multipart: { kind, name,
+        file: { name: extension, mimeType, buffer } } })
+      assert.equal(response.status(), 201, await response.text())
+      return (await response.json()).id as string
+    }
+    const font = await upload('font', 'Triangle', 'triangle.woff2', 'font/woff2')
+    const mediaUrl = origin + '/canvas/' + canvas.id + '/media'
+    await owner.goto(mediaUrl)
+    const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url)).toString('base64')
+    await owner.evaluate(encoded => {
+      const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0))
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([bytes], 'pasted.png', { type: 'image/png' }))
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+    }, png)
+    await owner.getByLabel('Asset name').fill('Transparent tiles')
+    await owner.getByRole('button', { name: 'Upload' }).click()
+    await owner.getByText('Transparent tiles · image').waitFor()
+    const catalog = await (await owner.request.get(base + '/media')).json()
+    const image = catalog.media.find((item: { kind: string }) => item.kind === 'image')?.id
+    assert.ok(image)
+    assert.equal((await owner.request.post(base + '/media', { headers, multipart: { kind: 'image', name: 'Fake image',
+      file: { name: 'fake.png', mimeType: 'image/png', buffer: Buffer.from('plain text fixture') } } })).status(), 422)
+    const attach = await owner.request.post(base + '/media', { headers, data: {
+      operation: 'apply', frame: frame.id, revision: 0, font, image, x: 50, y: 0, w: 50, h: 100,
+    } })
+    assert.equal(attach.status(), 200, await attach.text())
+    const path = origin + '/canvas/' + canvas.id + '/frames/' + frame.id + '/preview'
+    assert.equal((await reader.request.get(path + '?export=1')).status(), 404)
+    await owner.goto(origin + '/canvas/' + canvas.id + '?frame=' + frame.id)
+    for (let reload = 0; reload < 2; reload++) {
+      const artwork = owner.frameLocator('iframe[title="Example preview"]')
+      await artwork.getByText('A', { exact: true }).waitFor()
+      assert.equal(await artwork.locator('svg').getAttribute('viewBox'), '1 0 1 2')
+      const loaded = await artwork.locator('body').evaluate(async () => {
+        const fonts = await document.fonts.load('16px DesignDeskCustom', 'A')
+        return fonts.filter(font => font.status === 'loaded').length
+      })
+      assert.equal(loaded, 1)
+      if (!reload) await owner.reload()
+    }
+    const download = await owner.request.get(path + '?export=1')
+    assert.match(download.headers()['content-disposition'] ?? '', /attachment/)
+    assert.match(await download.text(), /data:font\/woff2.*|data:image\/png/s)
+    assert.equal((await owner.request.post(base + '/media', { headers, data: { operation: 'remove', id: font } })).status(), 409)
+
+    let revision = 0
+    async function memory(fields: object) {
+      const response = await owner.request.post(base + '/guidance', { headers, data: { ...fields, revision } })
+      assert.equal(response.status(), 200, await response.text())
+      const value = await response.json()
+      revision = value.revision
+      return value
+    }
+    await memory({ operation: 'guide', title: 'Design rules', guide: 'Keep the interface readable.' })
+    await memory({ operation: 'pin', frame: frame.id })
+    const accepted = (await memory({ operation: 'propose', frame: frame.id, text: 'Use accessible contrast.' })).proposals[0].id
+    const rejected = (await memory({ operation: 'propose', text: 'Remove all labels.' })).proposals[1].id
+    assert.equal((await owner.request.post(base + '/frames', { headers, data: { action: 'delete', frame: frame.id, revision: 1, confirm: true } })).status(), 200)
+    await memory({ operation: 'accept', proposal: accepted })
+    await memory({ operation: 'reject', proposal: rejected })
+    await owner.goto(origin + '/canvas/' + canvas.id + '/guidance')
+    await owner.getByText('Example · Frame unavailable').first().waitFor()
+    const exported = await owner.request.get(base + '/guidance?format=markdown')
+    const guide = await exported.text()
+    assert.match(guide, /Use accessible contrast/)
+    assert.doesNotMatch(guide, /Remove all labels/)
+    assert.equal((await reader.request.get(base + '/guidance')).status(), 404)
   } finally {
     await browser.close()
   }

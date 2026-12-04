@@ -1,8 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Canvas } from './canvases.js'
-import { applyComponent, componentDesign, readComponents, saveComponents } from './components.js'
+import { applyComponent, componentDesign, insertComponent, readComponents, saveComponents } from './components.js'
 import type { Fields } from './components.js'
-import { createFrameWithLayers } from './frames.js'
 import { RequestError } from './http.js'
 import type { Workspace } from './workspaces.js'
 
@@ -76,7 +75,7 @@ export function applyLibrary(database: DatabaseSync, workspace: Workspace, desti
       if (!component || typeof fields.page !== 'string' || catalog.instances.length >= 100) {
         throw new RequestError(422, 'INVALID_LIBRARY_IMPORT', 'Choose an available component and destination page.')
       }
-      frame = createFrameWithLayers(database, destination.id, fields.page, actor, component, '[]')
+      frame = insertComponent(database, destination.id, fields.page, actor, component)
       catalog.instances.push({ frame, component: component.id, overrides: {}, library: { workspace: workspace.id, id: active.canvas, revision: active.version } })
     } else if (fields.operation === 'update' || fields.operation === 'override') {
       const applicable = catalog.instances.filter(item => item.library?.workspace === workspace.id && item.library.id === active.canvas &&

@@ -23,6 +23,12 @@ M3 covers discovery and canvas lifecycle, revision-checked canvas editing and pe
 
 Agent replies to mentions and automated actions triggered by approval remain part of the M5 integrations. Live mail relay validation, public hosting and off-host recovery remain release work under M7.
 
+## M4 editorial and design-system acceptance
+
+M4 adds appearance and language preferences, starter onboarding and feedback, scoped community gallery copying, typed tokens and themes, linked component instances, workspace releases, canvas fonts and media, and reviewable design guidance. See the [implementation tracker](../IMPLEMENTATION_TRACKER.md) for feature-level evidence.
+
+Automated design-memory distillation belongs to AI-02. Larger asset ingestion and renderer-backed document exports remain under IO-01, IO-07 and OPS-02. The free pilot uses bounded local assets and self-contained HTML frame export.
+
 ## Free production sequence
 
 1. The #8 package uses the OPS-01 storage and startup foundation. Local HTTPS, SSE, durable restart and backup/restore passed in Compose. Confirm free hosting eligibility, public TLS and replacement-host recovery before launch.

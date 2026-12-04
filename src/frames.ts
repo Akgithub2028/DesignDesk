@@ -18,6 +18,7 @@ export type Frame = {
   fill: string
   source: string
   layer_document: string
+  media_document: string
   hidden: number
   locked: number
   locked_by: string | null
@@ -26,7 +27,7 @@ export type Frame = {
   approved_revision: number | null
   approved_by: string | null
 }
-export type FrameSummary = Omit<Frame, 'source' | 'locked_by' | 'layer_document'>
+export type FrameSummary = Omit<Frame, 'source' | 'locked_by' | 'layer_document' | 'media_document'>
 
 const frameCapacity = 100
 const summary = 'id, page_id, title, x, y, width, height, rotation, fill, hidden, locked, revision, approval, approved_revision, approved_by'
@@ -45,7 +46,7 @@ function requirePage(database: DatabaseSync, canvas: string, input: unknown) {
 
 export function getFrame(database: DatabaseSync, canvas: string, frame: string) {
   const result = database.prepare(`
-    SELECT ${summary}, source, locked_by, layer_document FROM frames WHERE canvas_id = ? AND id = ?
+    SELECT ${summary}, source, locked_by, layer_document, media_document FROM frames WHERE canvas_id = ? AND id = ?
     AND EXISTS (SELECT 1 FROM pages WHERE pages.id = frames.page_id AND pages.archived = 0)
   `)
     .get(canvas, frame) as Frame | undefined
@@ -116,7 +117,7 @@ export function createFrameWithLayers(database: DatabaseSync, canvas: string, pa
 
 export function copyPageFrames(database: DatabaseSync, from: string, sourcePage: string, to: string, targetPage: string,
   frameIds?: Map<string, string>, layerIds?: Map<string, string>, visibleOnly = false) {
-  const original = database.prepare(`SELECT ${summary}, source, layer_document FROM frames WHERE canvas_id = ? AND page_id = ? ORDER BY rowid`)
+  const original = database.prepare(`SELECT ${summary}, source, layer_document, media_document FROM frames WHERE canvas_id = ? AND page_id = ? ORDER BY rowid`)
     .all(from, sourcePage) as Frame[]
   for (const frame of original) {
     if (visibleOnly && frame.hidden) continue
@@ -124,6 +125,7 @@ export function copyPageFrames(database: DatabaseSync, from: string, sourcePage:
     const layers = copyLayerDocument(frameLayers(frame.layer_document), layerIds, visibleOnly)
     insertFrame(database, id, to, targetPage, frame, frame.hidden, layers)
     frameIds?.set(frame.id, id)
+    if (from === to && !visibleOnly) database.prepare('UPDATE frames SET media_document = ? WHERE id = ?').run(frame.media_document, id)
     recordFrameVersion(database, id, null, 'copy')
   }
 }
@@ -144,7 +146,7 @@ export function preparePageDeletion(database: DatabaseSync, canvas: string, sour
 }
 
 // The caller resolves canvas edit access inside the same write transaction.
-export function changeFrame(database: DatabaseSync, canvas: string, actor: string, owner: boolean, fields: Record<string, unknown>) {
+export function changeFrame(database: DatabaseSync, canvas: string, actor: string, owner: boolean, fields: Record<string, unknown>, componentLayers?: string) {
   if (fields.action === 'create') {
     const page = requirePage(database, canvas, fields.page)
     requireCapacity(database, canvas, page)
@@ -191,11 +193,12 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
         if (fields.x !== undefined) data.x = snapCoordinate(database, canvas, frame.page_id, 'x', data.x)
         if (fields.y !== undefined) data.y = snapCoordinate(database, canvas, frame.page_id, 'y', data.y)
       }
-      const approval = nextApproval(frame, { ...data, layer_document: frame.layer_document })
+      const layerDocument = componentLayers ?? frame.layer_document
+      const approval = nextApproval(frame, { ...data, layer_document: layerDocument })
       database.prepare(`
-        UPDATE frames SET title = ?, x = ?, y = ?, width = ?, height = ?, rotation = ?, fill = ?, source = ?,
+        UPDATE frames SET title = ?, x = ?, y = ?, width = ?, height = ?, rotation = ?, fill = ?, source = ?, layer_document = ?,
           approval = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?
-      `).run(data.title, data.x, data.y, data.width, data.height, data.rotation, data.fill, data.source, approval, canvas, frame.id)
+      `).run(data.title, data.x, data.y, data.width, data.height, data.rotation, data.fill, data.source, layerDocument, approval, canvas, frame.id)
       break
     }
     case 'transfer': {
@@ -215,18 +218,18 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
         requireCapacity(database, canvas, page)
       }
       database.prepare(`
-        UPDATE frames SET title = ?, x = ?, y = ?, source = ?, width = ?, height = ?, rotation = ?, fill = ?, layer_document = ?,
+        UPDATE frames SET title = ?, x = ?, y = ?, source = ?, width = ?, height = ?, rotation = ?, fill = ?, layer_document = ?, media_document = ?,
           approval = ?, page_id = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?
       `).run(version.title, version.x, version.y, version.source, version.width, version.height, version.rotation,
-        version.fill, version.layer_document, nextApproval(frame, version), page, canvas, frame.id)
+        version.fill, version.layer_document, version.media_document, nextApproval(frame, version), page, canvas, frame.id)
       break
     }
     case 'restore': {
       const restored = frameVersion(database, frame.id, fields.version)
       database.prepare(`
-        UPDATE frames SET source = ?, width = ?, height = ?, rotation = ?, fill = ?, layer_document = ?, approval = ?,
+        UPDATE frames SET source = ?, width = ?, height = ?, rotation = ?, fill = ?, layer_document = ?, media_document = ?, approval = ?,
           revision = revision + 1 WHERE canvas_id = ? AND id = ?
-      `).run(restored.source, restored.width, restored.height, restored.rotation, restored.fill, restored.layer_document,
+      `).run(restored.source, restored.width, restored.height, restored.rotation, restored.fill, restored.layer_document, restored.media_document,
         nextApproval(frame, restored), canvas, frame.id)
       break
     }
@@ -265,8 +268,8 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
   return { frame: result, page: result.page_id }
 }
 
-function nextApproval(frame: Frame, design: Pick<Frame, 'source' | 'width' | 'height' | 'rotation' | 'fill' | 'layer_document'>) {
+function nextApproval(frame: Frame, design: Pick<Frame, 'source' | 'width' | 'height' | 'rotation' | 'fill' | 'layer_document'> & { media_document?: string }) {
   const changed = design.layer_document !== frame.layer_document || design.source !== frame.source || design.width !== frame.width || design.height !== frame.height ||
     design.rotation !== frame.rotation || design.fill !== frame.fill
-  return changed && frame.approval === 'approved' ? 'needs-review' : frame.approval
+  return (changed || (design.media_document !== undefined && design.media_document !== frame.media_document)) && frame.approval === 'approved' ? 'needs-review' : frame.approval
 }
