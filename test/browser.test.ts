@@ -907,3 +907,79 @@ test('frame gestures commit revision-checked geometry and content fit uses the i
     await browser.close()
   }
 })
+
+test('frame-local path drawing is cancellable, clipped, editable and undoable', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
+    page.setDefaultTimeout(8000)
+    const headers = { origin }
+    await page.request.post(origin + '/register', {
+      headers, form: { name: 'Graphics fixture', email: 'graphics@example.test', password: 'layer drawing fixture password' },
+    })
+    const created = await page.request.post(origin + '/api/v1/canvas', { headers, data: { title: 'Graphics workshop' } })
+    assert.equal(created.status(), 201)
+    const { canvas } = await created.json()
+    const frameResult = await page.request.post(origin + '/api/v1/canvas/' + canvas.id + '/frames', {
+      headers, data: { action: 'create', page: canvas.pages[0].id, title: 'Drawing frame', width: 180, height: 160 },
+    })
+    assert.equal(frameResult.status(), 201)
+    const { frame } = await frameResult.json()
+    const url = `${origin}/canvas/${canvas.id}?page=${canvas.pages[0].id}&frame=${frame.id}`
+    await page.goto(url)
+
+    async function drawAcrossEdge() {
+      await page.getByRole('combobox', { name: 'Graphic type' }).selectOption('path')
+      await page.getByRole('button', { name: 'Draw graphic' }).click()
+      const stageFrame = page.locator('[data-edit-frame]')
+      await stageFrame.scrollIntoViewIfNeeded()
+      const box = await stageFrame.boundingBox()
+      assert.ok(box)
+      await page.mouse.move(box.x + 32, box.y + 42)
+      await page.mouse.down()
+      await page.mouse.move(box.x + 72, box.y + 90)
+      await page.mouse.move(box.x + 200, box.y + 110)
+      await page.locator('.graphic-gesture-preview polyline').waitFor()
+    }
+
+    await drawAcrossEdge()
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    assert.equal(database.prepare('SELECT layer_document FROM frames WHERE id = ?').get(frame.id)?.layer_document, '[]')
+
+    await drawAcrossEdge()
+    await page.mouse.up()
+    const layer = page.getByText('New path · path', { exact: true })
+    await layer.waitFor()
+    let document = JSON.parse(String(database.prepare('SELECT layer_document FROM frames WHERE id = ?').get(frame.id)?.layer_document))
+    assert.equal(document[0].points.at(-1)[0], 180)
+    await layer.click()
+    await page.getByLabel('Path points').fill('10,20\n40,60\n80,20')
+    await page.getByLabel('Path closure').selectOption('on')
+    await page.getByRole('button', { name: 'Save layer' }).click()
+    await page.locator('[data-frame-revision="2"]').waitFor()
+    const preview = page.locator('iframe[title="Drawing frame preview"]').contentFrame()
+    assert.equal(await preview.locator('svg path').getAttribute('d'), 'M10 20 L40 60 L80 20 Z')
+    await page.getByRole('button', { name: 'Undo my frame edit' }).click()
+    await page.locator('[data-frame-revision="3"]').waitFor()
+    document = JSON.parse(String(database.prepare('SELECT layer_document FROM frames WHERE id = ?').get(frame.id)?.layer_document))
+    assert.equal(document[0].closed, false)
+    await page.getByLabel('X', { exact: true }).fill('150')
+    await page.getByRole('button', { name: 'Save frame' }).click()
+    await page.locator('[data-frame-revision="4"]').waitFor()
+    assert.equal(await preview.locator('svg path').count(), 1)
+  } finally {
+    await browser.close()
+  }
+})

@@ -220,4 +220,44 @@ test('page writes are revision checked and canvas copies remain independent afte
     action: 'edit', frame: copiedFrame.frame.id, revision: 2, x: 176, snap: true,
   })
   assert.equal((await unsnapped.json()).frame.x, 176)
+
+  const layerFramePath = copyPath + '/frames'
+  const layerPreview = `/canvas/${copy.id}/frames/${copiedFrame.frame.id}/preview`
+  const changeLayer = (revision: number, fields: object) => request(layerFramePath, editor, {
+    action: 'layer', frame: copiedFrame.frame.id, revision, ...fields,
+  })
+  const pathResult = await changeLayer(3, {
+    operation: 'add', kind: 'path', points: [[0, 5], [25, 40]], name: 'Route',
+  })
+  assert.equal(pathResult.status, 200)
+  const painted = await pathResult.json()
+  const [routeLayer] = JSON.parse(painted.frame.layer_document)
+  assert.equal((await changeLayer(3, { operation: 'edit', layer: routeLayer.id, closed: true })).status, 409)
+  assert.equal((await changeLayer(4, { operation: 'edit', layer: routeLayer.id, points: [[0, 0], ['bad', 3]] })).status, 422)
+  const rectangle = await changeLayer(4, { operation: 'add', kind: 'rect', name: 'Panel' })
+  assert.equal(rectangle.status, 200)
+  const [, panel] = JSON.parse((await rectangle.json()).frame.layer_document)
+  const grouped = await changeLayer(5, { operation: 'group', layers: [panel.id, routeLayer.id], name: 'Grouped drafts' })
+  assert.equal(grouped.status, 200)
+  const [group] = JSON.parse((await grouped.json()).frame.layer_document)
+  assert.deepEqual(group.children.map((layer: { id: string }) => layer.id), [routeLayer.id, panel.id])
+  assert.equal((await changeLayer(6, { operation: 'group', layers: [group.id, routeLayer.id] })).status, 422)
+  assert.equal((await changeLayer(6, { operation: 'edit', layer: routeLayer.id, closed: true, points: [[0, 5], [20, 40], [40, 5]] })).status, 200)
+  assert.match(await (await request(layerPreview, editor)).text(), /d="M0 5 L20 40 L40 5 Z"/)
+  const undoLayer = await request(layerFramePath, editor, { action: 'undo', frame: copiedFrame.frame.id, revision: 7 })
+  assert.equal(undoLayer.status, 200)
+  const [restoredGroup] = JSON.parse((await undoLayer.json()).frame.layer_document)
+  assert.equal(restoredGroup.children[0].closed, false)
+  const redoLayer = await request(layerFramePath, editor, { action: 'redo', frame: copiedFrame.frame.id, revision: 8 })
+  assert.equal(redoLayer.status, 200)
+  assert.equal(JSON.parse((await redoLayer.json()).frame.layer_document)[0].children[0].closed, true)
+  const copiedLayers = await request(copyPath + '/duplicate', editor, {})
+  assert.equal(copiedLayers.status, 201)
+  const { canvas: secondCopy } = await copiedLayers.json()
+  const cloneList = await (await request('/api/v1/canvas/' + secondCopy.id + '/frames', editor)).json()
+  const cloneFrame = await (await request('/api/v1/canvas/' + secondCopy.id + '/frames/' + cloneList.frames[0].id, editor)).json()
+  const [cloneGroup] = JSON.parse(cloneFrame.frame.layer_document)
+  assert.notEqual(cloneGroup.id, group.id)
+  assert.notEqual(cloneGroup.children[0].id, routeLayer.id)
+  assert.deepEqual(cloneGroup.children[0].points, [[0, 5], [20, 40], [40, 5]])
 })

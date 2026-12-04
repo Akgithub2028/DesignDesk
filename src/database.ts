@@ -200,6 +200,8 @@ const migrations = [
     FOREIGN KEY (canvas_id, page_id) REFERENCES pages(canvas_id, id) ON DELETE CASCADE
   ) STRICT;
   CREATE INDEX page_guides_page ON page_guides(canvas_id, page_id, axis);`,
+  `ALTER TABLE frames ADD COLUMN layer_document TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE frame_versions ADD COLUMN layer_document TEXT NOT NULL DEFAULT '[]';`,
 ]
 
 export function openDatabase(path: string) {

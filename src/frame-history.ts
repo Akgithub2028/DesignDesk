@@ -5,8 +5,8 @@ const historyLimit = 50
 
 export function recordFrameVersion(database: DatabaseSync, frameId: string, actor: string | null, operation: string) {
   database.prepare(`
-    INSERT INTO frame_versions (frame_id, revision, author_id, timestamp, operation, source, width, height, rotation, fill, title, x, y)
-    SELECT id, revision, ?, ?, ?, source, width, height, rotation, fill, title, x, y FROM frames WHERE id = ?
+    INSERT INTO frame_versions (frame_id, revision, author_id, timestamp, operation, source, width, height, rotation, fill, title, x, y, layer_document)
+    SELECT id, revision, ?, ?, ?, source, width, height, rotation, fill, title, x, y, layer_document FROM frames WHERE id = ?
   `).run(actor, Date.now(), operation, frameId)
   database.prepare(`
     DELETE FROM frame_versions WHERE frame_id = ? AND revision IN (
@@ -31,8 +31,8 @@ export function frameVersion(database: DatabaseSync, frameId: string, value: unk
     throw new RequestError(422, 'INVALID_FRAME_REVISION', 'Choose an available frame revision.')
   }
   const result = database.prepare(`
-    SELECT revision, source, width, height, rotation, fill FROM frame_versions WHERE frame_id = ? AND revision = ?
-  `).get(frameId, revision) as { revision: number, source: string, width: number, height: number, rotation: number, fill: string } | undefined
+    SELECT revision, source, width, height, rotation, fill, layer_document FROM frame_versions WHERE frame_id = ? AND revision = ?
+  `).get(frameId, revision) as { revision: number, source: string, width: number, height: number, rotation: number, fill: string, layer_document: string } | undefined
   if (!result) throw new RequestError(404, 'FRAME_VERSION_UNAVAILABLE', 'This frame revision is no longer available.')
   return result
 }
@@ -46,7 +46,7 @@ export function reversalAvailability(database: DatabaseSync, frameId: string, re
   ).get(frameId, revision - 1)
   const personal = current?.author_id === actor && Boolean(previous)
   return {
-    undo: personal && (current?.operation === 'edit' || current?.operation === 'restore' || current?.operation === 'redo'),
+    undo: personal && (current?.operation === 'edit' || current?.operation === 'layer' || current?.operation === 'restore' || current?.operation === 'redo'),
     redo: personal && current?.operation === 'undo',
   }
 }

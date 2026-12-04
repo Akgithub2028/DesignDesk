@@ -42,6 +42,8 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
   const board = viewport.querySelector('.frame-board')
   const stage = viewport.querySelector('.frame-stage')
   const draw = viewport.querySelector('[data-draw-frame]')
+  const drawLayer = viewport.querySelector('[data-draw-layer]')
+  const layerKind = viewport.querySelector('[data-layer-kind]')
   const fit = viewport.querySelector('[data-fit-content]')
   const status = viewport.querySelector('[data-frame-status]')
   const selected = viewport.querySelector('[data-edit-frame]')
@@ -50,6 +52,12 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
   ghost.hidden = true
   ghost.setAttribute('aria-hidden', 'true')
   stage.append(ghost)
+
+  const svgNS = 'http://www.w3.org/2000/svg'
+  const graphicPreview = document.createElementNS(svgNS, 'svg')
+  graphicPreview.classList.add('graphic-gesture-preview')
+  graphicPreview.setAttribute('aria-hidden', 'true')
+  selected?.append(graphicPreview)
 
   const originX = Number(stage.dataset.originX)
   const originY = Number(stage.dataset.originY)
@@ -77,6 +85,7 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     const id = gesture.id
     gesture = undefined
     ghost.hidden = true
+    graphicPreview.replaceChildren()
     if (board.hasPointerCapture(id)) board.releasePointerCapture(id)
   }
 
@@ -84,6 +93,7 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     if (busy) return
     cancel()
     const enable = draw.getAttribute('aria-pressed') === 'false'
+    drawingLayer(false)
     if (enable) {
       viewport.querySelector('[data-pan][aria-pressed="true"], [data-measure][aria-pressed="true"]')?.click()
       board.focus({ preventScroll: true })
@@ -91,11 +101,27 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     drawing(enable)
     message(enable ? 'Drag on the canvas to draw a frame. Press Escape to cancel.' : '')
   })
+  function drawingLayer(enabled) {
+    drawLayer?.setAttribute('aria-pressed', String(enabled))
+    board.classList.toggle('is-drawing-layer', enabled)
+  }
+  drawLayer?.addEventListener('click', () => {
+    if (busy) return
+    cancel()
+    const enable = drawLayer.getAttribute('aria-pressed') === 'false'
+    drawing(false)
+    viewport.querySelector('[data-pan][aria-pressed="true"], [data-measure][aria-pressed="true"]')?.click()
+    drawingLayer(enable)
+    if (enable) board.focus({ preventScroll: true })
+    message(enable ? 'Drag inside the selected frame. Press Escape to cancel.' : '')
+  })
+
   for (const tool of viewport.querySelectorAll('[data-pan], [data-measure]')) {
     tool.addEventListener('click', () => {
-      if (draw.getAttribute('aria-pressed') === 'true') {
+      if (draw.getAttribute('aria-pressed') === 'true' || drawLayer?.getAttribute('aria-pressed') === 'true') {
         cancel()
         drawing(false)
+        drawingLayer(false)
         message('')
       }
     })
@@ -133,19 +159,52 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     })
   }
 
+  function framePoint(event, bounded = true) {
+    const world = point(event)
+    const [x, y, width, height, rotation] = selected.dataset.framePosition.split(',').map(Number)
+    const local = rotateVector(world.x - x - width / 2, world.y - y - height / 2, -rotation * Math.PI / 180)
+    const result = { x: local.x + width / 2, y: local.y + height / 2 }
+    return bounded ? { x: clampFrameValue(result.x, 0, width), y: clampFrameValue(result.y, 0, height) }
+      : { ...result, inside: result.x >= 0 && result.x <= width && result.y >= 0 && result.y <= height }
+  }
+
+  function graphicDraft(event) {
+    const end = framePoint(event)
+    const { kind, start, points } = gesture
+    if (kind === 'path') {
+      if (points.length >= 127) points.length = 127
+      return { kind, x: 0, y: 0, points: [...points, [end.x, end.y]] }
+    }
+    return { kind, x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
+      width: Math.max(1, Math.abs(end.x - start.x)), height: Math.max(1, Math.abs(end.y - start.y)) }
+  }
+
+  function previewLayer(draft) {
+    const { kind, x, y, width, height, points } = draft
+    const shape = document.createElementNS(svgNS, kind === 'path' ? 'polyline' : kind === 'ellipse' ? 'ellipse' : 'rect')
+    const attributes = kind === 'path' ? { points: points.map(point => point.join(',')).join(' '), fill: 'none' }
+      : kind === 'ellipse' ? { cx: x + width / 2, cy: y + height / 2, rx: width / 2, ry: height / 2 }
+        : { x, y, width, height }
+    for (const [attribute, value] of Object.entries(attributes)) shape.setAttribute(attribute, String(value))
+    graphicPreview.replaceChildren(shape)
+  }
+
   board.addEventListener('pointerdown', event => {
     if (event.button !== 0 || gesture || busy || board.matches('.is-panning, .is-measuring')) return
     const handle = event.target.closest('[data-frame-handle]')
-    const tool = handle?.dataset.frameHandle ?? (draw.getAttribute('aria-pressed') === 'true' ? 'draw' : null)
+    const addingLayer = drawLayer?.getAttribute('aria-pressed') === 'true'
+    const tool = addingLayer ? 'layer' : handle?.dataset.frameHandle ?? (draw.getAttribute('aria-pressed') === 'true' ? 'draw' : null)
     if (!tool || (!handle && event.target.closest('a'))) return
-    const start = point(event)
+    const start = tool === 'layer' ? framePoint(event, false) : point(event)
+    if (tool === 'layer' && !start.inside) return
     let initial = { ...start, width: 0, height: 0, rotation: 0 }
     if (handle) {
       const [x, y, width, height, rotation] = selected.dataset.framePosition.split(',').map(Number)
       initial = { x, y, width, height, rotation }
     }
     gesture = { id: event.pointerId, start, initial, tool, changed: false,
-      clientX: event.clientX, clientY: event.clientY }
+      clientX: event.clientX, clientY: event.clientY,
+      kind: layerKind?.value, points: [[start.x, start.y]] }
     event.preventDefault()
     board.focus({ preventScroll: true })
     board.setPointerCapture(event.pointerId)
@@ -166,6 +225,12 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     if (gesture?.id !== event.pointerId) return
     if (!gesture.changed && Math.hypot(event.clientX - gesture.clientX, event.clientY - gesture.clientY) < 3) return
     gesture.changed = true
+    if (gesture.tool === 'layer') {
+      const layer = graphicDraft(event)
+      if (layer.kind === 'path') gesture.points = layer.points
+      previewLayer(layer)
+      return
+    }
     const { x, y, width, height, rotation } = draft(event)
     ghost.hidden = false
     ghost.style.left = (x + originX) + 'px'
@@ -181,10 +246,13 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     const inside = event.clientX >= box.left && event.clientX < box.left + board.clientWidth &&
       event.clientY >= box.top && event.clientY < box.top + board.clientHeight
     const tool = gesture.tool
-    const fields = gesture.changed && inside ? draft(event) : null
+    const fields = gesture.changed && inside ? (tool === 'layer' ? graphicDraft(event) : draft(event)) : null
     cancel()
     if (!fields) return
-    if (tool === 'draw') {
+    if (tool === 'layer') {
+      drawingLayer(false)
+      void editFrame({ action: 'layer', operation: 'add', name: `New ${fields.kind === 'rect' ? 'rectangle' : fields.kind}`, ...fields })
+    } else if (tool === 'draw') {
       drawing(false)
       void saveFrame({ action: 'create', page: viewport.dataset.framePage, title: 'Untitled frame', ...fields })
     } else if (tool === 'move') {
@@ -202,8 +270,9 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
   board.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return
     cancel()
-    if (draw.getAttribute('aria-pressed') === 'true') {
+    if (draw.getAttribute('aria-pressed') === 'true' || drawLayer?.getAttribute('aria-pressed') === 'true') {
       drawing(false)
+      drawingLayer(false)
       message('')
     }
   })
@@ -211,6 +280,7 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
   fit?.addEventListener('click', () => {
     if (gesture || busy) return
     drawing(false)
+    drawingLayer(false)
     busy = true
     message('Measuring frame content…')
     const preview = selected.querySelector('iframe')
@@ -252,5 +322,11 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
 
     window.addEventListener('message', measured)
     viewport.append(probe)
+  })
+}
+
+for (const form of document.querySelectorAll('[data-group-form]')) {
+  form.addEventListener('submit', () => {
+    form.elements.namedItem('layers').value = [...form.querySelectorAll('[data-group-layer]:checked')].map(input => input.value).join(',')
   })
 }

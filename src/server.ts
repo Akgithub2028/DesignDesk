@@ -617,7 +617,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
             const revision = url.searchParams.get('revision')
             const design = revision === null ? frame : canvases.version(account.id, canvasId!, frameId, revision)
             const nonce = url.searchParams.get('measure') === '1' ? randomBytes(18).toString('base64') : undefined
-            const document = framePreview(design.source, design.fill, nonce)
+            const document = framePreview(design.source, design.fill, design.layer_document, nonce)
             const sandbox = nonce ? `sandbox allow-scripts; script-src 'nonce-${nonce}'` : 'sandbox'
             response.writeHead(200, {
               'content-type': 'text/html; charset=utf-8',

@@ -1,3 +1,5 @@
+import { frameLayers } from './layers.js'
+import type { Layer } from './layers.js'
 import type { Guide } from './guides.js'
 import type { Frame, FrameSummary } from './frames.js'
 import type { Publication } from './gallery.js'
@@ -382,6 +384,50 @@ function frameControls(canvasId: string, active: Page, pages: Page[], frame?: Fr
   </section>`
 }
 
+function frameLayerPanel(canvasId: string, frame: Frame, editable: boolean) {
+  const layers = frameLayers(frame.layer_document)
+  const path = `/canvas/${canvasId}/frames`
+  const hidden = `<input type="hidden" name="action" value="layer"><input type="hidden" name="frame" value="${frame.id}">
+    <input type="hidden" name="revision" value="${frame.revision}">`
+  const form = (content: string, extra = '') => `<form method="post" action="${path}"${extra}>${hidden}${content}</form>`
+  const numberField = (key: string, title: string, value: number) =>
+    `<label>${title}<input name="${key}" type="number" step="any" value="${value}" required></label>`
+  function list(nodes: Layer[]): string {
+    return `<ul class="layer-list">${nodes.map(layer => `<li><details><summary>${escape(layer.name)} · ${layer.kind}</summary>
+      ${editable ? form(`<input type="hidden" name="layer" value="${layer.id}">
+        <label>Layer name<input name="name" value="${escape(layer.name)}" maxlength="120" required></label>
+        ${layer.kind !== 'group' ? `<div class="frame-geometry">
+          ${numberField('x', 'Layer X', layer.x)}${numberField('y', 'Layer Y', layer.y)}
+          <label>Layer fill<input name="fill" value="${layer.fill}" required></label>
+          ${layer.kind === 'rect' || layer.kind === 'ellipse'
+            ? numberField('width', 'Layer width', layer.width) + numberField('height', 'Layer height', layer.height)
+            : ''}</div>` : ''}
+        ${layer.kind === 'path' ? `<label>Path points<textarea name="points" rows="4" required>${layer.points.map(point => point.join(',')).join('\n')}</textarea></label>
+          <label>Path stroke<input name="stroke" value="${layer.stroke}" required></label>
+          <label>Path closure<select name="closed"><option value="off">Open</option><option value="on"${layer.closed ? ' selected' : ''}>Closed</option></select></label>` : ''}
+        ${layer.kind === 'text' ? `<label>Layer text<textarea name="text" maxlength="2000">${escape(layer.text)}</textarea></label>
+          ${numberField('size', 'Text size', layer.size)}` : ''}
+        <div class="page-order">
+          <button name="operation" value="edit">Save layer</button>
+          <button name="operation" value="raise" formnovalidate>Bring forward</button>
+          <button name="operation" value="lower" formnovalidate>Send backward</button>
+          ${layer.kind === 'group' ? '<button name="operation" value="ungroup">Ungroup</button>' : ''}
+          <button name="operation" value="delete" formnovalidate>Delete layer</button>
+        </div>`) : ''}
+      ${layer.kind === 'group' ? list(layer.children) : ''}
+    </details></li>`).join('')}</ul>`
+  }
+  return `<section class="canvas-access frame-controls"><h2>Frame layers</h2>
+    ${editable ? form(`<label>New layer type<select name="kind">
+      <option value="rect">Rectangle</option><option value="ellipse">Ellipse</option><option value="text">Text</option>
+      </select></label><button name="operation" value="add">Add layer</button>`) : ''}
+    ${editable && layers.length >= 2 ? form(`<input type="hidden" name="layers">
+      <fieldset><legend>Group layers</legend>${layers.map(layer => `<label><input type="checkbox" data-group-layer value="${layer.id}"> ${escape(layer.name)}</label>`).join('')}</fieldset>
+      <button name="operation" value="group">Group selected layers</button>`, ' data-group-form') : ''}
+    ${layers.length ? list(layers) : '<p>No graphic layers yet.</p>'}
+  </section>`
+}
+
 function frameReview(canvasId: string, frame: Frame, history: { revision: number, timestamp: number,
   operation: string, author: string | null }[], editable: boolean, reversals?: { undo: boolean, redo: boolean }) {
   const path = `/canvas/${canvasId}/frames`
@@ -426,7 +472,13 @@ function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummar
       <button type="button" data-pan aria-pressed="false">Pan</button>
       <button type="button" data-measure aria-pressed="false">Measure</button>
       ${editable ? '<button type="button" data-draw-frame aria-pressed="false">Draw frame</button>' : ''}
-      ${canTransform ? '<button type="button" data-fit-content>Fit to content</button>' : ''}
+      ${canTransform ? `<button type="button" data-fit-content>Fit to content</button>
+        <label class="sr-only" for="drawing-kind">Graphic type</label>
+        <select id="drawing-kind" data-layer-kind>
+          <option value="rect">Rectangle</option><option value="ellipse">Ellipse</option>
+          <option value="path">Path</option><option value="text">Text</option>
+        </select>
+        <button type="button" data-draw-layer aria-pressed="false">Draw graphic</button>` : ''}
     </div>
     ${editable ? '<p data-frame-status role="status" hidden></p>' : ''}
     <div class="viewport-layout">
@@ -515,6 +567,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame, editable)}
     ${editable && active && typeof options.pageRevision === 'number' ? guideTools(canvas.id, active, options.pageRevision, guides) : ''}
     ${editable && active ? frameControls(canvas.id, active, canvas.pages, options.selectedFrame) : ''}
+    ${options.selectedFrame ? frameLayerPanel(canvas.id, options.selectedFrame, editable && !options.selectedFrame.locked) : ''}
     ${options.selectedFrame ? frameReview(canvas.id, options.selectedFrame, options.history ?? [], editable, options.reversals) : ''}
     ${typeof options.pageRevision === 'number' && editable
       ? pageTools(canvas.id, canvas.pages, active, options.pageRevision) : ''}

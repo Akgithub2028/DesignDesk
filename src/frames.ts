@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { frameVersion, recordFrameVersion, reversalVersion } from './frame-history.js'
 import { snapCoordinate } from './guides.js'
+import { changeLayerDocument, copyLayerDocument, frameLayers } from './layers.js'
 import { RequestError } from './http.js'
 
 export type Frame = {
@@ -15,6 +16,7 @@ export type Frame = {
   rotation: number
   fill: string
   source: string
+  layer_document: string
   hidden: number
   locked: number
   locked_by: string | null
@@ -23,7 +25,7 @@ export type Frame = {
   approved_revision: number | null
   approved_by: string | null
 }
-export type FrameSummary = Omit<Frame, 'source' | 'locked_by'>
+export type FrameSummary = Omit<Frame, 'source' | 'locked_by' | 'layer_document'>
 
 const sourceLimit = 24 * 1024
 const frameCapacity = 100
@@ -41,7 +43,7 @@ function requirePage(database: DatabaseSync, canvas: string, input: unknown) {
 }
 
 export function getFrame(database: DatabaseSync, canvas: string, frame: string) {
-  const result = database.prepare(`SELECT ${summary}, source, locked_by FROM frames WHERE canvas_id = ? AND id = ?`)
+  const result = database.prepare(`SELECT ${summary}, source, locked_by, layer_document FROM frames WHERE canvas_id = ? AND id = ?`)
     .get(canvas, frame) as Frame | undefined
   if (!result) throw unavailable()
   return result
@@ -90,19 +92,19 @@ function readDesign(fields: Record<string, unknown>, previous?: Frame) {
   }
 }
 
-function insertFrame(database: DatabaseSync, id: string, canvas: string, page: string, design: ReturnType<typeof readDesign>, hidden = 0) {
+function insertFrame(database: DatabaseSync, id: string, canvas: string, page: string, design: ReturnType<typeof readDesign>, hidden = 0, layers = '[]') {
   database.prepare(`
-    INSERT INTO frames (id, canvas_id, page_id, title, x, y, width, height, rotation, fill, source, hidden)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, canvas, page, design.title, design.x, design.y, design.width, design.height, design.rotation, design.fill, design.source, hidden)
+    INSERT INTO frames (id, canvas_id, page_id, title, x, y, width, height, rotation, fill, source, hidden, layer_document)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, canvas, page, design.title, design.x, design.y, design.width, design.height, design.rotation, design.fill, design.source, hidden, layers)
 }
 
 export function copyPageFrames(database: DatabaseSync, from: string, sourcePage: string, to: string, targetPage: string) {
-  const original = database.prepare(`SELECT ${summary}, source FROM frames WHERE canvas_id = ? AND page_id = ? ORDER BY rowid`)
+  const original = database.prepare(`SELECT ${summary}, source, layer_document FROM frames WHERE canvas_id = ? AND page_id = ? ORDER BY rowid`)
     .all(from, sourcePage) as Frame[]
   for (const frame of original) {
     const id = randomUUID()
-    insertFrame(database, id, to, targetPage, frame, frame.hidden)
+    insertFrame(database, id, to, targetPage, frame, frame.hidden, copyLayerDocument(frameLayers(frame.layer_document)))
     recordFrameVersion(database, id, null, 'copy')
   }
 }
@@ -143,13 +145,21 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
   }
 
   switch (action) {
+    case 'layer': {
+      const changed = changeLayerDocument(frame.layer_document, fields)
+      if (changed === frame.layer_document) return { frame, page: frame.page_id }
+      database.prepare(`
+        UPDATE frames SET layer_document = ?, approval = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?
+      `).run(changed, nextApproval(frame, { ...frame, layer_document: changed }), canvas, frame.id)
+      break
+    }
     case 'edit': {
       const data = readDesign(fields, frame)
       if (fields.snap === true || fields.snap === 'on') {
         if (fields.x !== undefined) data.x = snapCoordinate(database, canvas, frame.page_id, 'x', data.x)
         if (fields.y !== undefined) data.y = snapCoordinate(database, canvas, frame.page_id, 'y', data.y)
       }
-      const approval = nextApproval(frame, data)
+      const approval = nextApproval(frame, { ...data, layer_document: frame.layer_document })
       database.prepare(`
         UPDATE frames SET title = ?, x = ?, y = ?, width = ?, height = ?, rotation = ?, fill = ?, source = ?,
           approval = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?
@@ -168,18 +178,18 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
     case 'redo': {
       const version = reversalVersion(database, frame.id, frame.revision, actor, action)
       database.prepare(`
-        UPDATE frames SET title = ?, x = ?, y = ?, source = ?, width = ?, height = ?, rotation = ?, fill = ?,
+        UPDATE frames SET title = ?, x = ?, y = ?, source = ?, width = ?, height = ?, rotation = ?, fill = ?, layer_document = ?,
           approval = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?
       `).run(version.title, version.x, version.y, version.source, version.width, version.height, version.rotation,
-        version.fill, nextApproval(frame, version), canvas, frame.id)
+        version.fill, version.layer_document, nextApproval(frame, version), canvas, frame.id)
       break
     }
     case 'restore': {
       const restored = frameVersion(database, frame.id, fields.version)
       database.prepare(`
-        UPDATE frames SET source = ?, width = ?, height = ?, rotation = ?, fill = ?, approval = ?,
+        UPDATE frames SET source = ?, width = ?, height = ?, rotation = ?, fill = ?, layer_document = ?, approval = ?,
           revision = revision + 1 WHERE canvas_id = ? AND id = ?
-      `).run(restored.source, restored.width, restored.height, restored.rotation, restored.fill,
+      `).run(restored.source, restored.width, restored.height, restored.rotation, restored.fill, restored.layer_document,
         nextApproval(frame, restored), canvas, frame.id)
       break
     }
@@ -218,8 +228,8 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
   return { frame: result, page: result.page_id }
 }
 
-function nextApproval(frame: Frame, design: Pick<Frame, 'source' | 'width' | 'height' | 'rotation' | 'fill'>) {
-  const changed = design.source !== frame.source || design.width !== frame.width || design.height !== frame.height ||
+function nextApproval(frame: Frame, design: Pick<Frame, 'source' | 'width' | 'height' | 'rotation' | 'fill' | 'layer_document'>) {
+  const changed = design.layer_document !== frame.layer_document || design.source !== frame.source || design.width !== frame.width || design.height !== frame.height ||
     design.rotation !== frame.rotation || design.fill !== frame.fill
   return changed && frame.approval === 'approved' ? 'needs-review' : frame.approval
 }
