@@ -144,3 +144,9 @@ Set `MODEL_KEYRING` through protected configuration to a JSON object with `activ
 Enable HTTPS egress only as needed to `api.openai.com` and `api.anthropic.com`. Use the platform's trusted proxy configuration where required. Users connect their own provider keys from **Account → Model accounts** and explicitly choose the hosted runner for a task. The app sends the brief, selected context and attached PNGs to that provider. Usage remains on the selected provider account. With no keyring, local workers and manual editing remain available.
 
 Review provider access, supported models, usage terms and real test credentials before enabling hosted model runs for a deployment. The account page displays usage reported by parsed provider responses. Use the provider's account for billing totals and for incidents where a request completed remotely after a timeout.
+
+### Optional account integrations
+
+Set a separate 32-byte hexadecimal `INTEGRATION_KEY` and the chosen provider's client ID and secret. Store the encryption key outside database backups. Configure GitHub's exact callback as `APP_ORIGIN/auth/integrations/github/callback` and Linear's as `APP_ORIGIN/auth/integrations/linear/callback`, substituting the deployed origin.
+
+The app needs HTTPS access to `github.com` and `api.github.com` for GitHub or `api.linear.app` for Linear. The browser also needs access to the provider's consent page. GitHub consent requests `read:user` and Linear consent requests `read`. Account integrations do not grant DesignDesk sign-in or canvas access. Disconnect clears the local credential and pending consent. Revoke the grant at the provider as well if provider-side revocation is needed. Expired connections can be reauthorized from **Provider connections**.

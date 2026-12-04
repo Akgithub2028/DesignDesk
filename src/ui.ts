@@ -3,6 +3,7 @@ import { taskSpecialists } from './task-context.js'
 import type { taskSkills } from './task-context.js'
 import { modelProviders } from './model-accounts.js'
 import type { createModelAccounts } from './model-accounts.js'
+import type { createIntegrations } from './integrations.js'
 import type { createDesignTasks } from './design-tasks.js'
 import type { memoryHistory, readMemory } from './design-memory.js'
 import type { listMedia } from './frame-media.js'
@@ -79,9 +80,24 @@ export function authPage(options: {
   </div>`)
 }
 
+export function integrationsPage(name: string, connections: ReturnType<ReturnType<typeof createIntegrations>['list']>) {
+  return shell('Provider connections', name, `<main id="main" class="gallery">
+    <h1>Provider connections</h1><a href="/account">Back to account</a>
+    ${connections.map(item => `<section class="canvas-access"><h2>${escape(item.label)}</h2>
+      <p>${item.connected && item.account ? `Connected as ${escape(item.account.name)}${item.account.workspace ? ` · ${escape(item.account.workspace)}` : ''}`
+        : item.enabled ? item.account ? 'Reconnect to restore access.' : 'Disconnected.' : 'Unavailable on this instance.'}</p>
+      ${item.enabled || item.account ? `<form method="post" action="/account/integrations">
+        <input type="hidden" name="provider" value="${item.provider}">
+        ${item.enabled ? `<button name="action" value="connect">${item.connected ? 'Connect a different account' : 'Connect'}</button>` : ''}
+        ${item.account ? '<button name="action" value="disconnect">Disconnect</button>' : ''}
+      </form>` : ''}</section>`).join('')}
+  </main>`)
+}
+
 export function identityPage(name: string, email: string, hasAvatar: boolean, canUseOidc: boolean, canChangeEmail: boolean, sent: boolean, canDigest = false, digest = false) {
   return html('Account', `<header class="topbar">${brand}</header>
     <main id="main" class="auth-form"><h1>Account</h1><p>${escape(email)}</p><a href="/account/models">Model accounts</a>
+    <a href="/account/integrations">Provider connections</a>
     <form method="post" action="/account">
       <input type="hidden" name="action" value="profile">
       <label>Name<input name="name" value="${escape(name)}" maxlength="80" required></label>

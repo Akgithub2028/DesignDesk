@@ -665,6 +665,28 @@ const migrations = [
     grant_id TEXT PRIMARY KEY REFERENCES agent_grants(id) ON DELETE CASCADE,
     seen_at INTEGER NOT NULL
   ) STRICT;`,
+  `CREATE TABLE integration_attempts (
+    state TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    binding TEXT NOT NULL,
+    verifier TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    claimed INTEGER NOT NULL DEFAULT 0 CHECK(claimed IN (0, 1)),
+    UNIQUE(account_id, provider)
+  ) STRICT;
+  CREATE INDEX integration_attempt_expiry ON integration_attempts(expires_at);
+  CREATE TABLE integration_connections (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    remote_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    workspace TEXT,
+    credential BLOB NOT NULL,
+    expires_at INTEGER,
+    UNIQUE(account_id, provider)
+  ) STRICT;`,
 ]
 
 export function writeTransaction<T>(database: DatabaseSync, work: () => T) {

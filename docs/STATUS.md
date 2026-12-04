@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · M5 provider connection lifecycle
+
+- **AI-05 #50** merged in PR #131 after verification and production-package CI passed. GitHub closed the issue.
+- **INT-01 #58** adds account-scoped GitHub and Linear OAuth consent, single-use session-bound callbacks, protected token storage, provider profile checks and disconnect. The HTTP fixture verifies a different account and browser session cannot use the callback, a cross-provider replay is rejected, and disconnect cancels in-flight consent and removes profile access.
+- **Verification** lint, type check and all 41 Node tests passed with controlled provider responses. Live consent requires authorized OAuth clients and outbound access. Provider-specific delegation and repository import have separate issues.
+
 ## 4 December 2026 · M5 local desktop runner
 
 - **AI-05 #50** adds a runnable desktop worker command and canvas-scoped online status. The runner verifies the current lease while a local process produces checkpoints and completes the task. Native desktop shell and signed distribution remain with CLI-02 #55.

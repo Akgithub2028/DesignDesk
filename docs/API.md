@@ -233,3 +233,9 @@ For interactive discovery, run `login`, open the verification URL and enter the 
 The project link contains identifiers, the source path and the last successful linked pull or push revision. It contains no credentials. With a linked frame and file, `pull`, `diff` and `push` can infer the frame and file. A linked push can also infer its base revision. Keep `DESIGNDESK_URL` set explicitly so a project file cannot choose where the CLI sends credentials. The CLI protects existing output files. If the command returns `linkUpdated: false`, the remote operation succeeded but the local revision could not be recorded. Check the result revision before the next push.
 
 The CLI writes a JSON result on stdout or a JSON error on stderr. Device login prints the verification URL and user code to stderr while waiting. Exit codes distinguish invalid input or a file error (2), authorization (3), unavailable frame (4), revision or lock conflict (5), timeout (6), service unavailability (7) and other service errors (8). `--timeout` takes milliseconds and defaults to 10000, or 300000 for device login. After a timeout, check the saved revision before retrying a write.
+
+## Account integration connections
+
+`GET /api/v1/integrations` lists configured providers, connected account metadata and currently available actions. `POST` with `{action:"connect", provider:"github"}` or `provider:"linear"` returns the browser consent destination. Complete consent using the same signed-in browser session. The callback is single-use and expires after five minutes.
+
+`GET /api/v1/integrations/:provider/profile` verifies and returns the current provider profile. `POST /api/v1/integrations` with `{action:"disconnect", provider}` deletes the local credential and disables provider actions for that account. Callback codes and access tokens are not returned by the API.

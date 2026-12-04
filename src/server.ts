@@ -2,8 +2,9 @@ import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-m
 import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
 import { createAgentOAuth } from './agent-oauth.js'
 import { createDesignTasks } from './design-tasks.js'
-import { agentConnectionsPage, agentConsentPage, automationsPage, captureConnectionsPage, designSkillsPage, designTasksPage, modelAccountsPage, storybookPage, websiteCapturePage, webhooksPage } from './ui.js'
+import { agentConnectionsPage, agentConsentPage, automationsPage, captureConnectionsPage, designSkillsPage, designTasksPage, integrationsPage, modelAccountsPage, storybookPage, websiteCapturePage, webhooksPage } from './ui.js'
 import { createAutomations } from './automations.js'
+import { createIntegrations } from './integrations.js'
 import { createCaptureSync } from './capture-sync.js'
 import { createWebhooks } from './webhooks.js'
 import type { WebhookSend } from './webhooks.js'
@@ -119,9 +120,11 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   shutdown?: AbortSignal, sendDigest?: SendDigest, downloadAsset?: DownloadAsset, fetchModelProvider?: typeof fetch,
   downloadWebsite?: DownloadWebsite,
   sendWebhook?: WebhookSend,
+  fetchIntegrationProvider?: typeof fetch,
 } = {}) {
   const nativeAuth = createNativeAuth(database, options.now)
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
+  const integrations = createIntegrations(database, config.integrations, () => config.origin, options.fetchIntegrationProvider, options.now)
   const profiles = createProfiles(database, config, options.now)
   const experience = createExperience(database)
   const accounts = createAccounts(database, config, options.now)
@@ -461,6 +464,49 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         if (!(error instanceof RequestError)) throw error
         return html(response, nativeSignInPage(account.email, false, error.message), error.status)
       }
+    }
+
+    const integrationCallback = /^\/auth\/integrations\/([a-z]+)\/callback$/.exec(path)
+    if (integrationCallback && method === 'GET') {
+      try {
+        if (!account || !token) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in before starting provider consent.')
+        await integrations.complete({ account: account.id, token }, integrationCallback[1], url.searchParams,
+          () => accounts.find(token)?.id === account.id)
+        response.setHeader('location', '/account/integrations')
+        return send(response, 303, 'text/plain', '', 'no-referrer')
+      } catch (failure) {
+        if (!(failure instanceof RequestError)) console.error(JSON.stringify({ event: 'integration_callback_failed' }))
+        return send(response, failure instanceof RequestError ? failure.status : 500, 'text/html',
+          errorPage('Provider connection unsuccessful', failure instanceof RequestError ? failure.message : 'Start provider consent again.'), 'no-referrer')
+      }
+    }
+
+    if ((path === '/account/integrations' || path === '/api/v1/integrations') && (post || method === 'GET')) {
+      if (!account || !token) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage integrations.')
+      if (!post) {
+        const connections = integrations.list(account.id)
+        return api ? json(response, 200, { connections }) : html(response, integrationsPage(account.name, connections))
+      }
+      const fields = await readBody(request)
+      if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in again to manage integrations.')
+      if (fields.action === 'connect') {
+        const destination = integrations.start({ account: account.id, token }, fields.provider)
+        if (api) return json(response, 200, { destination })
+        response.setHeader('location', destination)
+        return send(response, 303, 'text/plain', '', 'no-referrer')
+      }
+      if (fields.action === 'disconnect') {
+        integrations.disconnect(account.id, fields.provider)
+        return api ? json(response, 200, { disconnected: true }) : redirect(response, '/account/integrations')
+      }
+      throw new RequestError(422, 'INVALID_INTEGRATION_ACTION', 'Choose whether to connect or disconnect the provider.')
+    }
+
+    const integrationProfile = /^\/api\/v1\/integrations\/([a-z]+)\/profile$/.exec(path)
+    if (integrationProfile && method === 'GET') {
+      if (!account || !token) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access the provider.')
+      return json(response, 200, { profile: await integrations.profile(account.id, integrationProfile[1],
+        () => accounts.find(token)?.id === account.id) })
     }
 
     if ((path === '/account/models' || path === '/api/v1/model-accounts') && (post || method === 'GET')) {

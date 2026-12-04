@@ -1,6 +1,7 @@
 import { readAgentOAuthClients } from './agent-oauth.js'
 import { readAssetHosts } from './asset-import.js'
 import { readModelKeyring } from './model-accounts.js'
+import { readIntegrationConfig } from './integrations.js'
 import { isAbsolute } from 'node:path'
 
 function readMailConfig(values: NodeJS.ProcessEnv, production: boolean) {
@@ -103,6 +104,7 @@ export function readConfig(values: NodeJS.ProcessEnv) {
   return {
     mail,
     oidc: readOidcConfig(values),
+    integrations: readIntegrationConfig(values),
     agentOAuthClients: readAgentOAuthClients(values.AGENT_OAUTH_CLIENTS),
     host: values.HOST ?? '127.0.0.1',
     port,
