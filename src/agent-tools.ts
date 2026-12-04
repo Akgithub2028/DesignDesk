@@ -38,7 +38,14 @@ const taskTools = [{
   name: 'complete_design_task',
   description: 'Create the requested draft frames on the task’s original page and complete its active lease.',
   inputSchema: { type: 'object', additionalProperties: false, required: ['task', 'lease', 'designs'],
-    properties: { ...taskLease, designs: { type: 'array', minItems: 1, maxItems: 3, items: draftSchema } } },
+    properties: { ...taskLease, designs: { type: 'array', minItems: 1, maxItems: 3, items: draftSchema },
+      guidance: { type: 'array', maxItems: 3, items: { type: 'object', required: ['text'], additionalProperties: false,
+        properties: { text: { type: 'string', maxLength: 1000 }, draft: { type: 'integer', minimum: 1, maximum: 3 } } } } } },
+}, {
+  name: 'advance_design_pipeline',
+  description: 'Complete the current specialist step and receive the next specialist and authorized context. Send only a concise design handoff, without private reasoning.',
+  inputSchema: { type: 'object', additionalProperties: false, required: ['task', 'lease', 'step', 'handoff'],
+    properties: { ...taskLease, step: { type: 'integer', minimum: 0, maximum: 2 }, handoff: { type: 'string', maxLength: 2000 } } },
 }, {
   name: 'fail_design_task',
   description: 'End the active task without creating frames and show an actionable failure to the requester.',
@@ -71,6 +78,7 @@ const taskTools = [{
 const taskActions = new Map<string, WorkerAction>([
   ['claim_design_task', 'claim'], ['complete_design_task', 'complete'], ['fail_design_task', 'fail'],
   ['checkpoint_design_task', 'checkpoint'], ['claim_design_feedback', 'feedback'], ['answer_design_feedback', 'answer'],
+  ['advance_design_pipeline', 'advance'],
 ] as const)
 
 function object(value: unknown) {

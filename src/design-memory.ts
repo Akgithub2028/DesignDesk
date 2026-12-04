@@ -34,7 +34,7 @@ export function guideMarkdown(memory: Memory) {
 }
 export function editMemory(database: DatabaseSync, canvas: Canvas, actor: { id: string, name: string }, fields: Record<string, unknown>) {
   if (canvas.role !== 'owner' && canvas.role !== 'edit') throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot change design memory.')
-  database.exec('BEGIN IMMEDIATE')
+  database.exec('SAVEPOINT edit_memory')
   try {
     const memory = readMemory(database, canvas)
     if (fields.revision !== memory.revision && fields.revision !== String(memory.revision)) {
@@ -89,10 +89,10 @@ export function editMemory(database: DatabaseSync, canvas: Canvas, actor: { id: 
     database.prepare('INSERT INTO design_memory_changes VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(canvas.id, memory.revision, actor.name, action, Date.now(), memory.title, guideMarkdown(memory))
     database.prepare('DELETE FROM design_memory_changes WHERE canvas_id = ? AND revision <= ?').run(canvas.id, memory.revision - 30)
-    database.exec('COMMIT')
+    database.exec('RELEASE edit_memory')
     return memory
   } catch (error) {
-    database.exec('ROLLBACK')
+    database.exec('ROLLBACK TO edit_memory; RELEASE edit_memory')
     throw error
   }
 }

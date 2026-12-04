@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 scoped specialist pipelines and skills
+
+- **AI-02 #42** adds personal and canvas skills, selected frame revisions and tokens, ordered specialist handoffs and opt-in suggestions for human review. Task-only leases still cannot read or edit unrelated canvases.
+- **Verification** the HTTP task fixture covers private skills, omission after skill edits, pinned frame revisions, out-of-order and repeated stage updates, pending-only guidance proposals and viewer denial. A Chromium smoke created a skill, queued a two-stage run and observed the active specialist.
+- **Resume** connect protected provider accounts under AI-04 #44. Live provider verification needs approved egress and an authorized test credential.
+
 ## 4 December 2026 · M5 live task progress and feedback
 
 - **AI-03 #43** adds lease-bound draft previews with visible stages. A checkpoint survives expiry or stop and the requester can save it as a frame on the original page. An explicit toggle shares live draft previews with signed-in canvas collaborators while keeping the task brief and feedback private.
