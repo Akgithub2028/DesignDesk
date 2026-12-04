@@ -368,6 +368,7 @@ test('Linear delegation checks the signature, actor and team and creates only on
   let sessionID = ''
   const activities = new Map<string, { type: string, body: string }>()
   let mutations = 0
+  let preflightFailures = 0
   const server = createApp(database, config, { now: () => clock, fetchIntegrationProvider: async (input, options) => {
     assert.equal(options?.redirect, 'error')
     const url = String(input)
@@ -380,6 +381,7 @@ test('Linear delegation checks the signature, actor and team and creates only on
     if (auth === 'Bearer ' + appToken) {
       if (query.startsWith('query DesignDeskSession')) {
         assert.equal(variables.id, sessionID)
+        if (preflightFailures++ === 0) return new Response(null, { status: 503 })
         return Response.json({ data: { viewer: { id: appUser, organization: { id: organization } },
           agentSession: { id: sessionID, appUser: { id: appUser }, issue: { id: issueID } } } })
       }
@@ -461,13 +463,17 @@ test('Linear delegation checks the signature, actor and team and creates only on
   assert.equal((await request('/api/v1/canvas/' + one.canvas, outsider)).status, 404)
   assert.equal((await (await request(route, outsider)).json()).recent.length, 0)
   assert.equal((await (await request(route, cookie)).json()).recent[0].task, one.task)
-  async function activityState(stage: string, state: string) {
+  async function activityState(stage: string, state: string, minimumAttempts = 1) {
     for (let attempt = 0; attempt < 70; attempt++) {
-      if (database.prepare('SELECT state FROM linear_activities WHERE stage = ?').get(stage)?.state === state) return
+      const activity = database.prepare('SELECT state, attempts FROM linear_activities WHERE stage = ?').get(stage)
+      if (activity?.state === state && Number(activity.attempts) >= minimumAttempts) return
       await delay(50)
     }
     assert.fail(`Linear activity ${stage} did not reach ${state}`)
   }
+  await activityState('queued', 'pending')
+  assert.equal(mutations, 0)
+  clock += 30_001
   await activityState('queued', 'sent')
   assert.equal(mutations, 1)
   const worker = await request('/api/v1/canvas/' + one.canvas + '/agent-connections', cookie,

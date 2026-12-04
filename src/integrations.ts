@@ -239,7 +239,8 @@ export function createIntegrations(database: DatabaseSync, config: ReturnType<ty
   }
 
   async function linearActivity(scope: { organization: string, app: string, session: string, issue: string, activity: string },
-    body: { type: 'thought' | 'response' | 'error', body: string } | undefined, current: () => boolean) {
+    write: { content: { type: 'thought' | 'response' | 'error', body: string }, reserve: () => boolean } | undefined,
+    current: () => boolean) {
     const token = config.linearAppToken
     if (!token) return false
     const request = (query: string, variables: Record<string, unknown>) => providerJson('https://api.linear.app/graphql', {
@@ -250,13 +251,14 @@ export function createIntegrations(database: DatabaseSync, config: ReturnType<ty
     const view = check?.data?.viewer, session = check?.data?.agentSession
     if (check?.errors || !current() || view?.id !== scope.app || view.organization?.id !== scope.organization ||
         session?.id !== scope.session || session.appUser?.id !== scope.app || session.issue?.id !== scope.issue) return false
-    if (!body) {
+    if (!write) {
       const result = await request('query DesignDeskActivity($id: String!) { agentActivity(id: $id) { id agentSession { id } } }', { id: scope.activity })
       return !result?.errors && result?.data?.agentActivity?.id === scope.activity &&
         result.data.agentActivity.agentSession?.id === scope.session
     }
+    if (!write.reserve()) return false
     const result = await request('mutation DesignDeskActivity($input: AgentActivityCreateInput!) { agentActivityCreate(input: $input) { success agentActivity { id } } }',
-      { input: { id: scope.activity, agentSessionId: scope.session, content: body } })
+      { input: { id: scope.activity, agentSessionId: scope.session, content: write.content } })
     return !result?.errors && result?.data?.agentActivityCreate?.success === true && result.data.agentActivityCreate.agentActivity?.id === scope.activity
   }
 

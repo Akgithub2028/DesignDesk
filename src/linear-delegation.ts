@@ -165,12 +165,17 @@ export function createLinearDelegation(database: DatabaseSync, config: ReturnTyp
         database.prepare("UPDATE linear_activities SET state = 'canceled' WHERE id = ?").run(job.id)
         return
       }
-      const reserved = database.prepare(`UPDATE linear_activities SET state = 'unconfirmed', attempts = attempts + 1, next_at = ?
+      const reserved = database.prepare(`UPDATE linear_activities SET attempts = attempts + 1, next_at = ?
         WHERE id = ? AND attempts = ?`).run(now() + 30_000, job.id, job.attempts)
       if (!reserved.changes) return
       const link = view(job).design
       const body = job.type === 'thought' ? 'DesignDesk queued a design task.'
         : job.type === 'response' ? 'DesignDesk saved the design.' : 'The DesignDesk task stopped or failed.'
+      const write = job.delivery_state === 'pending' ? {
+        content: { type: job.type, body: `${body} [Open DesignDesk](${link})` },
+        reserve: () => Boolean(database.prepare(`UPDATE linear_activities SET state = 'unconfirmed'
+          WHERE id = ? AND state = 'pending' AND attempts = ?`).run(job.id, job.attempts + 1).changes),
+      } : undefined
       let sent = false
       try {
         const authorized = await integrations.linearContext(job.account_id, { issue: job.issue_id }, current)
@@ -179,8 +184,7 @@ export function createLinearDelegation(database: DatabaseSync, config: ReturnTyp
           return
         }
         sent = await integrations.linearActivity({ organization: job.organization_id, app: job.app_user_id, session: job.session_id,
-          issue: job.issue_id, activity: job.id }, job.delivery_state === 'pending' ? { type: job.type, body: `${body} [Open DesignDesk](${link})` } : undefined,
-        current)
+          issue: job.issue_id, activity: job.id }, write, current)
       } catch (error) {
         if (!(error instanceof RequestError)) throw error
       }
