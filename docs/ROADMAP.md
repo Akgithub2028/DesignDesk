@@ -33,6 +33,8 @@ Automated design-memory distillation belongs to AI-02. Larger asset ingestion an
 
 Validated SVG and approved image URLs are available as private canvas media through IO-01. IO-02 places SVG and selected PDF pages as frames. The isolated renderer supports revision-bound PNG and PDF exports under IO-07 and static site capture under IO-03. CLI-04 opens a scoped MCP preview in the editor. OPS-02 adds bounded live image caching and durable SQLite media objects for the single-host target. CLI-03 tracks user-permitted browser-tab capture. See the tracker for provider and platform prerequisites.
 
+Repository-assisted screen import and exact-revision worker context are merged under IO-05 and IO-09. The [M5 verification status](STATUS.md#5-december-2026--m5-verification-status) tracks the remaining provider, native and pilot gates.
+
 ## Free production sequence
 
 1. The #8 package uses the OPS-01 storage and startup foundation. Local HTTPS, SSE, durable restart and backup/restore passed in Compose. Confirm free hosting eligibility, public TLS and replacement-host recovery before launch.
