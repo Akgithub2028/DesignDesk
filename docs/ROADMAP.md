@@ -17,14 +17,11 @@ This sequence is provisional until the specifications are available. No feature 
 
 M1 establishes a reproducible service, migrations and health checks. M2 starts with account entry and private resources, then adds explicit roles and policy transitions. M3 builds page and frame editing, revision preconditions, reconnect and collaboration on that foundation. M4 extends the editor and design systems. M5 adds provider adapters, file formats, native clients and bounded automation. M6 and M7 verify release risks and deployment separately. See the [handoff review](SPECIFICATION_REVIEW.md) and [tracker](../IMPLEMENTATION_TRACKER.md) for dependency cycles and exact feature assignments.
 
-## M3 implementation order
+## M3 core editor acceptance
 
-M3 currently builds on authorized canvas discovery, page lifecycle, frame documents, and saved frame review. The implementation tracker records which acceptance cases are complete.
+M3 covers discovery and canvas lifecycle, revision-checked canvas editing and personal undo, realtime updates and presence, pinned conversations and activity digests, frame review and replay, and authenticated prototype authoring and playback. The [implementation tracker](../IMPLEMENTATION_TRACKER.md) has the feature-level test evidence.
 
-1. Finish the spatial editor (CAN-03 and CAN-04), drawing and grouping (CAN-05), typography (CAN-06), and selection and clipboard workflows (CAN-07). Extend isolated rendering and confirm that nested content remains stable through edits and copying.
-2. Extend revision-aware undo (CAN-08) to pages, layers and guides. Verify concurrent edits, save acknowledgment and reconnect before adding transient presence and following (COL-02).
-3. Add anchored discussion, replies and notifications (COL-03 and COL-04), and finish history replay and approval handoff (CAN-09 and COL-05) as their stream and delivery dependencies are available.
-4. Build prototype authoring and authenticated playback (PRT-01 and PRT-02). Use the resulting prototype graph to complete the CAN-01 copy/remap edge case. Verify the complete journeys before closing M3.
+Agent replies to mentions and automated actions triggered by approval remain part of the M5 integrations. Live mail relay validation, public hosting and off-host recovery remain release work under M7.
 
 ## Free production sequence
 

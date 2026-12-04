@@ -15,7 +15,7 @@ Choose the stack via a documented architecture decision after reading the specs.
 
 ## Workflow and evidence
 - Keep one active issue per agent unless tasks are independent. Use Backlog, Ready, In progress, Testing, Review, Blocked and Done when board access exists. If inaccessible, use issue comments and docs/STATUS.md.
-- Use small truthful commits. Create a PR referencing the issue, summarize changes, tests actually executed and known limitations. Do not merge, deploy or publish a release without owner authorization.
+- Use Codex with codex@users.noreply.github.com as the author of Codex-created commits. Use small truthful commits. Create a PR referencing the issue, summarize changes, tests actually executed and known limitations. Do not merge, deploy or publish a release without owner authorization.
 - Run applicable lint, type checks, tests and production builds; do not fabricate results or mark mock integrations complete.
 - Mark Done only after acceptance checks pass and changes are merged; use a closing issue reference in the PR. A blocked issue must state its dependency and next action.
 - Update docs/STATUS.md with exact issue IDs, feature IDs, commands/results, blockers and next actionable work before ending each session. Update the traceability matrix with implementation and test evidence. If board and repository diverge, reconcile and disclose.

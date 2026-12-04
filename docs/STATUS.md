@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M3 core product acceptance
+
+- **#4 / M3** covers the editor, revision sync and stream ownership, discussion threads and digests, prototype playback, stream history replay and revision-bound approval. The final COL-03 slice adds board pins with explicit spatial coordinates or design anchors. Threads remain readable after the target disappears.
+- **Evidence** realtime and frame ownership landed in #96, threaded discussion in #98, prototypes and copy remapping in #99, digests in #100, and replay and batched approval in #101. The HTTP fixture checks canvas pins and verifies that guest HTML and event streams omit discussion content.
+- **Next milestone** M4 #5 covers onboarding, product appearance and the design system. Agent replies to mentions and approval-triggered automation remain under AI-01 #41 and AUT-01/AUT-02 #52/#53. Live SMTP and hosting remain release gates under #8.
+
 ## 4 December 2026 · Frame replay and batched approvals
 
 - **CAN-09 #28 and COL-05 #30** retain bounded stream checkpoints in saved frame history, provide a sandboxed step-by-step replay, and allow editors to approve or revoke up to 25 frames atomically. The handoff API rechecks that the exact requested revision is currently approved and settled. The external automation that consumes approvals remains under AUT-01 #52 and AUT-02 #53.

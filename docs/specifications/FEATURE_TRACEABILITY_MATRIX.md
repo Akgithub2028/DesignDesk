@@ -159,3 +159,5 @@ PRT-01, PRT-02 and CAN-01 have Chromium evidence for configured starts, nested o
 COL-04 uses a clock-controlled digest fixture to verify one message for multiple missed replies and suppression for self, read, revoked and opted-out recipients.
 
 CAN-09 and COL-05 HTTP evidence covers authorized stream checkpoint replay, atomic rejection of a stale approval batch, successful handoff for an approved revision, and handoff denial after a content change.
+
+COL-03 includes a spatial-pin fixture that verifies authorized board markup and omission of discussion content from guest HTML and event streams.
