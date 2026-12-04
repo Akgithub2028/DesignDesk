@@ -1131,7 +1131,32 @@ test('design task workers cannot double-claim or commit drafts after the request
   const pendingGuide = await send(guidance, owner, { operation: 'propose', revision: 1, text: 'Unreviewed private proposal' })
   assert.equal(pendingGuide.status, 200)
   assert.equal((await send(taskPath, owner, { action: 'queue', page, drafts: 1, brief: 'Invalid specialist', specialist: 'unknown' })).status, 422)
-  const first = await queue(1, [attachment], { specialist: 'accessibility', includeGuidance: true })
+  const skillsPath = path + '/design-skills'
+  const addSkill = { action: 'create', title: 'Review spacing', instructions: 'Use the agreed spacing scale.' }
+  assert.equal((await send(skillsPath, collaborator, { ...addSkill, scope: 'canvas' })).status, 403)
+  const { id: personal } = await (await send(skillsPath, owner, { ...addSkill, scope: 'account' })).json()
+  const { id: sharedSkill } = await (await send(skillsPath, owner, { ...addSkill, scope: 'canvas' })).json()
+  assert.ok(personal && sharedSkill)
+  const view = (await (await send(skillsPath, collaborator)).json()).skills
+  assert.deepEqual(view.map((skill: { id: string }) => skill.id), [sharedSkill])
+  assert.equal((await send(skillsPath, collaborator, { action: 'edit', id: personal, revision: 0, scope: 'account',
+    title: 'Mutated', instructions: 'Different advice' })).status, 409)
+  assert.equal((await send(taskPath, collaborator, { action: 'queue', page, drafts: 1, brief: 'Context', skills: [personal] })).status, 422)
+  const source = '<main>Example</main><p>Read a different canvas.</p>'
+  const { frame: referenceFrame } = await (await send(path + '/frames', owner, { action: 'create', page,
+    title: 'Reference', source })).json()
+  const { frame: foreignFrame } = await (await send('/api/v1/canvas/' + unrelated.id + '/frames', owner,
+    { action: 'create', page: unrelated.pages[0].id, title: 'Private frame', source: '<main>Private canvas material</main>' })).json()
+  assert.equal((await send(taskPath, owner, { action: 'queue', page, drafts: 1, brief: 'Foreign reference',
+    references: [foreignFrame.id] })).status, 404)
+  assert.equal((await send(path + '/design-system', owner, { operation: 'token', revision: 0,
+    name: 'surface', kind: 'color', value: '#efeedd' })).status, 200)
+  const first = await queue(1, [attachment], { specialist: 'accessibility', includeGuidance: true,
+    suggestGuidance: true, includeTokens: true, skills: [personal, sharedSkill], references: [referenceFrame.id], pipeline: ['copy', 'brand'] })
+  assert.equal((await send(path + '/frames', owner, { action: 'edit', frame: referenceFrame.id,
+    revision: referenceFrame.revision, source: '<main>Changed after queueing</main>' })).status, 200)
+  assert.equal((await send(skillsPath, owner, { ...addSkill, action: 'edit', id: personal, scope: 'account',
+    instructions: 'Changed after queueing', revision: 0 })).status, 200)
   assert.equal((await send(path + '/media', owner, { operation: 'remove', id: attachment })).status, 409)
   const workers = [await agent(owner, 'Worker A', true), await agent(owner, 'Worker B', true)]
   const ordinaryKey = await agent(owner, 'Frame only', false)
@@ -1151,6 +1176,13 @@ test('design task workers cannot double-claim or commit drafts after the request
   assert.equal(claimed.guidance.guide, 'Preserve a visible focus ring.')
   assert.equal(claimed.guidance.revision, 2)
   assert.doesNotMatch(JSON.stringify(claimed.guidance), /Unreviewed private proposal/)
+  assert.deepEqual(claimed.pipeline, ['accessibility', 'copy', 'brand'])
+  assert.equal(claimed.context.omittedSkills, 1)
+  assert.deepEqual(claimed.context.skills.map((skill: { id: string }) => skill.id), [sharedSkill])
+  assert.equal(claimed.context.references[0].source, source)
+  assert.deepEqual(claimed.context.tokens.values.map((item: { name: string, value: string }) => [item.name, item.value]),
+    [['surface', '#efeedd']])
+  assert.equal((await call(workers[winner]!, 'read_frame', { frame: foreignFrame.id })).code, 'AGENT_TASK_ONLY')
   const reference = { task: first, lease: claimed.lease, asset: attachment }
   const image = await invokeTaskTool(workers[winner]!, 'read_task_attachment', reference)
   assert.equal(image.content[0].mimeType, 'image/png')
@@ -1159,6 +1191,14 @@ test('design task workers cannot double-claim or commit drafts after the request
   assert.equal((await call(workers[winner]!, 'read_task_attachment', { ...reference, asset: otherAsset })).code, 'TASK_ATTACHMENT_UNAVAILABLE')
   const complete = { task: first, lease: claimed.lease, designs: [design] }
   assert.equal((await call(workers[1 - winner]!, tool.complete, complete)).code, 'DESIGN_TASK_STALE')
+  assert.equal((await call(workers[winner]!, tool.complete, complete)).code, 'INVALID_DESIGN_TASK')
+  const advance = { task: first, lease: claimed.lease, step: 0, handoff: 'Use semantically labeled controls.' }
+  assert.equal((await call(workers[winner]!, 'advance_design_pipeline', { ...advance, step: 1 })).code, 'DESIGN_TASK_STALE')
+  assert.equal((await call(workers[1 - winner]!, 'advance_design_pipeline', advance)).code, 'DESIGN_TASK_STALE')
+  assert.equal((await call(workers[winner]!, 'advance_design_pipeline', advance)).specialist, 'copy')
+  assert.equal((await call(workers[winner]!, 'advance_design_pipeline', advance)).specialist, 'copy')
+  const brand = await call(workers[winner]!, 'advance_design_pipeline', { ...advance, step: 1, handoff: 'Keep the labels short.' })
+  assert.deepEqual([brand.step, brand.specialist, brand.handoffs.length], [2, 'brand', 2])
   const feedback = { action: 'feedback', task: first, feedback: randomUUID(), message: 'Preserve the clear empty state.' }
   assert.equal((await send(taskPath, collaborator, feedback)).status, 404)
   const submitted = await Promise.all([send(taskPath, owner, feedback), send(taskPath, owner, feedback)])
@@ -1173,11 +1213,16 @@ test('design task workers cannot double-claim or commit drafts after the request
   assert.equal((await call(workers[winner]!, 'answer_design_feedback', answer)).answered, true)
   assert.equal((await call(workers[winner]!, 'answer_design_feedback', answer)).answered, true)
   assert.equal((await call(workers[winner]!, 'answer_design_feedback', { ...answer, message: 'Changed answer' })).code, 'DESIGN_TASK_STALE')
-  const result = await call(workers[winner]!, tool.complete, complete)
+  const result = await call(workers[winner]!, tool.complete, { ...complete, guidance: [{ text: 'Preserve the empty state.', draft: 1 }] })
   assert.equal(result.state, 'completed')
   const { frame } = await (await send(path + '/frames/' + result.frames[0], owner)).json()
   assert.equal(frame.page_id, page)
   assert.equal(frame.source, design.source)
+  const { memory } = await (await send(guidance, owner)).json()
+  const proposal = memory.proposals.find((entry: { text: string }) => entry.text === 'Preserve the empty state.')
+  assert.equal(proposal.decision, 'pending')
+  assert.equal(proposal.exemplar.frame, frame.id)
+  assert.doesNotMatch(await (await send(guidance + '?format=markdown', owner)).text(), /Preserve the empty state/)
   assert.equal((await call(workers[winner]!, tool.complete, complete)).code, 'DESIGN_TASK_STALE')
   assert.equal((await call(workers[winner]!, 'read_task_attachment', reference)).code, 'DESIGN_TASK_STALE')
   assert.equal((await send(path + '/media', owner, { operation: 'remove', id: attachment })).status, 200)
@@ -1246,7 +1291,7 @@ test('design task workers cannot double-claim or commit drafts after the request
   })
   assert.equal(invalid.code, 'INVALID_FRAME_NAME')
   const { frames } = await (await send(path + '/frames?page=' + page, owner)).json()
-  assert.equal(frames.length, 2)
+  assert.equal(frames.length, 3)
   const failed = await call(workers[0]!, tool.fail, { task: batch, lease: next.lease, message: 'The local provider was unavailable.' })
   assert.equal(failed.state, 'failed')
   const afterFailure = (await (await send(taskPath, owner)).json()).tasks
@@ -1259,6 +1304,10 @@ test('design task workers cannot double-claim or commit drafts after the request
   assert.equal(continuedTask.id, stopped)
   assert.deepEqual((await call(workers[0]!, 'claim_design_feedback', { task: stopped, lease: continuedTask.lease })).feedback,
     [{ id: followUp.feedback, body: followUp.message }])
+  assert.equal((await send(path + '/access', owner, { action: 'grant', role: 'view', email: 'task-editor@example.test' })).status, 200)
+  assert.deepEqual((await (await send(skillsPath, collaborator)).json()).skills, [])
+  assert.equal((await send(taskPath, collaborator, { action: 'queue', page, drafts: 1, brief: 'Viewer tries to queue' })).status, 403)
+  assert.equal((await call(otherAccount, tool.claim)).code, 'AGENT_TASK_REQUIRED')
 })
 
 test('frame CLI preserves both sides of a rename conflict and reports auth and timeout separately', async t => {

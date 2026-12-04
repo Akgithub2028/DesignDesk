@@ -2,7 +2,8 @@ import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-m
 import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
 import { createAgentOAuth } from './agent-oauth.js'
 import { createDesignTasks } from './design-tasks.js'
-import { agentConnectionsPage, agentConsentPage, designTasksPage } from './ui.js'
+import { agentConnectionsPage, agentConsentPage, designSkillsPage, designTasksPage } from './ui.js'
+import { editTaskSkill, taskSkills } from './task-context.js'
 import { getMedia, issueMediaTicket, listMedia, mediaExtension, mediaUploadLimit, removeMedia, renderMedia, saveMedia, setFrameMedia } from './frame-media.js'
 import { createAssetImporter } from './asset-import.js'
 import type { DownloadAsset } from './asset-import.js'
@@ -742,6 +743,21 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       })
       return response.end(framePreview(design.source, design.fill, '[]'))
     }
+    const skillRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/design-skills$/.exec(path)
+    if (skillRoute && (post || method === 'GET')) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage design skills.')
+      const id = skillRoute[1]!
+      if (post) {
+        const fields = await readBody(request, 16 * 1024)
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const skill = editTaskSkill(database, canvases.getSummary(account.id, id), account.id, fields)
+        return api ? json(response, fields.action === 'create' ? 201 : 200, skill) : redirect(response, '/canvas/' + id + '/design-skills')
+      }
+      const canvas = canvases.getSummary(account.id, id)
+      const skills = taskSkills(database, canvas.id, account.id)
+        .filter(skill => skill.scope === 'account' || canvas.role === 'owner' || canvas.role === 'edit')
+      return api ? json(response, 200, { skills }) : html(response, designSkillsPage(account.name, canvas, skills))
+    }
     const taskRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/design-tasks$/.exec(path)
     if (taskRoute && (post || method === 'GET')) {
       if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access your design tasks.')
@@ -750,14 +766,20 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         const fields = await readBody(request, 64 * 1024)
         if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
         const attachments = Object.keys(fields).filter(key => key.startsWith('image:')).map(key => key.slice(6))
-        const result = taskQueue.change(account.id, id, api ? fields : { ...fields, attachments })
+        const skills = Object.keys(fields).filter(key => key.startsWith('skill:')).map(key => key.slice(6))
+        const references = Object.keys(fields).filter(key => key.startsWith('context-frame:')).map(key => key.slice(14))
+        const pipeline = [fields.stage2, fields.stage3, fields.stage4].filter(Boolean)
+        const result = taskQueue.change(account.id, id, api ? fields : { ...fields, attachments, skills, references, pipeline })
         return api ? json(response, fields.action === 'queue' ? 201 : 200, result) : redirect(response, '/canvas/' + id + '/design-tasks')
       }
       const canvas = canvases.get(account.id, id)
       const tasks = taskQueue.list(account.id, id)
       const shared = taskQueue.sharedProgress(account.id, id)
-      return api ? json(response, 200, { tasks, shared })
-        : html(response, designTasksPage(account.name, canvas, tasks, shared, listMedia(database, id)))
+      if (api) return json(response, 200, { tasks, shared })
+      const editable = canvas.role === 'owner' || canvas.role === 'edit'
+      return html(response, designTasksPage(account.name, canvas, tasks, shared, listMedia(database, id),
+        editable ? taskSkills(database, id, account.id) : [],
+        editable ? canvas.pages.flatMap(page => canvases.frames(account.id, id, page.id)).slice(0, 100) : []))
     }
 
     const agentRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/agent-connections$/.exec(path)

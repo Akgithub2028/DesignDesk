@@ -1,5 +1,6 @@
 import type { frameHistory } from './frame-history.js'
-import { taskSpecialists } from './design-tasks.js'
+import { taskSpecialists } from './task-context.js'
+import type { taskSkills } from './task-context.js'
 import type { createDesignTasks } from './design-tasks.js'
 import type { memoryHistory, readMemory } from './design-memory.js'
 import type { listMedia } from './frame-media.js'
@@ -1069,13 +1070,37 @@ export function agentConnectionsPage(name: string, canvas: Canvas,
   </main>`)
 }
 
+export function designSkillsPage(name: string, canvas: Canvas, skills: ReturnType<typeof taskSkills>) {
+  const path = '/canvas/' + canvas.id + '/design-skills'
+  const fields = (title = '', instructions = '') =>
+    `<label>Skill title<input name="title" required maxlength="80" value="${escape(title)}"></label>
+    <label>Design instructions<textarea name="instructions" required maxlength="2000">${escape(instructions)}</textarea></label>`
+  return shell('Design skills', name, `<main id="main" class="gallery">
+    <h1>Design skills</h1><a href="/canvas/${canvas.id}/design-tasks">Design tasks</a>
+    <form class="canvas-access" method="post" action="${path}">
+      ${fields()}<label>Skill visibility<select name="scope"><option value="account">Personal</option>
+      ${canvas.manage_members ? '<option value="canvas">Canvas editors</option>' : ''}</select></label>
+      <button name="action" value="create">Create skill</button>
+    </form>
+    ${skills.map(skill => `<details class="canvas-access"><summary>${escape(skill.title)} · ${skill.scope === 'account' ? 'Personal' : 'Canvas'}</summary>
+      ${skill.scope === 'account' || canvas.manage_members ? `<form method="post" action="${path}">
+        <input type="hidden" name="id" value="${skill.id}"><input type="hidden" name="scope" value="${skill.scope}">
+        <input type="hidden" name="revision" value="${skill.revision}">${fields(skill.title, skill.instructions)}
+        <button name="action" value="edit">Save skill</button>
+        <button name="action" value="remove" formnovalidate>Remove skill</button>
+      </form>` : `<p>${escape(skill.instructions)}</p>`}</details>`).join('')}
+  </main>`)
+}
+
 export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] },
   tasks: ReturnType<ReturnType<typeof createDesignTasks>['list']>,
-  shared: ReturnType<ReturnType<typeof createDesignTasks>['sharedProgress']>, media: ReturnType<typeof listMedia>) {
+  shared: ReturnType<ReturnType<typeof createDesignTasks>['sharedProgress']>, media: ReturnType<typeof listMedia>,
+  skills: ReturnType<typeof taskSkills>, references: FrameSummary[]) {
   const path = '/canvas/' + canvas.id + '/design-tasks'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const images = media.filter(item => item.kind === 'image')
   const statuses: Record<string, string> = { queued: 'Queued', running: 'Running', completed: 'Completed', failed: 'Failed', stopped: 'Stopped' }
+  const specialties = [...taskSpecialists].map(([value, label]) => `<option value="${value}">${label}</option>`).join('')
   const preview = (id: string, saved: { attempt: number, slot: number, sequence: number, title: string }) =>
     `<iframe sandbox loading="lazy" title="Preview of ${escape(saved.title)}"
       src="${path}/${id}/preview?attempt=${saved.attempt}&amp;slot=${saved.slot}&amp;sequence=${saved.sequence}"></iframe>`
@@ -1087,10 +1112,22 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
           `<option value="${page.id}">${escape(page.title)}</option>`).join('')}</select></label>
         <label>Design brief<textarea name="brief" required maxlength="8000"></textarea></label>
         <label>Drafts<input name="drafts" type="number" required value="1" min="1" max="3"></label>
-        <label>Specialist<select name="specialist">${[...taskSpecialists].map(([value, label]) =>
-          `<option value="${value}">${label}</option>`).join('')}</select></label>
+        <label for="task-specialist">Specialist</label><select id="task-specialist" name="specialist">${specialties}</select>
+        <details><summary>Specialist pipeline</summary>
+          ${[2, 3, 4].map(step => `<label for="task-stage-${step}">Stage ${step}</label>
+            <select id="task-stage-${step}" name="stage${step}"><option value="">None</option>${specialties}</select>`).join('')}
+        </details>
         <label><input type="checkbox" name="includeGuidance"> Include this canvas’s design guidance</label>
+        <label><input type="checkbox" name="includeTokens"> Include design tokens</label>
+        <label><input type="checkbox" name="suggestGuidance"> Let the worker suggest guidance for review</label>
         <label><input type="checkbox" name="shareProgress"> Let signed-in canvas collaborators preview drafts while the task runs</label>
+        <details><summary>Skills and frame references</summary>
+          <a href="/canvas/${canvas.id}/design-skills">Manage skills</a>
+          ${skills.length ? `<fieldset><legend>Choose up to four skills</legend>${skills.map(skill =>
+            `<label><input type="checkbox" name="skill:${skill.id}"> ${escape(skill.title)} · ${skill.scope}</label>`).join('')}</fieldset>` : ''}
+          ${references.length ? `<fieldset><legend>Choose up to three frame references</legend>${references.map(frame =>
+            `<label><input type="checkbox" name="context-frame:${frame.id}"> ${escape(frame.title)}</label>`).join('')}</fieldset>` : ''}
+        </details>
         ${images.length ? `<fieldset><legend>Reference images</legend><p>Select up to three images totaling 3 MiB.</p>
           ${images.map(image => `<label><input type="checkbox" name="image:${image.id}"> ${escape(image.name)}</label>`).join('')}</fieldset>` : ''}
         <button name="action" value="queue">Queue task</button>
@@ -1104,9 +1141,10 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
       const retryable = task.state === 'failed' || task.state === 'stopped'
       const frames = task.output ? JSON.parse(task.output) as string[] : []
       const attachments = JSON.parse(task.attachments) as string[]
+      const pipeline = task.pipeline ? JSON.parse(task.pipeline) as string[] : [task.specialist]
       const key = createHash('sha256').update(JSON.stringify(task)).digest('base64url')
       return `<li data-task="${task.id}" data-task-key="${key}"${pending ? ' data-task-pending' : ''}>
-        <p>${escape(task.brief)}</p><p role="status">${statuses[task.state]} · ${taskSpecialists.get(task.specialist) ?? 'General design'}${task.failure ? ' · ' + escape(task.failure) : ''}</p>
+        <p>${escape(task.brief)}</p><p role="status">${statuses[task.state]} · ${taskSpecialists.get(pipeline[task.pipeline_step] ?? '') ?? 'General design'}${pipeline.length > 1 ? ` · Stage ${task.pipeline_step + 1} of ${pipeline.length}` : ''}${task.failure ? ' · ' + escape(task.failure) : ''}</p>
         ${attachments.length ? `<p>References: ${attachments.map(id => escape(images.find(image => image.id === id)?.name ?? 'Unavailable image')).join(', ')}</p>` : ''}
         ${frames.map((id, index) => `<a href="/canvas/${canvas.id}?page=${task.page_id}&amp;frame=${id}">Open draft ${index + 1}</a>`).join(' ')}
         ${task.checkpoints.filter(saved => task.state !== 'completed' || saved.recovered_frame).map(saved => `<section>

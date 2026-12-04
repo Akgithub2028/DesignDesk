@@ -1,28 +1,29 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Canvas, createCanvases } from './canvases.js'
-import { readMemory } from './design-memory.js'
+import { editMemory, readMemory } from './design-memory.js'
 import { getMedia, listMedia } from './frame-media.js'
 import { changeFrame, readDesign } from './frames.js'
 import { RequestError } from './http.js'
+import { selectTaskContext, taskContext, taskSpecialists } from './task-context.js'
+import type { TaskContext } from './task-context.js'
 
 type Worker = { id: string, label: string, account_id: string, canvas_id: string }
 type Task = {
   id: string, page_id: string, brief: string, drafts: number, state: string, attempt: number, updated_at: number,
   output: string | null, failure: string | null, attachments: string, specialist: string,
   share_progress: number,
+  pipeline_step: number,
 }
-type ActiveTask = Pick<Task, 'page_id' | 'drafts' | 'attachments' | 'attempt'>
+type ActiveTask = Pick<Task, 'page_id' | 'drafts' | 'attachments' | 'attempt' | 'specialist' | 'pipeline_step'> & {
+  context: string, handoffs: string,
+}
 type Checkpoint = { attempt: number, slot: number, sequence: number, design: string, stage: string,
   worker_id: string, worker_label: string, recovered_frame: string | null }
 type Feedback = { id: string, body: string, claimed_attempt: number | null, answer: string | null }
-export type WorkerAction = 'claim' | 'complete' | 'fail' | 'checkpoint' | 'feedback' | 'answer'
+export type WorkerAction = 'claim' | 'complete' | 'fail' | 'checkpoint' | 'feedback' | 'answer' | 'advance'
 const leaseAge = 5 * 60_000
 const attachmentBudget = 3 * 1024 * 1024
-export const taskSpecialists = new Map([
-  ['general', 'General design'], ['ux', 'User experience'], ['copy', 'Copy'], ['brand', 'Brand'],
-  ['accessibility', 'Accessibility'],
-])
 const designFields = ['title', 'source', 'width', 'height', 'fill', 'x', 'y'] as const
 const stages = new Set(['designing', 'refining', 'reviewing'])
 const feedbackIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
@@ -75,9 +76,11 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
     canvases.getSummary(requester, canvas)
     expire(now())
     const tasks = database.prepare(`
-      SELECT id, page_id, brief, drafts, state, attempt, updated_at, output, failure, attachments, specialist, share_progress FROM design_tasks
+      SELECT id, page_id, brief, drafts, state, attempt, updated_at, output, failure, attachments, specialist,
+        share_progress, pipeline_step, json_extract(context, '$.pipeline') AS pipeline
+      FROM design_tasks
       WHERE requester_id = ? AND canvas_id = ? ORDER BY updated_at DESC, id LIMIT 50
-    `).all(requester, canvas) as Task[]
+    `).all(requester, canvas) as (Task & { pipeline: string | null })[]
     const checkpoints = database.prepare(`
       SELECT attempt, slot, sequence, stage, json_extract(design, '$.title') AS title, recovered_frame
       FROM design_task_checkpoints WHERE task_id = ?
@@ -202,15 +205,17 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
         const specialist = fields.specialist ?? 'general'
         if (typeof specialist !== 'string' || !taskSpecialists.has(specialist)) throw invalid('Choose an available design specialist.')
         const includeGuidance = fields.includeGuidance === true || fields.includeGuidance === 'on'
+        const context = selectTaskContext(database, canvases, canvas, requester, specialist, fields)
         const id = randomUUID()
         const queued = database.prepare(`
           INSERT INTO design_tasks (id, canvas_id, page_id, requester_id, brief, drafts, state, created_at, updated_at,
-            attachments, specialist, include_guidance, share_progress)
-          SELECT ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ? WHERE (
+            attachments, specialist, include_guidance, share_progress, context)
+          SELECT ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ? WHERE (
             SELECT count(*) FROM design_tasks WHERE requester_id = ? AND state IN ('queued', 'running')
           ) < 10
         `).run(id, canvas, String(fields.page), requester, brief, drafts, time, time, JSON.stringify(attachments),
-          specialist, Number(includeGuidance), Number(fields.shareProgress === true || fields.shareProgress === 'on'), requester)
+          specialist, Number(includeGuidance), Number(fields.shareProgress === true || fields.shareProgress === 'on'),
+          JSON.stringify(context), requester)
         if (!queued.changes) throw new RequestError(429, 'DESIGN_TASK_LIMIT', 'Finish or stop a queued task before creating another.')
         database.prepare(`
           DELETE FROM design_tasks WHERE id IN (
@@ -262,7 +267,8 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
     const { task, lease } = input
     if (typeof task !== 'string' || typeof lease !== 'string') throw invalid('Provide the task and its active worker lease.')
     const running = database.prepare(`
-      SELECT page_id, drafts, attachments, attempt FROM design_tasks WHERE id = ? AND requester_id = ? AND canvas_id = ?
+      SELECT page_id, drafts, attachments, attempt, context, specialist, pipeline_step, handoffs
+      FROM design_tasks WHERE id = ? AND requester_id = ? AND canvas_id = ?
         AND state = 'running' AND lease = ? AND lease_agent = ? AND lease_until > ?
     `).get(task, worker.account_id, worker.canvas_id, lease, worker.id, time) as ActiveTask | undefined
     if (!running) throw stale()
@@ -319,16 +325,17 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
         const lease = randomUUID()
         const claimed = database.prepare(`
           UPDATE design_tasks SET state = 'running', attempt = attempt + 1, updated_at = ?,
-            lease = ?, lease_agent = ?, lease_until = ?
+            lease = ?, lease_agent = ?, lease_until = ?, pipeline_step = 0, handoffs = '[]'
           WHERE id = (
             SELECT id FROM design_tasks d WHERE requester_id = ? AND canvas_id = ? AND state = 'queued'
               AND EXISTS (SELECT 1 FROM pages p WHERE p.id = d.page_id AND p.canvas_id = d.canvas_id AND p.archived = 0)
             ORDER BY created_at, id LIMIT 1
           ) AND NOT EXISTS (SELECT 1 FROM design_tasks WHERE state = 'running')
-          RETURNING id, page_id, brief, drafts, attempt, attachments, specialist, include_guidance
+          RETURNING id, page_id, brief, drafts, attempt, attachments, specialist, include_guidance, context
         `).get(time, lease, worker.id, time + leaseAge, worker.account_id, canvas.id)
         if (!claimed) return { task: null }
-        const { include_guidance, attachments, ...task } = claimed
+        const { include_guidance, attachments, context: contextData, ...task } = claimed
+        const context = JSON.parse(String(contextData)) as TaskContext
         database.prepare('DELETE FROM design_task_checkpoints WHERE task_id = ? AND attempt < ?')
           .run(String(task.id), Number(task.attempt) - 1)
         let guidance
@@ -338,10 +345,30 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
           guidance = { revision: memory.revision, title: memory.title, guide: memory.guide,
             accepted: accepted.slice(0, 10).map(proposal => proposal.text), truncated: accepted.length > 10 }
         }
-        return { task: { ...task, attachments: JSON.parse(String(attachments)), guidance, lease, expiresAt: time + leaseAge } }
+        return { task: { ...task, attachments: JSON.parse(String(attachments)), guidance, lease, expiresAt: time + leaseAge,
+          pipeline: context.pipeline ?? [task.specialist], step: 0, suggestGuidance: Boolean(context.suggestGuidance),
+          context: taskContext(database, canvases, canvas.id, worker.account_id, context) } }
       }
 
       const { task, running } = activeLease(worker, input, time)
+      const context = JSON.parse(running.context) as TaskContext
+      const pipeline = context.pipeline ?? [running.specialist]
+      if (action === 'advance') {
+        const { step } = input
+        const handoff = typeof input.handoff === 'string' ? input.handoff.trim() : ''
+        if (typeof step !== 'number' || !Number.isSafeInteger(step) || step < 0 || step >= pipeline.length - 1 ||
+            !handoff || handoff.length > 2000) throw invalid('Choose a pipeline step and provide a design handoff up to 2,000 characters.')
+        const handoffs = JSON.parse(running.handoffs) as string[]
+        if (step !== running.pipeline_step) {
+          if (step + 1 !== running.pipeline_step || handoffs[step] !== handoff) throw stale()
+        } else {
+          handoffs.push(handoff)
+          database.prepare('UPDATE design_tasks SET pipeline_step = ?, handoffs = ?, updated_at = ? WHERE id = ?')
+            .run(step + 1, JSON.stringify(handoffs), time, task)
+        }
+        return { step: step + 1, specialist: pipeline[step + 1], handoffs,
+          context: taskContext(database, canvases, canvas.id, worker.account_id, context) }
+      }
       if (action === 'checkpoint') return recordCheckpoint(worker, task, running, input, time)
       if (action === 'feedback') {
         database.prepare('UPDATE design_task_feedback SET claimed_attempt = ? WHERE task_id = ? AND answer IS NULL')
@@ -370,6 +397,7 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
 
       const designs = input.designs
       if (!Array.isArray(designs) || designs.length !== running.drafts) throw invalid('Submit the requested number of drafts.')
+      if (running.pipeline_step !== pipeline.length - 1) throw invalid('Complete the selected specialist stages before submitting drafts.')
       if (taskFeedback(task).some(entry => entry.answer === null)) {
         throw new RequestError(409, 'DESIGN_FEEDBACK_PENDING', 'Read and answer the task’s pending feedback before completing.')
       }
@@ -379,6 +407,20 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
         }
         return commitDraft(canvas, worker.account_id, running.page_id, design, worker.id, worker.label)
       })
+      if (input.guidance !== undefined) {
+        if (!context.suggestGuidance || !Array.isArray(input.guidance) || input.guidance.length > 3) {
+          throw invalid('The requester must enable guidance suggestions. Submit up to three suggestions.')
+        }
+        for (const candidate of input.guidance) {
+          if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate) ||
+              (candidate.draft !== undefined && (!Number.isSafeInteger(candidate.draft) || candidate.draft < 1 || candidate.draft > frames.length))) {
+            throw invalid('Provide suggestion text and an optional draft number from this task.')
+          }
+          editMemory(database, canvas, { id: worker.account_id, name: worker.label },
+            { operation: 'propose', revision: readMemory(database, canvas).revision, text: candidate.text,
+              frame: candidate.draft === undefined ? undefined : frames[candidate.draft - 1] })
+        }
+      }
       database.prepare('UPDATE canvases SET updated_at = ? WHERE id = ?').run(time, canvas.id)
       finish(task, 'completed', time, JSON.stringify(frames), null)
       return { id: task, state: 'completed', frames }

@@ -452,6 +452,20 @@ const migrations = [
     answer TEXT,
     PRIMARY KEY (task_id, id)
   ) STRICT;`,
+  `CREATE TABLE design_skills (
+    id TEXT PRIMARY KEY,
+    account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE,
+    canvas_id TEXT REFERENCES canvases(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    instructions TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0,
+    CHECK((account_id IS NULL) <> (canvas_id IS NULL))
+  ) STRICT;
+  CREATE UNIQUE INDEX design_skills_account_name ON design_skills(account_id, title COLLATE NOCASE);
+  CREATE UNIQUE INDEX design_skills_canvas_name ON design_skills(canvas_id, title COLLATE NOCASE);
+  ALTER TABLE design_tasks ADD COLUMN context TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(context));
+  ALTER TABLE design_tasks ADD COLUMN pipeline_step INTEGER NOT NULL DEFAULT 0 CHECK(pipeline_step BETWEEN 0 AND 3);
+  ALTER TABLE design_tasks ADD COLUMN handoffs TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(handoffs));`,
 ]
 
 export function openDatabase(path: string) {
