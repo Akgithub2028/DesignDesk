@@ -61,6 +61,49 @@ test('group flow wraps at a fixed width and preserves placed geometry when ungro
   }), [[30, 25], [65, 25], [30, 50]])
 })
 
+test('selection reparenting respects stable order, locks, cycles and validated independent clipboard identities', () => {
+  let document = '[]'
+  function change(fields: Record<string, unknown>) {
+    document = changeLayerDocument(document, fields)
+    return frameLayers(document)
+  }
+  for (const name of ['A', 'B', 'C', 'D', 'E', 'F']) change({ operation: 'add', kind: 'rect', name })
+  const [a, b, c, d, e, f] = frameLayers(document).map(layer => layer.id)
+  const [source] = change({ operation: 'group', layers: [d, c, b, a], name: 'Source' })
+  const [, destination] = change({ operation: 'group', layers: [f, e], name: 'Destination' })
+  assert.ok(source && destination)
+  const [nested] = change({ operation: 'group', layers: [b, a], name: 'Nested' })
+  assert.equal(nested?.kind, 'group')
+  const group = nested.children[0]!
+  assert.throws(() => change({ operation: 'reparent', layers: [nested.id], parent: group.id }), /descendants/)
+  assert.throws(() => change({ operation: 'reparent', layers: ['from-another-page'], parent: destination.id }), /unavailable/)
+  const result = change({ operation: 'reparent', layers: [d, c], parent: destination.id })
+  const next = result[1]
+  assert.equal(next?.kind, 'group')
+  assert.deepEqual(next.children.map(layer => layer.name), ['E', 'F', 'C', 'D'])
+  change({ operation: 'lock', layer: source.id })
+  assert.throws(() => change({ operation: 'edit', layer: a, x: 500 }), /Unlock/)
+  assert.throws(() => change({ operation: 'cut', layers: [group.id] }), /Unlock/)
+  assert.throws(() => change({ operation: 'reparent', layers: [c], parent: group.id }), /Unlock/)
+  change({ operation: 'unlock', layer: source.id })
+  change({ operation: 'hide', layer: a })
+  assert.equal((layerOverlay(document).match(/<rect /g) ?? []).length, 5)
+  change({ operation: 'show', layer: a })
+  const payload = JSON.stringify({ type: 'designdesk-layers', version: 1, layers: [next] })
+  const pasted = change({ operation: 'paste', payload }).at(-1)!
+  assert.equal(pasted.kind, 'group')
+  assert.notEqual(next.id, pasted.id)
+  assert.notEqual(next.children[2]!.id, pasted.children[2]!.id)
+  change({ operation: 'edit', layer: pasted.children[2]!.id, name: 'Copy changed', x: 600 })
+  assert.equal(frameLayers(document).flatMap(layer => layer.kind === 'group' ? layer.children : [])
+    .filter(layer => layer.id === c)[0]?.name, 'C')
+  change({ operation: 'delete', layer: next.id })
+  assert.throws(() => change({ operation: 'paste', payload, parent: next.id }), /unavailable/)
+  const malformed = JSON.stringify({ type: 'designdesk-layers', version: 1,
+    layers: [{ kind: 'text', text: 'A', runs: [{ text: 'A', style: { link: 'javascript:alert(1)' } }] }] })
+  assert.throws(() => change({ operation: 'paste', payload: malformed }), /HTTPS/)
+})
+
 test('page writes are revision checked and canvas copies remain independent after source deletion', async t => {
   const folder = mkdtempSync(join(tmpdir(), 'designdesk-design-'))
   const path = join(folder, 'design.sqlite')

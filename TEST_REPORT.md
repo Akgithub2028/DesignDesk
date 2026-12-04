@@ -74,4 +74,8 @@ The HTTP design fixture covers invalid points and stale layer edits, sibling gro
 
 ## CAN-06 typography and group layouts
 
-The typography tests verify range formatting across bold and italic runs, escaping markup, HTTPS link validation and removal, grapheme boundaries, block alignment and editing text without losing surrounding styles. The layout tests exercise wrapping, padding and placement after ungrouping. Chromium verifies formatting in the isolated preview, persisting a layout through reload, undoing it, and rejecting stale writes after the selected layer is removed. Lint, type checking, build, 16 Node tests and 14 Chromium journeys passed. The ancestor-lock case is tracked with CAN-07 #24.
+The typography tests verify range formatting across bold and italic runs, escaping markup, HTTPS link validation and removal, grapheme boundaries, block alignment and editing text without losing surrounding styles. The layout tests exercise wrapping, padding and placement after ungrouping. Chromium verifies formatting in the isolated preview, persisting a layout through reload, undoing it, and rejecting stale writes after the selected layer is removed. Lint, type checking, build, 16 Node tests and 14 Chromium journeys passed. The CAN-07 fixtures verify ancestor locks.
+
+## CAN-07 selection and clipboard
+
+The layer fixture verifies document-order reparenting, cycle and cross-page rejection, locked descendants, hide and show, clipboard validation and new copy identities. Chromium covers search, marquee selection, reparenting, browser clipboard access, independent paste, authenticated element links, stale paste into a removed group, and lock enforcement over HTTP. Lint, type checking, build, 17 Node tests and 15 Chromium journeys passed.

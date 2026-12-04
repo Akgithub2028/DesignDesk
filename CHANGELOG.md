@@ -12,3 +12,4 @@
 - Added owner-controlled canvas share links, with a reduced guest view, authorized edits after sign-in, and immediate HTTP revocation.
 - Added SMTP password recovery for verified accounts, with expiring single-use links and revocation of existing sessions.
 - Added team workspaces, verified invitation matching, workspace canvas ownership and access, and workspace-wide share link policy.
+- Added structured drawing, mixed-run typography, nested group layouts and editable layer trees with clipboard and element links.

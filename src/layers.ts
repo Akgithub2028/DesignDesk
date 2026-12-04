@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { RequestError } from './http.js'
 
 type Point = [number, number]
-type Base = { id: string, name: string }
+type Base = { id: string, name: string, locked?: boolean, hidden?: boolean }
 type Graphic = Base & { x: number, y: number, fill: string, rotation?: number, opacity?: number, stroke?: string, strokeWidth?: number }
 type Box = Graphic & { kind: 'rect' | 'ellipse', width: number, height: number, radius?: number }
 type Path = Graphic & { kind: 'path', points: Point[], closed: boolean, stroke: string }
@@ -167,6 +167,8 @@ function graphic(fields: Record<string, unknown>, previous?: Exclude<Layer, Grou
   const base = {
     id: previous?.id ?? randomUUID(),
     name: name(fields.name, previous?.name ?? 'Graphic'),
+    locked: previous?.locked,
+    hidden: previous?.hidden,
     x: number(fields.x, previous?.x ?? 24, -8192, 8192),
     y: number(fields.y, previous?.y ?? 24, -8192, 8192),
     fill: color(fields.fill, previous?.fill ?? (kind === 'path' ? 'none' : '#465ccc')),
@@ -205,22 +207,124 @@ export function frameLayers(document: string): Layer[] {
 }
 
 export function copyLayerDocument(layers: Layer[]): string {
-  function duplicate(layer: Layer): Layer {
-    const id = randomUUID()
-    return layer.kind === 'group' ? { ...layer, id, children: layer.children.map(duplicate) } : { ...layer, id }
-  }
-  return JSON.stringify(layers.map(duplicate))
+  return JSON.stringify(layers.map(duplicateLayer))
 }
 
-function find(layers: Layer[], id: unknown): { siblings: Layer[], index: number, layer: Layer } | undefined {
+function duplicateLayer(layer: Layer): Layer {
+  const id = randomUUID()
+  return layer.kind === 'group' ? { ...layer, id, children: layer.children.map(duplicateLayer) } : { ...layer, id }
+}
+
+type LayerLocation = { siblings: Layer[], index: number, layer: Layer, ancestors: Group[] }
+
+export function locateLayer(layers: Layer[], id: unknown, ancestors: Group[] = []): LayerLocation | undefined {
   for (const [index, layer] of layers.entries()) {
-    if (layer.id === id) return { siblings: layers, index, layer }
+    if (layer.id === id) return { siblings: layers, index, layer, ancestors }
     if (layer.kind === 'group') {
-      const match = find(layer.children, id)
+      const match = locateLayer(layer.children, id, [...ancestors, layer])
       if (match) return match
     }
   }
   return undefined
+}
+
+function missingLayer() {
+  return new RequestError(404, 'LAYER_UNAVAILABLE', 'This layer is unavailable.')
+}
+
+function lockedLayer() {
+  return new RequestError(409, 'LAYER_LOCKED', 'Unlock this layer and its enclosing groups before changing it.')
+}
+
+function hasLockedContent(layer: Layer): boolean {
+  return Boolean(layer.locked || layer.kind === 'group' && layer.children.some(hasLockedContent))
+}
+
+function requireUnlocked(target: LayerLocation, self = true, subtree = false) {
+  if (target.ancestors.some(layer => layer.locked) || self && target.layer.locked || subtree && hasLockedContent(target.layer)) {
+    throw lockedLayer()
+  }
+}
+
+function selectionIds(input: unknown) {
+  const ids: unknown[] = Array.isArray(input) ? input : typeof input === 'string' && input ? input.split(',') : []
+  if (!ids.length || ids.length > 150 || new Set(ids).size !== ids.length || ids.some(id => typeof id !== 'string')) {
+    throw invalid('Select one or more distinct layers.')
+  }
+  return new Set(ids)
+}
+
+function selectedLocations(layers: Layer[], input: unknown) {
+  const ids = selectionIds(input)
+  const selected: LayerLocation[] = []
+  function collect(siblings: Layer[], ancestors: Group[]) {
+    for (const [index, layer] of siblings.entries()) {
+      if (ids.has(layer.id)) selected.push({ siblings, index, layer, ancestors })
+      if (layer.kind === 'group') collect(layer.children, [...ancestors, layer])
+    }
+  }
+  collect(layers, [])
+  if (selected.length !== ids.size) throw missingLayer()
+  return selected.filter(item => item.ancestors.every(layer => !ids.has(layer.id)))
+}
+
+function destinationLayers(layers: Layer[], parent: unknown) {
+  if (parent === undefined || parent === '') return { children: layers, trail: [] }
+  const target = locateLayer(layers, parent)
+  if (!target) throw missingLayer()
+  if (target.layer.kind !== 'group') throw invalid('Choose an existing group.')
+  requireUnlocked(target)
+  return { children: target.layer.children, trail: [...target.ancestors, target.layer] }
+}
+
+function clipboardRecord(input: unknown): Record<string, unknown> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('Choose DesignDesk layers copied to the clipboard.')
+  return input as Record<string, unknown>
+}
+
+function pastedLayers(payload: unknown): Layer[] {
+  if (typeof payload !== 'string' || Buffer.byteLength(payload) > 96 * 1024) throw invalid('Clipboard layers must fit within 96 KiB.')
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(payload)
+  } catch {
+    throw invalid('Choose DesignDesk layers copied to the clipboard.')
+  }
+  const record = clipboardRecord(parsed)
+  if (record.type !== 'designdesk-layers' || record.version !== 1 || !Array.isArray(record.layers) || !record.layers.length) {
+    throw invalid('Choose DesignDesk layers copied to the clipboard.')
+  }
+  let count = 0
+  function read(input: unknown, depth: number): Layer {
+    if (++count > 150 || depth > 12) throw invalid('Clipboard layers exceed the document limits.')
+    const fields = clipboardRecord(input)
+    const flags = { locked: fields.locked === true || undefined, hidden: fields.hidden === true || undefined }
+    if (fields.kind === 'group') {
+      if (!Array.isArray(fields.children)) throw invalid('A copied group requires a list of children.')
+      return { id: randomUUID(), name: name(fields.name, 'Group'), kind: 'group', ...flags,
+        flow: fields.flow === undefined ? undefined : groupFlow(clipboardRecord(fields.flow)),
+        children: fields.children.map((item: unknown) => read(item, depth + 1)) }
+    }
+    const item = graphic(fields)
+    if (item.kind === 'text' && fields.runs !== undefined) {
+      if (!Array.isArray(fields.runs) || fields.runs.length > 240) throw invalid('The copied text has invalid formatting runs.')
+      const runs = fields.runs.map((input: unknown): TextRun => {
+        const run = clipboardRecord(input)
+        const style = clipboardRecord(run.style)
+        if (typeof run.text !== 'string' || run.text.length > 2000) throw invalid('The copied text has an invalid run.')
+        return { text: run.text, style: {
+          bold: style.bold === true || undefined, italic: style.italic === true || undefined,
+          underline: style.underline === true || undefined,
+          fill: style.fill === undefined ? undefined : color(style.fill, item.fill),
+          link: style.link === undefined ? undefined : safeLink(style.link),
+        } }
+      })
+      if (runs.map(run => run.text).join('') !== item.text) throw invalid('The copied runs do not match the layer text.')
+      item.runs = mergeRuns(runs)
+    }
+    return { ...item, ...flags }
+  }
+  return record.layers.map((item: unknown) => read(item, 0))
 }
 
 function checkSize(layers: Layer[], depth = 0): number {
@@ -231,28 +335,53 @@ function checkSize(layers: Layer[], depth = 0): number {
 export function changeLayerDocument(document: string, fields: Record<string, unknown>): string {
   const layers = frameLayers(document)
   if (fields.operation === 'add') {
-    const parent = fields.parent === undefined ? undefined : find(layers, fields.parent)?.layer
-    if (fields.parent !== undefined && parent?.kind !== 'group') throw invalid('Choose an existing group.')
-    const destination = parent?.kind === 'group' ? parent.children : layers
-    destination.push(graphic(fields))
+    destinationLayers(layers, fields.parent).children.push(graphic(fields))
   } else if (fields.operation === 'group') {
-    const ids: unknown[] = Array.isArray(fields.layers) ? fields.layers :
-      typeof fields.layers === 'string' ? fields.layers.split(',') : []
-    if (ids.length < 2 || ids.length > 150 || new Set(ids).size !== ids.length) throw invalid('Select two or more sibling layers.')
-    const parent = find(layers, ids[0])?.siblings
-    if (!parent) throw invalid('The selected layers are unavailable.')
-    const selected = new Set(ids)
-    const children = parent.filter(layer => selected.has(layer.id))
-    if (children.length !== ids.length) throw invalid('Only sibling layers can be grouped.')
-    const first = parent.findIndex(layer => selected.has(layer.id))
+    const selected = selectionIds(fields.layers)
+    const targets = selectedLocations(layers, fields.layers)
+    const parent = targets[0]!.siblings
+    if (selected.size < 2 || targets.length !== selected.size || targets.some(target => target.siblings !== parent)) {
+      throw invalid('Select two or more sibling layers.')
+    }
+    targets.forEach(target => requireUnlocked(target, true, true))
     const retained = parent.filter(layer => !selected.has(layer.id))
-    retained.splice(first, 0, { id: randomUUID(), kind: 'group', name: name(fields.name, 'Group'), children })
+    retained.splice(targets[0]!.index, 0, {
+      id: randomUUID(), kind: 'group', name: name(fields.name, 'Group'), children: targets.map(target => target.layer),
+    })
     parent.splice(0, parent.length, ...retained)
+  } else if (fields.operation === 'paste') {
+    destinationLayers(layers, fields.parent).children.push(...pastedLayers(fields.payload))
+  } else if (fields.operation === 'duplicate' || fields.operation === 'reparent' || fields.operation === 'cut') {
+    const targets = selectedLocations(layers, fields.layers)
+    if (fields.operation === 'duplicate') {
+      for (const target of targets.toReversed()) {
+        if (target.ancestors.some(layer => layer.locked)) throw lockedLayer()
+        target.siblings.splice(target.index + 1, 0, duplicateLayer(target.layer))
+      }
+    } else {
+      targets.forEach(target => requireUnlocked(target, true, true))
+      const destination = fields.operation === 'reparent' ? destinationLayers(layers, fields.parent) : undefined
+      if (destination?.trail.some(parent => targets.some(target => target.layer.id === parent.id))) {
+        throw invalid('A group cannot be moved into its descendants.')
+      }
+      for (const target of targets.toReversed()) target.siblings.splice(target.index, 1)
+      destination?.children.push(...targets.map(target => target.layer))
+    }
   } else {
-    const target = find(layers, fields.layer)
-    if (!target) throw new RequestError(404, 'LAYER_UNAVAILABLE', 'This layer is unavailable.')
+    const target = locateLayer(layers, fields.layer)
+    if (!target) throw missingLayer()
     const { siblings, layer, index } = target
+    const lockAction = fields.operation === 'lock' || fields.operation === 'unlock'
+    requireUnlocked(target, !lockAction, !lockAction && layer.kind === 'group')
     switch (fields.operation) {
+      case 'lock':
+      case 'unlock':
+        siblings[index] = { ...layer, locked: fields.operation === 'lock' }
+        break
+      case 'hide':
+      case 'show':
+        siblings[index] = { ...layer, hidden: fields.operation === 'hide' }
+        break
       case 'edit':
         siblings[index] = layer.kind === 'group' ?
           { ...layer, name: name(fields.name, layer.name), flow: groupFlow(fields, layer.flow) } : graphic(fields, layer)
@@ -308,7 +437,8 @@ function shifted(bounds: Bounds, dx: number, dy: number): Bounds {
 
 function arrange(group: Group) {
   const placements: Placement[] = group.children.map(layer => ({ layer, outline: measure(layer), dx: 0, dy: 0 }))
-  const original = outline(placements.map(item => item.outline))
+  const visible = placements.filter(item => !item.layer.hidden)
+  const original = outline(visible.map(item => item.outline))
   if (!group.flow || !placements.length) return { placements, bounds: original }
 
   const flow = group.flow
@@ -335,13 +465,13 @@ function arrange(group: Group) {
     lineSize = 0
   }
 
-  for (const item of placements) {
+  for (const item of visible) {
     if (flow.wrap && line.length && lineSize + flow.gap + item.outline[primary] > flow.wrap) completeLine()
     lineSize += item.outline[primary] + (line.length ? flow.gap : 0)
     line.push(item)
   }
   completeLine()
-  const content = outline(placements.map(item => shifted(item.outline, item.dx, item.dy)))
+  const content = outline(visible.map(item => shifted(item.outline, item.dx, item.dy)))
   return { placements, bounds: { ...original, width: content.width + 2 * flow.padding, height: content.height + 2 * flow.padding } }
 }
 
@@ -393,6 +523,7 @@ function drawText(layer: Text) {
 export function layerOverlay(document: string, page = false) {
   const layers = frameLayers(document)
   function draw(layer: Layer): string {
+    if (layer.hidden) return ''
     if (layer.kind === 'group') {
       return `<g>${arrange(layer).placements.map(({ layer: child, dx, dy }) =>
         `<g transform="translate(${dx} ${dy})">${draw(child)}</g>`).join('')}</g>`
@@ -426,10 +557,24 @@ export function layerOverlay(document: string, page = false) {
 }
 
 export function layerBounds(document: string, includeOrigin = true) {
-  const bounds = frameLayers(document).map(measure)
+  const bounds = frameLayers(document).filter(layer => !layer.hidden).map(measure)
   if (includeOrigin) bounds.unshift({ x: 0, y: 0, width: 0, height: 0 })
   const { x, y, width, height } = outline(bounds)
   return [x, y, x + width, y + height]
+}
+
+export function layerSelectionBounds(layers: Layer[]) {
+  const result: Record<string, [number, number, number, number]> = {}
+  function add(layer: Layer, dx: number, dy: number) {
+    if (layer.hidden) return
+    const bounds = shifted(measure(layer), dx, dy)
+    result[layer.id] = [bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height]
+    if (layer.kind === 'group') {
+      for (const item of arrange(layer).placements) add(item.layer, dx + item.dx, dy + item.dy)
+    }
+  }
+  for (const layer of layers) add(layer, 0, 0)
+  return result
 }
 
 function moveLayer(layer: Layer, dx: number, dy: number): Layer {
@@ -443,6 +588,7 @@ export function enclosePageLayers(document: string, selection: unknown) {
   const selectedIds = new Set(ids)
   const selected = layers.filter(layer => selectedIds.has(layer.id))
   if (!selected.length || selected.length !== ids.length) throw invalid('Choose existing page layers.')
+  if (selected.some(hasLockedContent)) throw lockedLayer()
   const [left, top, right, bottom] = layerBounds(JSON.stringify(selected), false)
   const x = Math.max(-8192, left! - 2)
   const y = Math.max(-8192, top! - 2)

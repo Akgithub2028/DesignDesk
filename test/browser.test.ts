@@ -1094,3 +1094,107 @@ test('text range formatting and group layout survive reload and a removed layer 
     await browser.close()
   }
 })
+
+test('layer search and area selection lead to stable reparent, clipboard paste and authorized deep links', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 1400, height: 1000 } })
+    const page = await context.newPage()
+    page.setDefaultTimeout(8000)
+    const headers = { origin }
+    await page.request.post(origin + '/register', {
+      headers, form: { name: 'Layers fixture', email: 'layers@example.test', password: 'clipboard workflow fixture' },
+    })
+    const created = await page.request.post(origin + '/api/v1/canvas', { headers, data: { title: 'Layer object study' } })
+    const { canvas } = await created.json()
+    const pageId = canvas.pages[0].id
+    const api = origin + '/api/v1/canvas/' + canvas.id + '/pages'
+    const revision = () => Number(database.prepare('SELECT pages_revision FROM canvases WHERE id = ?').get(canvas.id)?.pages_revision)
+    const save = (fields: object) => page.request.post(api, {
+      headers, data: { action: 'layer', page: pageId, revision: revision(), ...fields },
+    })
+    for (const [index, name] of ['First', 'Second', 'Base', 'Accent'].entries()) {
+      assert.equal((await save({ operation: 'add', kind: 'rect', name, x: 10 + index * 60, y: 30, width: 40, height: 30 })).status(), 200)
+    }
+    const snapshot = () => JSON.parse(String(database.prepare('SELECT layer_document FROM pages WHERE id = ?').get(pageId)?.layer_document))
+    const [first, second, base, accent] = snapshot()
+    assert.equal((await save({ operation: 'group', layers: [base.id, accent.id], name: 'Destination' })).status(), 200)
+    const destination = snapshot()[2]
+    const url = origin + '/canvas/' + canvas.id + '?page=' + pageId
+    await page.goto(url)
+    const firstSelect = page.getByRole('checkbox', { name: 'First', exact: true })
+    const secondSelect = page.getByRole('checkbox', { name: 'Second', exact: true })
+    await page.getByLabel('Find layers').fill('Accent')
+    await page.getByText('Accent · rect', { exact: true }).waitFor()
+    await firstSelect.waitFor({ state: 'hidden' })
+    await page.getByLabel('Find layers').clear()
+    await firstSelect.waitFor()
+
+    await page.getByRole('button', { name: 'Select area' }).click()
+    const board = page.getByRole('region', { name: 'Canvas viewport' }).or(page.locator('.frame-board'))
+    await board.scrollIntoViewIfNeeded()
+    const stage = page.locator('.frame-stage')
+    const rect = await stage.boundingBox()
+    const originX = Number(await stage.getAttribute('data-origin-x'))
+    const originY = Number(await stage.getAttribute('data-origin-y'))
+    assert.ok(rect)
+    await page.mouse.move(rect.x + originX + 4, rect.y + originY + 20)
+    await page.mouse.down()
+    await page.mouse.move(rect.x + originX + 115, rect.y + originY + 66)
+    await page.mouse.up()
+    assert.equal(await firstSelect.isChecked(), true)
+    assert.equal(await secondSelect.isChecked(), true)
+    await page.getByLabel('Destination group').selectOption(destination.id)
+    const moved = page.waitForResponse(response => response.url() === api && response.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Move selected layers' }).click()
+    assert.equal((await moved).status(), 200)
+    await page.locator('[data-layer-node="' + destination.id + '"] [data-layer-node="' + first.id + '"]').waitFor()
+    assert.deepEqual(snapshot()[0].children.map((item: { name: string }) => item.name), ['Base', 'Accent', 'First', 'Second'])
+
+    await firstSelect.uncheck()
+    await page.getByRole('button', { name: 'Copy selected layers' }).click()
+    await page.getByText('Selected layers copied.', { exact: true }).waitFor()
+    await page.getByText('Paste layers', { exact: true }).click()
+    await page.getByRole('button', { name: 'Read clipboard' }).click()
+    await page.waitForFunction(() => (document.querySelector('textarea[name=payload]') as HTMLTextAreaElement).value.includes('Second'))
+    const pasted = page.waitForResponse(response => response.url() === api && response.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Paste into destination' }).click()
+    assert.equal((await pasted).status(), 200)
+    const copy = snapshot()[1]
+    assert.notEqual(copy.id, second.id)
+    await page.locator('[data-layer-node="' + copy.id + '"]').waitFor()
+    assert.equal(await page.locator('[data-layer-node="' + copy.id + '"]').getByRole('checkbox').isChecked(), true)
+    assert.equal((await save({ operation: 'edit', layer: copy.id, name: 'Copied second' })).status(), 200)
+    assert.equal(snapshot()[0].children.at(-1).name, 'Second')
+
+    const link = url + '&element=' + second.id
+    await page.goto(link)
+    await page.getByText('Second · rect', { exact: true }).waitFor()
+    assert.equal(await secondSelect.isChecked(), true)
+    const unauthenticated = await browser.newPage()
+    await unauthenticated.goto(link)
+    assert.equal(new URL(unauthenticated.url()).pathname, '/signin')
+    assert.equal(new URL(unauthenticated.url()).searchParams.get('next'), new URL(link).pathname + new URL(link).search)
+    await unauthenticated.close()
+
+    assert.equal((await save({ operation: 'lock', layer: destination.id })).status(), 200)
+    assert.equal((await save({ operation: 'edit', layer: second.id, x: 400 })).status(), 409)
+    assert.equal((await save({ operation: 'unlock', layer: destination.id })).status(), 200)
+    assert.equal((await save({ operation: 'delete', layer: destination.id })).status(), 200)
+    const payload = JSON.stringify({ type: 'designdesk-layers', version: 1, layers: [copy] })
+    assert.equal((await save({ operation: 'paste', payload, parent: destination.id })).status(), 404)
+  } finally {
+    await browser.close()
+  }
+})

@@ -162,10 +162,16 @@ aside h2 { padding: 1.5rem .65rem .35rem; font-size: .9rem; }
 .frame-measure-probe { position: fixed; left: -5000px; top: 0; border: 0; visibility: hidden; }
 .frame-board.is-drawing-layer { cursor: crosshair; }
 .frame-board.is-drawing-layer .frame-handle, .frame-board.is-drawing-layer .stage-frame a { pointer-events: none; }
+.frame-board.is-selecting-layers { cursor: crosshair; }
+.frame-board.is-selecting-layers .frame-handle, .frame-board.is-selecting-layers .stage-frame a { pointer-events: none; }
+.frame-board.is-selecting-layers .graphic-gesture-preview rect { stroke-dasharray: 5 4; }
 .graphic-gesture-preview { width: 100%; height: 100%; position: absolute; inset: 0; pointer-events: none; }
 .graphic-gesture-preview rect, .graphic-gesture-preview ellipse { fill: #465ccc33; }
 .graphic-gesture-preview > * { stroke: #465ccc; stroke-width: 2; }
-.layer-list { margin-block: .45rem; padding-inline-start: 1.4rem; }
+.layer-list { list-style: none; margin-block: .45rem; padding-inline-start: 1.4rem; }
+.layer-list > li { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); align-items: start; margin-block: .35rem; }
+.layer-list > li[hidden] { display: none; }
+.layer-select { min-height: 1.45rem; display: grid; align-items: center; }
 .layer-list summary { cursor: pointer; }
 .page-layer-artwork { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .stage-frame { z-index: 1; }

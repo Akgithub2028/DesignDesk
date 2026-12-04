@@ -1,4 +1,4 @@
-import { frameLayers, layerBounds, layerOverlay } from './layers.js'
+import { frameLayers, layerBounds, layerOverlay, layerSelectionBounds } from './layers.js'
 import type { Layer } from './layers.js'
 import type { Guide } from './guides.js'
 import type { Frame, FrameSummary } from './frames.js'
@@ -384,9 +384,12 @@ function frameControls(canvasId: string, active: Page, pages: Page[], frame?: Fr
   </section>`
 }
 
-function layerPanel(canvasId: string, document: string, scope: 'frame' | 'page', id: string, revision: number, editable: boolean) {
+function layerPanel(canvasId: string, document: string, scope: 'frame' | 'page', id: string, revision: number,
+  editable: boolean, page: string, element?: string, source?: string) {
   const layers = frameLayers(document)
   const path = `/canvas/${canvasId}/${scope}s`
+  const link = `/canvas/${canvasId}?page=${page}${scope === 'frame' ? '&frame=' + id : ''}`
+  const groupOptions: string[] = []
   const hidden = `<input type="hidden" name="${scope}" value="${id}">
     <input type="hidden" name="revision" value="${revision}">`
   const form = (content: string, extra = '', action = 'layer') => `<form method="post" action="${path}"${extra}>
@@ -415,9 +418,19 @@ function layerPanel(canvasId: string, document: string, scope: 'frame' | 'page',
     return `<p>Position ${layer.x}, ${layer.y} · ${layer.rotation ?? 0}°</p>
       ${layer.kind === 'text' ? `<p>${escape(layer.text)}</p>` : ''}`
   }
-  function list(nodes: Layer[]): string {
-    return `<ul class="layer-list">${nodes.map(layer => `<li><details><summary>${escape(layer.name)} · ${layer.kind}</summary>
-      ${editable ? form(`${layerId(layer)}
+  function list(nodes: Layer[], locked = false): string {
+    return `<ul class="layer-list">${nodes.map(layer => {
+      if (layer.kind === 'group' && !locked && !layer.locked) {
+        groupOptions.push(`<option value="${layer.id}">${escape(layer.name)}</option>`)
+      }
+      const canEdit = editable && !locked && !layer.locked
+      return `<li data-layer-node="${layer.id}" data-layer-name="${escape(layer.name)}">
+      <label class="layer-select"><input type="checkbox" form="layer-selection" data-group-layer value="${layer.id}"
+        ${element === layer.id ? 'checked' : ''} aria-label="${escape(layer.name)}"></label>
+      <details><summary>${escape(layer.name)} · ${layer.kind}</summary>
+      ${layer.hidden ? '<p>Hidden from artwork</p>' : ''}
+      ${locked || layer.locked ? '<p>Locked for editing</p>' : ''}
+      ${canEdit ? form(`${layerId(layer)}
         <label>Layer name<input name="name" value="${escape(layer.name)}" maxlength="120" required></label>
         ${layer.kind !== 'group' ? `<div class="frame-geometry">
           ${numberField('x', 'Layer X', layer.x)}${numberField('y', 'Layer Y', layer.y)}
@@ -450,26 +463,48 @@ function layerPanel(canvasId: string, document: string, scope: 'frame' | 'page',
           ${layer.kind === 'group' ? '<button name="operation" value="ungroup">Ungroup</button>' : ''}
           <button name="operation" value="delete" formnovalidate>Delete layer</button>
         </div>`) : inspect(layer)}
-      ${editable && layer.kind === 'text' && layer.text.length ? rangeEditor(layer) : ''}
+      ${canEdit && layer.kind === 'text' && layer.text.length ? rangeEditor(layer) : ''}
       ${layer.kind === 'text' ? (layer.runs ?? []).filter(run => run.style.link).map(run =>
         `<p><a href="${escape(run.style.link!)}" target="_blank" rel="noopener noreferrer">${escape(run.text)}</a></p>`).join('') : ''}
-      ${layer.kind === 'group' ? list(layer.children) : ''}
-    </details></li>`).join('')}</ul>`
+      ${editable && !locked ? form(`${layerId(layer)}<div class="page-order">
+        <button name="operation" value="${layer.locked ? 'unlock' : 'lock'}">${layer.locked ? 'Unlock layer' : 'Lock layer'}</button>
+        ${canEdit ? `<button name="operation" value="${layer.hidden ? 'show' : 'hide'}">${layer.hidden ? 'Show layer' : 'Hide layer'}</button>` : ''}
+        </div>`) : ''}
+      <a href="${escape(link)}&amp;element=${layer.id}#layer-tools" data-layer-link>Link to layer</a>
+      ${layer.kind === 'group' ? list(layer.children, locked || Boolean(layer.locked)) : ''}
+    </details></li>`
+    }).join('')}</ul>`
   }
-  return `<section class="canvas-access frame-controls"><h2>${scope === 'frame' ? 'Frame' : 'Page'} layers</h2>
+  const tree = layers.length ? list(layers) : '<p>No graphic layers yet.</p>'
+  return `<section id="layer-tools" class="canvas-access frame-controls" data-layer-tools data-layer-scope="${scope}"
+    data-layer-document="${escape(document)}" data-layer-bounds="${escape(JSON.stringify(layerSelectionBounds(layers)))}"
+    data-layer-source="${escape(source ?? '')}" data-layer-link-base="${escape(link)}">
+    <h2>${scope === 'frame' ? 'Frame' : 'Page'} layers</h2>
     ${editable ? form(`<label>New layer type<select name="kind">
       <option value="rect">Rectangle</option><option value="ellipse">Ellipse</option><option value="text">Text</option>
       </select></label><button name="operation" value="add">Add layer</button>`) : ''}
-    ${editable && layers.length >= (scope === 'page' ? 1 : 2) ? form(`<input type="hidden" name="layers">
-      <fieldset><legend>Select layers</legend>${layers.map(layer => `<label><input type="checkbox" data-group-layer value="${layer.id}"> ${escape(layer.name)}</label>`).join('')}</fieldset>
-      ${layers.length > 1 ? '<button name="operation" value="group">Group selected layers</button>' : ''}
-      ${scope === 'page' ? '<button name="operation" value="enclose">Frame selected graphics</button>' : ''}`, ' data-group-form') : ''}
-    ${layers.length ? list(layers) : '<p>No graphic layers yet.</p>'}
+    ${layers.length ? '<label>Find layers<input type="search" data-layer-search></label>' : ''}
+    ${form(`<input type="hidden" name="layers"><div class="page-order">
+      ${layers.length ? '<button type="button" data-layer-copy>Copy selected layers</button><button type="button" data-layer-copy-link>Copy layer link</button>' : ''}
+      ${source !== undefined ? '<button type="button" data-layer-copy-source>Copy frame source</button>' : ''}
+      ${editable && layers.length ? `<button name="operation" value="duplicate">Duplicate selected layers</button>
+        <button name="operation" value="cut">Cut selected layers</button>
+        <button name="operation" value="group">Group selected layers</button>
+        ${scope === 'page' ? '<button name="operation" value="enclose">Frame selected graphics</button>' : ''}` : ''}
+      </div>
+      ${editable ? `<label>Destination group<select name="parent"><option value="">Canvas level</option>${groupOptions.join('')}</select></label>
+        ${layers.length ? '<button name="operation" value="reparent">Move selected layers</button>' : ''}
+        <details><summary>Paste layers</summary><label>Clipboard layers<textarea name="payload" rows="3"></textarea></label>
+          <button type="button" data-layer-read-clipboard>Read clipboard</button>
+          <button name="operation" value="paste">Paste into destination</button>
+        </details>` : ''}`, ' id="layer-selection" data-group-form')}
+    <p data-layer-status role="status" hidden></p>
+    ${tree}
     ${scope === 'page' && editable ? `<div class="page-order">
       ${form('<button type="submit">Undo page graphic</button>', '', 'undo-layer')}
       ${form('<button type="submit">Redo page graphic</button>', '', 'redo-layer')}
     </div>` : ''}
-  </section>`
+  </section><script src="/assets/layer-tools.js" defer></script>`
 }
 
 function frameReview(canvasId: string, frame: Frame, history: { revision: number, timestamp: number,
@@ -518,6 +553,7 @@ function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummar
       <button type="button" data-pan aria-pressed="false">Pan</button>
       <button type="button" data-measure aria-pressed="false">Measure</button>
       ${editable ? '<button type="button" data-draw-frame aria-pressed="false">Draw frame</button>' : ''}
+      ${canTransform || pageDrawing ? '<button type="button" data-select-layers aria-pressed="false">Select area</button>' : ''}
       ${canTransform ? '<button type="button" data-fit-content>Fit to content</button>' : ''}
       ${canTransform || pageDrawing ? `<label class="sr-only" for="drawing-kind">Graphic type</label>
         <select id="drawing-kind" data-layer-kind>
@@ -570,7 +606,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
   error?: string, pendingTitle?: string, members?: CanvasMember[], accessOpen?: boolean,
   shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[], comments?: CanvasComment[], publication?: boolean,
   activePage?: Page, pageRevision?: number, unavailableTarget?: boolean, frames?: FrameSummary[], selectedFrame?: Frame,
-  guides?: Guide[], pageLayers?: string, history?: Parameters<typeof frameReview>[2], reversals?: { undo: boolean, redo: boolean },
+  guides?: Guide[], pageLayers?: string, history?: Parameters<typeof frameReview>[2], reversals?: { undo: boolean, redo: boolean }, element?: string,
 } = {}) {
   const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces, comments = [], publication } = options
   const active = options.activePage ?? canvas.pages[0]
@@ -616,9 +652,10 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     ${editable && active && typeof options.pageRevision === 'number' ? guideTools(canvas.id, active, options.pageRevision, guides) : ''}
     ${editable && active ? frameControls(canvas.id, active, canvas.pages, options.selectedFrame) : ''}
     ${options.selectedFrame ? layerPanel(canvas.id, options.selectedFrame.layer_document, 'frame',
-      options.selectedFrame.id, options.selectedFrame.revision, editable && !options.selectedFrame.locked)
+      options.selectedFrame.id, options.selectedFrame.revision, editable && !options.selectedFrame.locked,
+      options.selectedFrame.page_id, options.element, options.selectedFrame.source)
       : active && typeof options.pageRevision === 'number'
-        ? layerPanel(canvas.id, pageLayers, 'page', active.id, options.pageRevision, editable) : ''}
+        ? layerPanel(canvas.id, pageLayers, 'page', active.id, options.pageRevision, editable, active.id, options.element) : ''}
     ${options.selectedFrame ? frameReview(canvas.id, options.selectedFrame, options.history ?? [], editable, options.reversals) : ''}
     ${typeof options.pageRevision === 'number' && editable
       ? pageTools(canvas.id, canvas.pages, active, options.pageRevision) : ''}

@@ -14,6 +14,7 @@ import { json, readBody, readBytes, RequestError, send } from './http.js'
 import { createNativeAuth } from './native-auth.js'
 import type { Frame } from './frames.js'
 import { framePreview } from './frame-preview.js'
+import { frameLayers, locateLayer } from './layers.js'
 import { pageLayerDocument } from './pages.js'
 import { createGallery } from './gallery.js'
 import { createProfiles } from './profile.js'
@@ -27,6 +28,7 @@ import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const viewportScript = readFileSync(new URL('../../public/canvas-viewport.js', import.meta.url), 'utf8')
 const frameEditorScript = readFileSync(new URL('../../public/frame-editor.js', import.meta.url), 'utf8')
+const layerToolsScript = readFileSync(new URL('../../public/layer-tools.js', import.meta.url), 'utf8')
 const liveScript = readFileSync(new URL('../../public/canvas-live.js', import.meta.url), 'utf8')
 const commentRoute = /^\/(?:api\/v1\/)?(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/comments$/
 const eventsRoute = /^\/(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/events$/
@@ -162,6 +164,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
       if (path === '/assets/canvas-viewport.js') return send(response, 200, 'text/javascript', viewportScript)
       if (path === '/assets/frame-editor.js') return send(response, 200, 'text/javascript', frameEditorScript)
+      if (path === '/assets/layer-tools.js') return send(response, 200, 'text/javascript', layerToolsScript)
       if (path === '/assets/canvas-live.js') return send(response, 200, 'text/javascript', liveScript)
       if (path === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
     } else if (post && request.headers.origin !== config.origin.origin &&
@@ -664,7 +667,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         return json(response, 200, page === null ? { pages, revision: pageRevision }
           : { pages, revision: pageRevision, layerDocument: pageLayerDocument(database, id, page) })
       }
-      const fields = await readBody(request)
+      const fields = await readBody(request, api && lifecycle[2] === 'pages' ? 160 * 1024 : 8192)
       if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
       if (lifecycle[2] === 'pages') {
         try {
@@ -672,7 +675,9 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           const result = canvases.editPages(account.id, id, operation)
           const focus = result.frame ? `&frame=${result.frame}` : ''
           const path = result.active ? `/canvas/${id}?page=${result.active}${focus}` : `/canvas/${id}`
-          return api ? json(response, 200, result) : redirect(response, path)
+          return api ? json(response, 200, { ...result,
+            layerDocument: operation.action === 'layer' && result.active ? pageLayerDocument(database, id, result.active) : undefined,
+          }) : redirect(response, path)
         } catch (error) {
           if (api || !(error instanceof RequestError) || (error.status !== 409 && error.status !== 422)) throw error
           const canvas = canvases.get(account.id, id)
@@ -744,15 +749,19 @@ export function createApp(database: DatabaseSync, config: Config, options: {
             if (!(error instanceof RequestError) || error.status !== 404) throw error
           }
         }
-        const unavailableTarget = Boolean((pageId && page?.id !== pageId && !selectedFrame) ||
-          (frameId && !selectedFrame) || url.searchParams.has('element'))
+        const pageLayers = page ? pageLayerDocument(database, id, page.id) : '[]'
+        const elementId = url.searchParams.get('element')
+        const pageMatches = !pageId || page?.id === pageId || Boolean(selectedFrame)
+        const element = pageMatches && (!frameId || selectedFrame) && elementId
+          ? locateLayer(frameLayers(selectedFrame?.layer_document ?? pageLayers), elementId)?.layer.id : undefined
+        const unavailableTarget = Boolean(!pageMatches || (frameId && !selectedFrame) || (elementId !== null && !element))
         if (api) {
           const focus = nestedCanvasTargets.some(target => url.searchParams.has(target))
-          return json(response, 200, focus ? { canvas: result, page, frame: selectedFrame, unavailableTarget } : { canvas: result })
+          return json(response, 200, focus ? { canvas: result, page, frame: selectedFrame, element, unavailableTarget } : { canvas: result })
         }
         return html(response, canvasPage(account.name, result, {
           activePage: page, unavailableTarget, pageRevision: result.pageRevision,
-          pageLayers: page ? pageLayerDocument(database, id, page.id) : '[]',
+          pageLayers, element,
           frames: page ? canvases.frames(account.id, id, page.id) : [], selectedFrame,
           guides: page ? canvases.guides(account.id, id, page.id) : [],
           history: selectedFrame ? canvases.history(account.id, id, selectedFrame.id) : [],
