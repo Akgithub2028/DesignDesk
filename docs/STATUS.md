@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 design task image references
+
+- **AI-01 #41 and IO-01 #46** let editors attach existing canvas PNGs to a design brief. Only the requesting account's worker with the active task lease can fetch the bytes. Queued or running tasks protect their attached images from deletion.
+- **Verification** the HTTP fixture reads original PNG bytes through the active lease and denies access by a second worker, another canvas's asset and a completed lease. Removing the PNG succeeds after the task completes.
+- **Resume** vector and URL ingestion are open under #46. Continue context and provider work under #42 and #44.
+
 ## 4 December 2026 · M5 queued design tasks
 
 - **AI-01 #41** adds page-scoped design briefs with a durable queue, local MCP worker claims, stop, retry, failure reporting and committed draft links. Only a worker with explicit task permission can claim the original requester's jobs.

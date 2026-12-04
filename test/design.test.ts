@@ -1082,8 +1082,8 @@ test('design task workers cannot double-claim or commit drafts after the request
   const taskPath = path + '/design-tasks'
   const management = path + '/agent-connections'
 
-  async function queue(drafts: number) {
-    const response = await send(taskPath, owner, { action: 'queue', brief: 'Design an empty library', drafts, page })
+  async function queue(drafts: number, attachments: string[] = []) {
+    const response = await send(taskPath, owner, { action: 'queue', brief: 'Design an empty library', drafts, page, attachments })
     assert.equal(response.status, 201)
     const { id } = await response.json()
     return String(id)
@@ -1093,18 +1093,36 @@ test('design task workers cannot double-claim or commit drafts after the request
     assert.equal(response.status, 201)
     return String((await response.json()).token)
   }
-  async function call(token: string, name: string, args: object = {}) {
+  async function invokeTaskTool(token: string, name: string, args: object = {}) {
     const response = await fetch(origin + '/api/v1/mcp', {
       method: 'POST',
       headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
     })
     assert.equal(response.status, 200)
-    return (await response.json()).result.structuredContent
+    return (await response.json()).result
+  }
+  async function call(token: string, name: string, args: object = {}) {
+    return (await invokeTaskTool(token, name, args)).structuredContent
   }
   const tool = { claim: 'claim_design_task', complete: 'complete_design_task', fail: 'fail_design_task' }
   const design = { title: 'Library', source: '<main>No items</main>', width: 400, height: 280 }
-  const first = await queue(1)
+  const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
+  async function uploadImage(target: string, name: string) {
+    const upload = new FormData()
+    upload.set('kind', 'image')
+    upload.set('name', name)
+    upload.set('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'reference.png')
+    const response = await fetch(origin + target + '/media', { method: 'POST', headers: { origin, cookie: owner }, body: upload })
+    assert.equal(response.status, 201)
+    return String((await response.json()).id)
+  }
+  const attachment = await uploadImage(path, 'Attached reference')
+  const { canvas: unrelated } = await (await send('/api/v1/canvas', owner, { title: 'Unrelated' })).json()
+  const otherAsset = await uploadImage('/api/v1/canvas/' + unrelated.id, 'Unrelated reference')
+  assert.equal((await send(taskPath, owner, { action: 'queue', page, drafts: 1, brief: 'Out of scope', attachments: [otherAsset] })).status, 422)
+  const first = await queue(1, [attachment])
+  assert.equal((await send(path + '/media', owner, { operation: 'remove', id: attachment })).status, 409)
   const workers = [await agent(owner, 'Worker A', true), await agent(owner, 'Worker B', true)]
   const ordinaryKey = await agent(owner, 'Frame only', false)
   const otherAccount = await agent(collaborator, 'Other account', true)
@@ -1117,6 +1135,13 @@ test('design task workers cannot double-claim or commit drafts after the request
   const winner = attempts.findIndex(entry => entry.task)
   const { task: claimed } = attempts[winner]
   assert.equal(claimed.id, first)
+  assert.deepEqual(claimed.attachments, [attachment])
+  const reference = { task: first, lease: claimed.lease, asset: attachment }
+  const image = await invokeTaskTool(workers[winner]!, 'read_task_attachment', reference)
+  assert.equal(image.content[0].mimeType, 'image/png')
+  assert.deepEqual(Buffer.from(image.content[0].data, 'base64'), png)
+  assert.equal((await call(workers[1 - winner]!, 'read_task_attachment', reference)).code, 'DESIGN_TASK_STALE')
+  assert.equal((await call(workers[winner]!, 'read_task_attachment', { ...reference, asset: otherAsset })).code, 'TASK_ATTACHMENT_UNAVAILABLE')
   const complete = { task: first, lease: claimed.lease, designs: [design] }
   assert.equal((await call(workers[1 - winner]!, tool.complete, complete)).code, 'DESIGN_TASK_STALE')
   const result = await call(workers[winner]!, tool.complete, complete)
@@ -1125,6 +1150,8 @@ test('design task workers cannot double-claim or commit drafts after the request
   assert.equal(frame.page_id, page)
   assert.equal(frame.source, design.source)
   assert.equal((await call(workers[winner]!, tool.complete, complete)).code, 'DESIGN_TASK_STALE')
+  assert.equal((await call(workers[winner]!, 'read_task_attachment', reference)).code, 'DESIGN_TASK_STALE')
+  assert.equal((await send(path + '/media', owner, { operation: 'remove', id: attachment })).status, 200)
 
   const stopped = await queue(1)
   const [raceA, raceB, cancellation] = await Promise.all([

@@ -192,6 +192,10 @@ export function removeMedia(database: DatabaseSync, canvas: Canvas, id: unknown)
     WHERE f.canvas_id = ? AND (json_extract(v.media_document, '$.font') = ? OR json_extract(v.media_document, '$.image') = ?)
     LIMIT 1
   `).get(canvas.id, id, id)) throw new RequestError(409, 'MEDIA_IN_USE', 'This media is used by a saved frame revision.')
+  if (database.prepare(`
+    SELECT 1 FROM design_tasks AS task, json_each(task.attachments) AS image
+    WHERE task.canvas_id = ? AND task.state IN ('queued', 'running') AND image.value = ? LIMIT 1
+  `).get(canvas.id, id)) throw new RequestError(409, 'MEDIA_IN_USE', 'This image is attached to an active design task.')
   database.prepare('DELETE FROM canvas_media WHERE canvas_id = ? AND id = ?').run(canvas.id, id)
 }
 

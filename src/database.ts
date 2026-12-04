@@ -418,6 +418,7 @@ const migrations = [
   ) STRICT;
   CREATE INDEX design_tasks_requester ON design_tasks(requester_id, canvas_id, created_at);
   CREATE INDEX design_tasks_state ON design_tasks(state, lease_until);`,
+  `ALTER TABLE design_tasks ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(attachments));`,
 ]
 
 export function openDatabase(path: string) {

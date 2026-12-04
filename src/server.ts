@@ -701,12 +701,13 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (post) {
         const fields = await readBody(request, 64 * 1024)
         if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
-        const result = taskQueue.change(account.id, id, fields)
+        const attachments = Object.keys(fields).filter(key => key.startsWith('image:')).map(key => key.slice(6))
+        const result = taskQueue.change(account.id, id, api ? fields : { ...fields, attachments })
         return api ? json(response, fields.action === 'queue' ? 201 : 200, result) : redirect(response, '/canvas/' + id + '/design-tasks')
       }
       const canvas = canvases.get(account.id, id)
       const tasks = taskQueue.list(account.id, id)
-      return api ? json(response, 200, { tasks }) : html(response, designTasksPage(account.name, canvas, tasks))
+      return api ? json(response, 200, { tasks }) : html(response, designTasksPage(account.name, canvas, tasks, listMedia(database, id)))
     }
 
     const agentRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/agent-connections$/.exec(path)
