@@ -114,12 +114,15 @@ export function createFrameWithLayers(database: DatabaseSync, canvas: string, pa
   return id
 }
 
-export function copyPageFrames(database: DatabaseSync, from: string, sourcePage: string, to: string, targetPage: string) {
+export function copyPageFrames(database: DatabaseSync, from: string, sourcePage: string, to: string, targetPage: string,
+  frameIds?: Map<string, string>, layerIds?: Map<string, string>) {
   const original = database.prepare(`SELECT ${summary}, source, layer_document FROM frames WHERE canvas_id = ? AND page_id = ? ORDER BY rowid`)
     .all(from, sourcePage) as Frame[]
   for (const frame of original) {
     const id = randomUUID()
-    insertFrame(database, id, to, targetPage, frame, frame.hidden, copyLayerDocument(frameLayers(frame.layer_document)))
+    const layers = copyLayerDocument(frameLayers(frame.layer_document), layerIds)
+    insertFrame(database, id, to, targetPage, frame, frame.hidden, layers)
+    frameIds?.set(frame.id, id)
     recordFrameVersion(database, id, null, 'copy')
   }
 }

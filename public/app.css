@@ -178,3 +178,14 @@ aside h2 { padding: 1.5rem .65rem .35rem; font-size: .9rem; }
   border-radius: .25rem; background: #334caa; color: #fff; font-size: .72rem; white-space: nowrap; }
 .live-presence { max-width: 16rem; }
 .stage-frame { z-index: 1; }
+
+.prototype-stage { position: relative; min-height: 28rem; overflow: auto; }
+.prototype-screen, .prototype-overlay { padding: 1rem; }
+.prototype-screen iframe, .prototype-overlay iframe { width: min(100%, 56rem); height: 24rem; background: white; border: 0; }
+.prototype-overlay { position: absolute; inset: 0; background: rgb(15 23 42 / 70%); display: grid; justify-items: center; align-content: center; }
+.prototype-hotspots { display: flex; flex-wrap: wrap; gap: .5rem; }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-transition="fade"] > :last-child { animation: prototype-fade .18s ease-out; }
+  @keyframes prototype-fade { from { opacity: 0; } to { opacity: 1; } }
+}

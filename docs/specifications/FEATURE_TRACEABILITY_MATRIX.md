@@ -153,3 +153,5 @@ OPS-01 adds local evidence from the production Compose stack. A committed canvas
 COL-02 and CAN-04 add an HTTP fixture for expiring frame stream ownership, draft isolation, competing edit rejection and idempotent stream completion. The realtime browser fixture covers peer updates, offline reconnect and viewport following.
 
 COL-03 HTTP evidence covers role-scoped pinned threads, replies, moderation and a frame anchor carried across pages. A deleted target leaves its discussion accessible. Agent mentions await AI-01.
+
+PRT-01, PRT-02 and CAN-01 have Chromium evidence for configured starts, nested overlay navigation, hidden delayed actions, live content refresh, missing destinations and remapped copied links.

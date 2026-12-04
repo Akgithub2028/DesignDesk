@@ -1,3 +1,4 @@
+import { copyPrototype } from './prototypes.js'
 import { requireIdleFrame } from './frame-streams.js'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -30,14 +31,17 @@ export function canvasPageRevision(database: DatabaseSync, canvasId: string) {
 
 export function copyPages(database: DatabaseSync, from: string, to: string) {
   const pages = listPages(database, from)
+  const pageIds = new Map<string, string>(), frameIds = new Map<string, string>(), layerIds = new Map<string, string>()
   const insert = database.prepare('INSERT INTO pages (id, canvas_id, title, position, background, layer_document) VALUES (?, ?, ?, ?, ?, ?)')
   for (const page of pages) {
     const id = randomUUID()
     insert.run(id, to, page.title, page.position, page.background, copyLayerDocument(frameLayers(pageLayerDocument(database, from, page.id))))
-    copyPageFrames(database, from, page.id, to, id)
+    pageIds.set(page.id, id)
+    copyPageFrames(database, from, page.id, to, id, frameIds, layerIds)
     copyGuides(database, from, page.id, to, id)
   }
   if (!pages.length) insert.run(randomUUID(), to, 'Page 1', 0, null, '[]')
+  copyPrototype(database, from, to, pageIds, frameIds, layerIds)
 }
 
 function pageTitle(value: unknown) {

@@ -266,6 +266,12 @@ const migrations = [
   ALTER TABLE canvas_comments ADD COLUMN resolved INTEGER NOT NULL DEFAULT 0 CHECK(resolved IN (0, 1));
   ALTER TABLE canvas_comments ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
   CREATE INDEX canvas_comments_thread ON canvas_comments(parent_id, id);`,
+  `CREATE TABLE canvas_prototypes (
+    canvas_id TEXT PRIMARY KEY REFERENCES canvases(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    starts TEXT NOT NULL,
+    hotspots TEXT NOT NULL
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {
