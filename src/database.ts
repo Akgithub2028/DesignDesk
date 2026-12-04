@@ -621,6 +621,46 @@ const migrations = [
     digest TEXT NOT NULL,
     PRIMARY KEY (canvas_id, source, story)
   ) STRICT;`,
+  `CREATE TABLE design_automations (
+    id TEXT PRIMARY KEY,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL CHECK(enabled IN (0, 1)),
+    trigger TEXT NOT NULL CHECK(trigger IN ('manual', 'schedule', 'approval')),
+    definition TEXT NOT NULL CHECK(json_valid(definition)),
+    last_occurrence TEXT,
+    last_checked INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE INDEX design_automations_canvas ON design_automations(canvas_id);
+  CREATE INDEX design_automations_due ON design_automations(enabled, last_checked);
+  CREATE TABLE automation_runs (
+    id TEXT PRIMARY KEY,
+    automation TEXT NOT NULL REFERENCES design_automations(id) ON DELETE CASCADE,
+    trigger TEXT NOT NULL,
+    definition TEXT NOT NULL CHECK(json_valid(definition)),
+    approvals TEXT NOT NULL CHECK(json_valid(approvals)),
+    state TEXT NOT NULL CHECK(state IN ('queued', 'running', 'completed', 'failed', 'stopped')),
+    step INTEGER NOT NULL DEFAULT 0,
+    task TEXT,
+    output TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(output)),
+    handoff TEXT,
+    message TEXT,
+    started INTEGER NOT NULL,
+    next_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE UNIQUE INDEX automation_active_run ON automation_runs(automation) WHERE state IN ('queued', 'running');
+  CREATE INDEX automation_history ON automation_runs(automation, started DESC);
+  CREATE INDEX automation_due ON automation_runs(state, next_at);
+  CREATE TABLE automation_approvals (
+    automation TEXT NOT NULL REFERENCES design_automations(id) ON DELETE CASCADE,
+    frame TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY (automation, frame, revision),
+    FOREIGN KEY (frame, revision) REFERENCES frame_versions(frame_id, revision) ON DELETE CASCADE
+  ) STRICT;
+  CREATE INDEX automation_approval_frame ON automation_approvals(frame, revision);`,
 ]
 
 export function writeTransaction<T>(database: DatabaseSync, work: () => T) {

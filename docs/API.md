@@ -160,6 +160,14 @@ Supported events are `comment.created`, `comment.replied`, `comment.resolved`, `
 
 The worker treats 2xx as delivered and makes up to four attempts. Rotation signs a later attempt with the current secret. A revoked key, paused subscription or disallowed destination suppresses pending delivery. Each subscription holds up to 64 pending events and reports how many additional events exceeded capacity.
 
+## Canvas automations
+
+Owners can `GET /api/v1/canvas/:id/automations` for definitions and recent runs, or `POST` with `action` set to `create`, `update`, `toggle`, `run`, `stop` or `delete`. Create and update accept a `name`, `enabled` boolean and `trigger` of `manual`, `approval` or `schedule`. Updates and toggles require the current `revision`. Approval workflows group up to ten current approved frame revisions. Running an approval workflow manually selects only revisions it has not already recorded.
+
+Use the `record` preset to save an approval handoff or `design-handoff` to queue a local design task, wait for it, then record generated frame links. For explicit workflows use up to six `steps` from `queue`, `wait` and `record`. Every queue step requires a wait before another queue or handoff. A design step needs a destination `page` and a `brief`. Canvas access and approval are rechecked before each step. The engine stops dependent work when approval is stale and limits each run to one hour.
+
+Schedules accept an IANA `zone`, local `time` in `HH:mm`, and `frequency` of `daily`, `weekdays` or `weekly`. Weekly schedules also require `weekday` from `Mon` through `Sun`. An occurrence is keyed by the local date. When a clock moves forward past the selected time, that day's run becomes due at the next available time. When a clock moves back, the repeated local hour cannot create a second run. The scheduler resumes from persisted state and evaluates the current local day after restart.
+
 ## Scoped agent connections
 
 Use **Agent connections** on a canvas, or authenticate with a browser session and post `{action: "issue", label, scope}` to `/api/v1/canvas/:id/agent-connections`. A `view` key reads visible frames. An `edit` key can also replace markup if its issuing user still has edit access. The response shows the secret once. Keys expire after 24 hours. The management endpoint lists current connections without secrets and accepts `{action: "rotate", id}` and `{action: "revoke", id}`.

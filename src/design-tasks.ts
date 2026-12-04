@@ -9,6 +9,7 @@ import { selectTaskContext, taskContext, taskSpecialists } from './task-context.
 import type { TaskContext } from './task-context.js'
 import type { createModelAccounts } from './model-accounts.js'
 import { taskComment } from './comments.js'
+import { writeTransaction } from './database.js'
 
 type Worker = { id: string, label: string, account_id: string, canvas_id: string, hostedTask?: string }
 type Task = {
@@ -53,15 +54,7 @@ function canEdit(canvas: Canvas) {
 export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<typeof createCanvases>, now = Date.now,
   models?: ReturnType<typeof createModelAccounts>) {
   function transaction<T>(action: () => T) {
-    database.exec('BEGIN IMMEDIATE')
-    try {
-      const result = action()
-      database.exec('COMMIT')
-      return result
-    } catch (error) {
-      database.exec('ROLLBACK')
-      throw error
-    }
+    return writeTransaction(database, action)
   }
 
   function expire(time: number) {

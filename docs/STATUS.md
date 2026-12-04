@@ -1,5 +1,12 @@
 # Development status
 
+## 4 December 2026 · M5 approval and schedule automations
+
+- **AUT-01 #52** adds owner-managed presets, manual and approval triggers, and daily, weekday or weekly scheduling in an IANA timezone. A persistent receipt groups approved revisions and prevents replay across restarts. Run history shows active and terminal state.
+- **AUT-02 #53** has local design queue, wait and handoff steps. The engine checks approval and permissions before each step, stops stale work, and links completed drafts. Provider pulls, posting and ambiguous external outcome handling remain open.
+- **Verification** lint, type check and all 39 Node tests passed. The HTTP and MCP fixture verifies grouping, restart deduplication, stale approval cancellation, waiting and generated-frame handoff. Civil-day tests cover skipped and repeated DST hours. Chromium configured an enabled approval workflow and opened its recorded revision.
+- **Resume** IO-06 #66 merged in PR #129 after both GitHub CI jobs passed. Continue desktop runner availability under AI-05 #50. Provider workflow steps remain with AUT-02 and the corresponding provider issues.
+
 ## 4 December 2026 · M5 Storybook capture and resynchronization
 
 - **IO-06 #66** adds a local catalog capture package with selected Storybook variants. DesignDesk previews the package, tracks imported components by source and story ID, and reports creation, update, replay and local conflicts. Supported tokens and WOFF2 fonts use the existing canvas resource limits.
