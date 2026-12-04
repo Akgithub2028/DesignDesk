@@ -2,10 +2,11 @@
 
 ## 4 December 2026 · Free production architecture
 
-- **#8 / OPS-01 #10, OPS-02 #49 and OPS-03 #74** select a single Linux host with persistent SQLite and Caddy HTTPS. Oracle Always Free is a candidate pending region, capacity and current terms verification. The release requires measured recovery from independent encrypted backups. Host provisioning and production validation are pending.
+- **#8 / OPS-01 #10, OPS-02 #49 and OPS-03 #74** select a single Linux host with persistent SQLite and Caddy HTTPS. Oracle Always Free is a candidate pending region, capacity and current terms verification. The release requires measured recovery from independent encrypted backups. A digest-pinned Docker Compose package now serves the Node backend and Caddy front end with a private persistent volume. The public host, DNS and relay are pending.
 - **COL-02 #26** retains the HTTP and SSE revision design. Draft PR #96 already carries revision snapshots, receipts and presence. Keep that implementation on its existing branch and qualify the deployment transport against it before public release.
 - **AI-01 #41 through AI-07 #45** adopt user-owned API credentials for free-tier hosted AI, with scoped tools and explicit bounded runs. The runner, credential storage and provider integration are planned. Paid entitlements (WSP-03 #71) and the subscription worker pilot (AI-06 #72) are deferred.
-- **Next** validate the production package and record its checks here. GitHub Projects returned a permission error, so repository issues and tracker files carry the current evidence.
+- **Verification** lint, type check, build, 18 Node tests and 15 Chromium journeys passed. The local Compose smoke verified trusted TLS with an isolated CA, secure sign-in, cross-origin rejection, authenticated SSE and clean shutdown with a stream open, volume persistence, and reopening a known canvas after restoring a backup. Public DNS, certificate issuance, off-host replacement recovery and capacity remain release checks.
+- **Next** verify a free host and continue COL-02 on PR #96. GitHub Projects returned a permission error, so repository issues and tracker files carry the current evidence.
 
 ## 4 December 2026 · Revision-aware undo
 

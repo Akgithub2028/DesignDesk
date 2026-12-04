@@ -82,6 +82,7 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     host: values.HOST ?? '127.0.0.1',
     port,
     origin,
+    trustProxy: values.TRUST_PROXY === 'true',
     databasePath,
     passwordSignup,
     signupDomains: new Set((values.SIGNUP_DOMAINS ?? '').toLowerCase().split(',')

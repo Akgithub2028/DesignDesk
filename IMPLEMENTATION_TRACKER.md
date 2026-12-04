@@ -4,7 +4,7 @@ The 67 reconciled entries include 66 snapshot-evidenced requirements and one exp
 
 OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. ACC-02, ACC-03, COL-01 and WSP-02 passed their acceptance fixtures. APP-01 passed its discovery acceptance. Eight other features have tested partial implementations, 49 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
 
-The free production launch design is tracked in [#8](https://github.com/Akgithub2028/DesignDesk/issues/8). See the [architecture decisions](ARCHITECTURE.md), [deployment gates](DEPLOYMENT.md) and [roadmap sequence](docs/ROADMAP.md). Hosted production evidence is pending.
+The free production launch design is tracked in [#8](https://github.com/Akgithub2028/DesignDesk/issues/8). See the [architecture decisions](ARCHITECTURE.md), [deployment gates](DEPLOYMENT.md) and [roadmap sequence](docs/ROADMAP.md). The Compose target passed local HTTPS, SQLite restart, backup and restore checks. Hosted production evidence is pending.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
@@ -67,7 +67,7 @@ The free production launch design is tracked in [#8](https://github.com/Akgithub
 | MOB-01 | [#68](https://github.com/Akgithub2028/DesignDesk/issues/68) | M5 | P2 | ACC-01, COL-02, AI-01. | Pending | Unrun. |
 | MOB-02 | [#69](https://github.com/Akgithub2028/DesignDesk/issues/69) | M5 | P2 | ACC-01, COL-02, AI-01, IO-07. | Pending | Unrun. |
 | MOB-03 | [#70](https://github.com/Akgithub2028/DesignDesk/issues/70) | M5 | P2 | MOB-01, MOB-02, AI-03. | Pending | Unrun. |
-| OPS-01 | [#10](https://github.com/Akgithub2028/DesignDesk/issues/10) | M1 | P0 | OPS-02, OPS-03. | Persistent local startup, migrations, storage readiness, backup and restore. The free production design adds a single-replica HTTPS deployment and off-host recovery gates under #8. Renderer and deeper operational monitoring have separate issues. | AC-OPS-01 passed for the self-hosted foundation. Canvas metadata edit survived restart, legacy data migrated, failed migration blocked listening and live backup restored committed records. |
+| OPS-01 | [#10](https://github.com/Akgithub2028/DesignDesk/issues/10) | M1 | P0 | OPS-02, OPS-03. | Persistent local startup, migrations, storage readiness, backup and restore. The free production design adds a single-replica HTTPS deployment and off-host recovery gates under #8. Renderer and deeper operational monitoring have separate issues. | AC-OPS-01 passed for the self-hosted foundation. Canvas metadata edit survived restart, legacy data migrated, failed migration blocked listening and live backup restored committed records. The local production stack drained open SSE on shutdown and reopened a restored canvas over TLS. Public hosting and off-host recovery remain unverified. |
 | OPS-02 | [#49](https://github.com/Akgithub2028/DesignDesk/issues/49) | M5 | P1 | CAN-04, IO-01, IO-03, IO-07. | Pending | Unrun. |
 | OPS-03 | [#74](https://github.com/Akgithub2028/DesignDesk/issues/74) | M6 | P1 | OPS-01, OPS-02. | Pending | Unrun. |
 | PRT-01 | [#31](https://github.com/Akgithub2028/DesignDesk/issues/31) | M3 | P1 | CAN-02, CAN-04. | Pending | Unrun. |

@@ -5,7 +5,8 @@ import { createApp } from './server.js'
 process.umask(0o077)
 const config = readConfig(process.env)
 const database = openDatabase(config.databasePath)
-const server = createApp(database, config)
+const shutdown = new AbortController()
+const server = createApp(database, config, { shutdown: shutdown.signal })
 
 server.once('error', (error: NodeJS.ErrnoException) => {
   console.error(JSON.stringify({ event: 'listen_failed', code: error.code }))
@@ -18,10 +19,19 @@ server.listen(config.port, config.host, () => {
 })
 
 function stop() {
+  if (shutdown.signal.aborted) return
+  const deadline = setTimeout(() => {
+    console.error(JSON.stringify({ event: 'shutdown_timeout' }))
+    server.closeAllConnections()
+    process.exitCode = 1
+  }, 20_000)
+  deadline.unref()
   server.close(error => {
+    clearTimeout(deadline)
     database.close()
     if (error) process.exitCode = 1
   })
+  shutdown.abort()
 }
-process.once('SIGTERM', stop)
-process.once('SIGINT', stop)
+process.on('SIGTERM', stop)
+process.on('SIGINT', stop)
