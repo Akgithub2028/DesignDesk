@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 live task progress and feedback
+
+- **AI-03 #43** adds lease-bound draft previews with visible stages. A checkpoint survives expiry or stop and the requester can save it as a frame on the original page. An explicit toggle shares live draft previews with signed-in canvas collaborators while keeping the task brief and feedback private.
+- **Verification** the HTTP task fixture exercises repeated and out-of-order progress, sharing and revocation, interruption with recovery, and deduplicated feedback claimed and answered by the current worker. A Chromium smoke observed a live preview and feedback answer, waited for expiry, and recovered the draft through the browser.
+- **Resume** connect protected model accounts and routing under AI-04 #44. Comment delegation and hosted dispatch remain tracked under AI-01 #41 and related integrations.
+
 ## 4 December 2026 · M5 file import
 
 - **IO-02 #47** places supported SVG as editable frame source or as a static asset above the source limit. Editors select up to four PDF pages, which the isolated worker rasterizes in selection order. Failed or unauthorized imports leave the page and asset library intact.

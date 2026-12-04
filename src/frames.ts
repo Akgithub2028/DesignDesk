@@ -75,7 +75,7 @@ function numeric(value: unknown, previous: number, low: number, high: number) {
   return number
 }
 
-function readDesign(fields: Record<string, unknown>, previous?: Frame) {
+export function readDesign(fields: Record<string, unknown>, previous?: Frame) {
   const name = fields.title === undefined ? previous?.title : fields.title
   const title = typeof name === 'string' ? name.trim() : ''
   if (!title || title.length > 120) throw new RequestError(422, 'INVALID_FRAME_NAME', 'Enter a frame name of 1–120 characters.')

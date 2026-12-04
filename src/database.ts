@@ -430,6 +430,28 @@ const migrations = [
   `ALTER TABLE canvas_media ADD COLUMN mime TEXT NOT NULL DEFAULT 'image/png'
     CHECK(mime IN ('image/png', 'image/svg+xml', 'font/woff2'));
   UPDATE canvas_media SET mime = 'font/woff2' WHERE kind = 'font';`,
+  `ALTER TABLE design_tasks ADD COLUMN share_progress INTEGER NOT NULL DEFAULT 0 CHECK(share_progress IN (0, 1));
+  CREATE TABLE design_task_checkpoints (
+    task_id TEXT NOT NULL REFERENCES design_tasks(id) ON DELETE CASCADE,
+    attempt INTEGER NOT NULL,
+    slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND 3),
+    sequence INTEGER NOT NULL CHECK(sequence BETWEEN 1 AND 64),
+    design TEXT NOT NULL CHECK(json_valid(design)),
+    stage TEXT NOT NULL CHECK(stage IN ('designing', 'refining', 'reviewing')),
+    worker_id TEXT NOT NULL,
+    worker_label TEXT NOT NULL,
+    recovered_frame TEXT,
+    PRIMARY KEY (task_id, attempt, slot)
+  ) STRICT;
+  CREATE TABLE design_task_feedback (
+    task_id TEXT NOT NULL REFERENCES design_tasks(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    claimed_attempt INTEGER,
+    answer TEXT,
+    PRIMARY KEY (task_id, id)
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {
