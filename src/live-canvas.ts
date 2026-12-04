@@ -4,8 +4,8 @@ import type { FrameSummary } from './frames.js'
 import type { CanvasPresence } from './canvas-presence.js'
 import { RequestError } from './http.js'
 
-export function designRevision(page: string | undefined, revision: number, frames: FrameSummary[]) {
-  return JSON.stringify([page ?? '', revision, ...frames.map(frame => [frame.id, frame.revision])])
+export function designRevision(page: string | undefined, revision: number, frames: FrameSummary[], commentsRevision = 0) {
+  return JSON.stringify([page ?? '', revision, commentsRevision, ...frames.map(frame => [frame.id, frame.revision])])
 }
 
 export function createLiveCanvases(shutdown?: AbortSignal) {
