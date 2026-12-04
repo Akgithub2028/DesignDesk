@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · M5 Meta creative import
+
+- **INT-04 #61** binds read-only Marketing API access to one ad account and DesignDesk canvas owner. Recent creatives import as editable frames with private media. Empty results and missing media appear in import receipts. **AUT-02 #53** can schedule the import and record its result in a handoff.
+- **Verification** `Meta creative imports stay in the selected account and support scheduled handoffs` passed. Its HTTP fixture covers a foreign provider account, local cross-canvas denial, empty and missing media, retry receipts, duplicate creatives and scheduled handoffs.
+- **Blocked verification** the Cloud proxy still denies `graph.facebook.com`. Live Meta acceptance needs an approved `ads_read` token, a selected test ad account with creatives, approved CDN hosts and network access. Ticket creation is the next provider automation step.
+
 ## 5 December 2026 · M5 integration merge and Slack verification
 
 - **INT-02 #59 and AI-08 #51** merged in PRs #135 and #136 after the verification and production-package jobs passed. The combined revision passed 44 Node tests and preserved Linear activity receipts while installing the image schema. Both issues still require live provider acceptance.

@@ -6,6 +6,7 @@ import type { createModelAccounts } from './model-accounts.js'
 import type { createIntegrations } from './integrations.js'
 import type { createImageTools } from './image-tools.js'
 import type { createLinearDelegation } from './linear-delegation.js'
+import type { createMetaCreatives } from './meta-creatives.js'
 import type { SlackDeliveryStatus } from './slack-delegation.js'
 import type { createRepositoryImport } from './repository-import.js'
 import type { createDesignTasks } from './design-tasks.js'
@@ -1300,13 +1301,14 @@ export function agentConsentPage(name: string, client: string, request: { id: st
 }
 
 export function mediaPage(name: string, canvas: Canvas & { pages: Page[] }, media: ReturnType<typeof listMedia>,
-  frames: Frame[], importEnabled: boolean, pdfEnabled: boolean, websiteEnabled: boolean, imageToolsEnabled: boolean) {
+  frames: Frame[], importEnabled: boolean, pdfEnabled: boolean, websiteEnabled: boolean, imageToolsEnabled: boolean, metaEnabled: boolean) {
   const path = '/canvas/' + canvas.id + '/media'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const options = (kind: 'font' | 'image', selected: string | null | undefined) => media.filter(item => item.kind === kind)
     .map(item => `<option value="${item.id}"${selected === item.id ? ' selected' : ''}>${escape(item.name)}</option>`).join('')
   return shell('Fonts and media', name, `<main id="main" class="gallery">
     <h1>Fonts and media</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
+    ${metaEnabled ? `<p><a href="/canvas/${canvas.id}/meta-creatives">Import Meta creatives</a></p>` : ''}
     ${editable && imageToolsEnabled ? `<a href="/canvas/${canvas.id}/image-tools">Image tools</a>` : ''}
     ${editable ? `<form class="canvas-access" method="post" action="/canvas/${canvas.id}/import" enctype="multipart/form-data" data-design-import>
       <h2>Import as frames</h2>
@@ -1423,7 +1425,7 @@ export function repositoryImportPage(name: string, canvas: Canvas & { pages: Pag
 }
 
 export function automationsPage(name: string, canvas: Canvas & { pages: Page[] }, workflows: ReturnType<ReturnType<typeof createAutomations>['list']>,
-  slack?: SlackDeliveryStatus[]) {
+  slack?: SlackDeliveryStatus[], metaEnabled = false) {
   type Workflow = typeof workflows[number]
   const path = `/canvas/${canvas.id}/automations`
   const fields = (flow?: Workflow) => {
@@ -1434,7 +1436,8 @@ export function automationsPage(name: string, canvas: Canvas & { pages: Page[] }
       <label>Trigger<select name="trigger">${options(['manual', 'approval', 'schedule'], flow?.trigger)}</select></label>
       <label>State<select name="enabled"><option value="off">Disabled</option><option value="on"${flow?.enabled ? ' selected' : ''}>Enabled</option></select></label>
       <label>Preset<select name="preset"><option value="record">Record handoff</option><option value="design-handoff">Queue design and record handoff</option>
-        ${slack ? '<option value="slack-handoff">Record handoff and post to Slack</option>' : ''}</select></label>
+        ${slack ? '<option value="slack-handoff">Record handoff and post to Slack</option>' : ''}
+        ${metaEnabled ? '<option value="meta-handoff">Import Meta creatives and record handoff</option>' : ''}</select></label>
       ${flow ? `<label>Steps, separated by commas<input name="steps" value="${flow.definition.steps.join(', ')}"></label>` : ''}
       <label>Design destination<select name="page"><option value="">No design task</option>${canvas.pages.map(page =>
         `<option value="${page.id}"${flow?.definition.page === page.id ? ' selected' : ''}>${escape(page.title)}</option>`).join('')}</select></label>
@@ -1591,4 +1594,25 @@ export function designMemoryPage(name: string, canvas: Canvas, memory: ReturnTyp
       `<li><details><summary>Revision ${entry.revision} · ${escape(entry.action)} · ${escape(entry.actor ?? '')}</summary>
         <pre class="design-guide">${escape(entry.guide)}</pre></details></li>`).join('')}</ul></details>` : ''}
   </main>`)
+}
+
+export function metaCreativePage(name: string, canvas: Canvas & { pages: Page[] }, details: ReturnType<ReturnType<typeof createMetaCreatives>['list']>) {
+  const path = '/canvas/' + canvas.id
+  return shell('Meta creatives', name, `<main id="main" class="gallery">
+    <h1>Meta creatives</h1><a href="${path}/media">Fonts and media</a>
+    <section class="canvas-access"><h2>Ad account ${escape(details.account)}</h2>
+      <form method="post" action="${path}/meta-creatives">
+        <input type="hidden" name="requestId" value="${randomUUID()}">
+        <label>Destination page<select name="page" required>${canvas.pages.map(page =>
+          `<option value="${escape(page.id)}">${escape(page.title)}</option>`).join('')}</select></label>
+        <button>Import recent creatives</button>
+      </form>
+    </section>
+    <section class="canvas-access"><h2>Recent imports</h2>
+      ${details.imports.length ? `<ul>${details.imports.map(entry => `<li>
+        ${entry.result ? (entry.result.seen ? `${entry.result.frames.length} imported · ${entry.result.skipped} skipped` : 'No recent creatives found')
+          : escape(entry.error ?? entry.state)}
+        ${entry.result?.frames.map(frame => `<a href="${path}?page=${escape(entry.page)}&amp;frame=${escape(frame.id)}">${escape(frame.title)}</a>`).join(' ') ?? ''}
+        </li>`).join('')}</ul>` : '<p>No imports yet.</p>'}
+    </section></main>`)
 }
