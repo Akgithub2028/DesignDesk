@@ -19,22 +19,25 @@ import { framePreview } from './frame-preview.js'
 import { frameLayers, locateLayer } from './layers.js'
 import { pageLayerDocument } from './pages.js'
 import { createGallery } from './gallery.js'
+import { readPrototype, updatePrototype } from './prototypes.js'
 import { createProfiles } from './profile.js'
 import { createOidc } from './oidc.js'
 import type { CustomFetch } from 'openid-client'
 import { createMailer } from './mail.js'
 import { canManageWorkspace, createWorkspaces } from './workspaces.js'
 import type { SendVerificationMail } from './mail.js'
-import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
+import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, prototypePage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const viewportScript = readFileSync(new URL('../../public/canvas-viewport.js', import.meta.url), 'utf8')
 const frameEditorScript = readFileSync(new URL('../../public/frame-editor.js', import.meta.url), 'utf8')
+const prototypeScript = readFileSync(new URL('../../public/prototype.js', import.meta.url), 'utf8')
 const layerToolsScript = readFileSync(new URL('../../public/layer-tools.js', import.meta.url), 'utf8')
 const liveScript = readFileSync(new URL('../../public/canvas-live.js', import.meta.url), 'utf8')
 const commentRoute = /^\/(?:api\/v1\/)?(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/comments$/
 const eventsRoute = /^\/(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/events$/
 const presenceRoute = /^\/api\/v1\/canvas\/([a-f0-9-]{36})\/presence$/
+const prototypeRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/prototype$/
 const publicationRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/publication$/
 const frameRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/frames(?:\/([a-f0-9-]{36})(?:\/(preview|history))?)?$/
 const lifecycleRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/(duplicate|delete|pages)$/
@@ -44,7 +47,7 @@ const shareRoute = /^\/share\/([a-f0-9]{64})$/
 const manageShareRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/share$/
 const workspaceRoute = /^\/(?:api\/v1\/)?workspace(?:\/([a-f0-9-]{36})(?:\/(members|policy|delete|canvases))?)?$/
 const moveRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/move$/
-const returnRoute = /^\/(?:canvas|workspace)\/[a-f0-9-]{36}$/
+const returnRoute = /^\/(?:canvas\/[a-f0-9-]{36}(?:\/prototype)?|workspace\/[a-f0-9-]{36})$/
 
 const nestedCanvasTargets = ['page', 'frame', 'element'] as const
 const canvasIdPattern = /^[a-f0-9-]{36}$/
@@ -175,6 +178,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         }
       }
       if (path === '/assets/canvas-viewport.js') return send(response, 200, 'text/javascript', viewportScript)
+      if (path === '/assets/prototype.js') return send(response, 200, 'text/javascript', prototypeScript)
       if (path === '/assets/frame-editor.js') return send(response, 200, 'text/javascript', frameEditorScript)
       if (path === '/assets/layer-tools.js') return send(response, 200, 'text/javascript', layerToolsScript)
       if (path === '/assets/canvas-live.js') return send(response, 200, 'text/javascript', liveScript)
@@ -641,6 +645,31 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           shareRole: canvases.get(account.id, accessId).role === 'owner' ? canvases.getShareRole(account.id, accessId) : undefined,
         }), error.status)
       }
+    }
+
+    const prototypeRouteMatch = prototypeRoute.exec(path)
+    if (prototypeRouteMatch && (method === 'GET' || post)) {
+      const apiPrefix = prototypeRouteMatch[1]
+      const id = prototypeRouteMatch[2]!
+      if (!account) {
+        if (apiPrefix) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to play this prototype.')
+        return redirect(response, '/signin?next=' + encodeURIComponent(returnPath(path + url.search)))
+      }
+      if (post) {
+        const fields = await readBody(request)
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const canvas = canvases.get(account.id, id)
+        const revision = updatePrototype(database, canvas, fields)
+        return apiPrefix ? json(response, 200, { revision }) : redirect(response, '/canvas/' + id + '/prototype?edit=1')
+      }
+      const canvas = canvases.get(account.id, id)
+      const prototype = readPrototype(database, id, url.searchParams.get('page'))
+      const editable = canvas.role === 'owner' || canvas.role === 'edit'
+      if (apiPrefix) {
+        return json(response, 200, editable ? prototype : { ...prototype, hotspots: prototype.hotspots.filter(item => !item.broken) })
+      }
+      return html(response, prototypePage(canvas, prototype, editable && url.searchParams.get('edit') === '1',
+        editable, url.searchParams.get('hotspot')))
     }
 
     const frameMatch = frameRoute.exec(path)

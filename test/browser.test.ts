@@ -1286,3 +1286,94 @@ test('collaborators see committed revisions and reconnect without duplicating a 
     await browser.close()
   }
 })
+
+test('prototype starts on the configured frame, plays nested overlays, and refreshes live', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const owner = await browser.newPage()
+    const viewer = await browser.newPage()
+    const headers = { origin }
+    for (const [page, name] of [[owner, 'author'], [viewer, 'reviewer']] as const) {
+      assert.equal((await page.request.post(origin + '/register', {
+        headers, data: { name, email: name + '@example.test', password: 'synthetic prototype passphrase' },
+      })).status(), 200)
+    }
+    const response = await owner.request.post(origin + '/api/v1/canvas', { headers, data: { title: 'Flow fixture' } })
+    const { canvas } = await response.json()
+    const pageId = canvas.pages[0].id
+    const base = origin + '/api/v1/canvas/' + canvas.id
+    assert.equal((await owner.request.post(base + '/access', {
+      headers, data: { action: 'grant', email: 'reviewer@example.test', role: 'view' },
+    })).status(), 200)
+    async function makeFrame(title: string) {
+      const result = await owner.request.post(base + '/frames', { headers, data: { action: 'create', page: pageId, title, source: '<p>' + title + '</p>' } })
+      assert.equal(result.status(), 201)
+      return (await result.json()).frame.id as string
+    }
+    const detail = await makeFrame('Details')
+    const start = await makeFrame('Home')
+    const nested = await makeFrame('Confirmation')
+    let revision = 0
+    async function update(data: object) {
+      const result = await owner.request.post(base + '/prototype', { headers, data: { ...data, revision } })
+      assert.equal(result.status(), 200, await result.text())
+      revision = (await result.json()).revision
+    }
+    await update({ operation: 'start', page: pageId, frame: start })
+    await update({ operation: 'hotspot', frame: start, label: 'Show details', trigger: 'click', action: 'overlay', target: detail })
+    await update({ operation: 'hotspot', frame: detail, label: 'Show confirmation', trigger: 'click', action: 'overlay', target: nested })
+    const layerWrite = await owner.request.post(base + '/frames', {
+      headers, data: { action: 'layer', frame: start, revision: 0, operation: 'add', kind: 'rect' },
+    })
+    assert.equal(layerWrite.status(), 200)
+    const layer = JSON.parse((await layerWrite.json()).frame.layer_document)[0].id
+    await update({ operation: 'hotspot', frame: start, layer, label: 'Hidden timer', trigger: 'delay', delay: 100, action: 'navigate', target: nested })
+    assert.equal((await owner.request.post(base + '/frames', {
+      headers, data: { action: 'layer', frame: start, revision: 1, operation: 'hide', layer },
+    })).status(), 200)
+    assert.equal((await viewer.request.post(base + '/prototype', { headers, data: { operation: 'start', frame: detail, page: pageId, revision } })).status(), 403)
+
+    await viewer.goto(origin + '/canvas/' + canvas.id + '/prototype')
+    await viewer.frameLocator('iframe[title="Home preview"]').getByText('Home', { exact: true }).waitFor()
+    await viewer.getByRole('button', { name: 'Show details' }).click()
+    await viewer.getByRole('dialog', { name: 'Details', exact: true }).waitFor()
+    await viewer.getByRole('button', { name: 'Show confirmation' }).click()
+    await viewer.getByRole('dialog', { name: 'Confirmation', exact: true }).waitFor()
+    await viewer.keyboard.press('Escape')
+    await viewer.getByRole('dialog', { name: 'Details', exact: true }).waitFor()
+    await viewer.getByRole('button', { name: 'Back', exact: true }).click()
+    await viewer.getByRole('button', { name: 'Show details' }).waitFor()
+
+    const copied = await owner.request.post(base + '/duplicate', { headers, data: {} })
+    const { canvas: copy } = await copied.json()
+    const copiedFlow = await (await owner.request.get(origin + '/api/v1/canvas/' + copy.id + '/prototype')).json()
+    assert.notEqual(copiedFlow.start, start)
+    assert.equal(copiedFlow.screens.find((screen: { id: string }) => screen.id === copiedFlow.start).title, 'Home')
+    assert.notEqual(copiedFlow.hotspots[0].target, detail)
+    assert.equal(copiedFlow.hotspots[0].broken, false)
+
+    assert.equal((await owner.request.post(base + '/frames', {
+      headers, data: { action: 'edit', frame: start, revision: 2, source: '<p>Published design revision</p>' },
+    })).status(), 200)
+    await viewer.frameLocator('iframe[title="Home preview"]').getByText('Published design revision').waitFor()
+    assert.equal((await owner.request.post(base + '/frames', {
+      headers, data: { action: 'delete', frame: detail, revision: 0, confirm: true },
+    })).status(), 200)
+    await viewer.getByRole('button', { name: 'Show details' }).waitFor({ state: 'detached' })
+    await owner.goto(origin + '/canvas/' + canvas.id + '/prototype?edit=1')
+    await owner.getByText('Broken connection').first().waitFor()
+  } finally {
+    await browser.close()
+  }
+})

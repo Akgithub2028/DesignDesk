@@ -1,5 +1,10 @@
 # Development status
 
+## 4 December 2026 · Prototype authoring and playback
+
+- **PRT-01 #31, PRT-02 #32 and CAN-01 #18** add revision-checked page flow starts and hotspot authoring, authorized playback, overlays, Back and Escape, and live frame refresh. Canvas copies remap eligible frame and layer targets. Deleted or hidden targets appear as broken in authoring and do not fire in playback.
+- **Verification** the Chromium fixture covers the configured start, view-role write denial, nested overlays, hidden delayed actions, live content changes, target deletion and independent copied links.
+
 ## 4 December 2026 · Pinned discussion threads
 
 - **COL-03 #27** adds page, frame and element anchors, replies, collaborator mentions and resolve/reopen controls. Frame anchors follow transfers and inaccessible or removed design targets leave the conversation readable. Anonymous viewers cannot read discussions. Agent mentions require the AI-01 runner.

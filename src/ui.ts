@@ -4,6 +4,7 @@ import type { Layer } from './layers.js'
 import type { Guide } from './guides.js'
 import type { Frame, FrameSummary } from './frames.js'
 import type { Publication } from './gallery.js'
+import type { readPrototype } from './prototypes.js'
 import { canComment } from './comments.js'
 import type { CanvasComment } from './comments.js'
 import type { DiscoveryView } from './discovery.js'
@@ -319,6 +320,64 @@ function commentPanel(canvas: Canvas, path: string, comments: CanvasComment[],
       </form>` : ''}
     </li>`).join('')}</ul>` : '<p>No comments yet.</p>'}
   </section>`
+}
+
+export function prototypePage(canvas: Canvas & { pages: Page[] }, flow: ReturnType<typeof readPrototype>,
+  editing: boolean, editable: boolean, selection: string | null) {
+  const canvasPath = '/canvas/' + canvas.id
+  const path = canvasPath + '/prototype'
+  const current = flow.hotspots.find(item => item.id === selection)
+  const frameOptions = (selected: string | null | undefined) => flow.screens.map(frame =>
+    `<option value="${frame.id}"${selected === frame.id ? ' selected' : ''}>${escape(frame.title)}</option>`).join('')
+  const revision = `<input type="hidden" name="revision" value="${flow.revision}">`
+  const options = (values: string[], selected?: string) => values.map(value =>
+    `<option value="${value}"${value === selected ? ' selected' : ''}>${value}</option>`).join('')
+  return html(canvas.title + ' prototype', `<header class="topbar">${brand}<a href="${canvasPath}">Back to canvas</a></header>
+    <main id="main" class="canvas">
+      <h1>${escape(canvas.title)} prototype</h1>
+      ${editable ? `<a href="${path}${editing ? '' : '?edit=1'}">${editing ? 'Play prototype' : 'Edit prototype'}</a>` : ''}
+      ${editing ? `
+        <section class="canvas-access"><h2>Flow start</h2>
+          ${canvas.pages.map(page => `<form action="${path}" method="post">
+            ${revision}<input type="hidden" name="page" value="${page.id}">
+            <label>${escape(page.title)} start<select required name="frame">${flow.screens.filter(frame => frame.page === page.id).map(frame =>
+              `<option value="${frame.id}"${frame.id === flow.starts[page.id] ? ' selected' : ''}>${escape(frame.title)}</option>`).join('')}</select></label>
+            <button name="operation" value="start">Save start</button>
+          </form>`).join('')}
+        </section>
+        <section class="canvas-access"><h2>Hotspots</h2>
+          <ul>${flow.hotspots.map(item => `<li><a href="${path}?edit=1&amp;hotspot=${item.id}">${escape(item.label)}</a>
+            ${item.broken ? '<strong> Broken connection</strong>' : ''}
+            <form action="${path}" method="post">${revision}<input type="hidden" name="id" value="${item.id}">
+              <button name="operation" value="remove">Remove hotspot</button></form></li>`).join('')}</ul>
+          <form action="${path}" method="post">
+            ${revision}${current ? `<input type="hidden" name="id" value="${current.id}">` : ''}
+            <label>Label<input required maxlength="80" name="label" value="${escape(current?.label ?? '')}"></label>
+            <label>Source frame<select name="frame" required>${frameOptions(current?.frame)}</select></label>
+            <label>Layer ID (optional)<input name="layer" value="${escape(current?.layer ?? '')}"></label>
+            <label>Trigger<select name="trigger">${options(['click', 'key', 'delay'], current?.trigger)}</select></label>
+            <label>Key<input maxlength="1" name="key" value="${escape(current?.key ?? '')}"></label>
+            <label>Delay in milliseconds<input type="number" min="100" max="10000" name="delay" value="${current?.delay || 500}"></label>
+            <label>Transition<select name="transition">${options(['instant', 'fade'], current?.transition)}</select></label>
+            <label>Action<select name="action">${options(['navigate', 'overlay', 'back', 'close', 'link', 'scroll'], current?.action)}</select></label>
+            <label>Destination frame<select name="target"><option value="">None</option>${frameOptions(current?.target)}</select></label>
+            <label>External HTTPS URL<input type="url" name="url" value="${escape(current?.url ?? '')}"></label>
+            <label><input type="checkbox" name="dismiss"${current?.dismiss ? ' checked' : ''}> Click outside to close overlay</label>
+            <button name="operation" value="hotspot">${current ? 'Save hotspot' : 'Add hotspot'}</button>
+          </form>
+        </section>` : `
+        <section data-prototype="${canvas.id}" data-page="${escape(flow.screens.find(frame => frame.id === flow.start)?.page ?? '')}">
+          <p role="status" data-prototype-status></p>
+          <div data-prototype-tools>
+            <button type="button" data-prototype-back>Back</button>
+            <label>Frame<select data-prototype-jump></select></label>
+            <a href="${canvasPath}#comments">Review comments</a>
+          </div>
+          <button type="button" data-prototype-controls aria-expanded="true">Hide controls</button>
+          <div class="prototype-stage" data-prototype-stage></div>
+        </section>
+        <script src="/assets/prototype.js" defer></script>`}
+    </main>`)
 }
 
 const liveScript = '<script src="/assets/canvas-live.js" defer></script>'
@@ -679,6 +738,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
         <button type="submit">Move canvas</button>
       </form></details>` : ''}
     ${options.unavailableTarget ? '<p role="status">That design target is unavailable. Showing the closest available page.</p>' : ''}
+    ${active ? `<a href="/canvas/${canvas.id}/prototype?page=${active.id}">Play prototype</a>` : ''}
     ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame, editable, options.pageRevision, pageLayers)}
     ${editable && active && typeof options.pageRevision === 'number' ? guideTools(canvas.id, active, options.pageRevision, guides) : ''}
     ${editable && active ? frameControls(canvas.id, active, canvas.pages, options.selectedFrame) : ''}
