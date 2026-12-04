@@ -1,3 +1,4 @@
+import { requireIdleFrame } from './frame-streams.js'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { copyPageFrames, createFrameWithLayers, getFrame, preparePageDeletion } from './frames.js'
@@ -229,6 +230,7 @@ function applyReversal(database: DatabaseSync, canvas: string, page: Page, pages
       const existing = database.prepare('SELECT revision, page_id FROM frames WHERE canvas_id = ? AND id = ?')
         .get(canvas, expected.frame.id)
       if (existing?.revision !== expected.frame.revision || existing.page_id !== page.id) throw reversalConflict()
+      requireIdleFrame(database, expected.frame.id)
       database.prepare('DELETE FROM frames WHERE canvas_id = ? AND id = ?').run(canvas, expected.frame.id)
     }
     let recreated: string | undefined

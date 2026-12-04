@@ -1198,3 +1198,91 @@ test('layer search and area selection lead to stable reparent, clipboard paste a
     await browser.close()
   }
 })
+
+test('collaborators see committed revisions and reconnect without duplicating a lost acknowledgment', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const owner = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
+    const viewer = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
+    owner.setDefaultTimeout(8000)
+    viewer.setDefaultTimeout(8000)
+    const headers = { origin }
+    for (const [page, name, email] of [[owner, 'Live owner', 'live-owner@example.test'], [viewer, 'Live viewer', 'live-viewer@example.test']] as const) {
+      assert.equal((await page.request.post(origin + '/register', {
+        headers, form: { name, email, password: 'realtime fixture passphrase' },
+      })).status(), 200)
+    }
+    const created = await owner.request.post(origin + '/api/v1/canvas', { headers, data: { title: 'Realtime design' } })
+    const { canvas } = await created.json()
+    const base = origin + '/api/v1/canvas/' + canvas.id
+    const initial = canvas.pages[0].id
+    assert.equal((await owner.request.post(base + '/access', {
+      headers, data: { action: 'grant', email: 'live-viewer@example.test', role: 'view' },
+    })).status(), 200)
+    const url = origin + '/canvas/' + canvas.id + '?page=' + initial
+    await owner.goto(url)
+    await viewer.goto(url)
+    assert.equal((await viewer.request.post(base + '/presence', {
+      headers, data: { page: initial, x: 0, y: 0, zoom: 1, scrollLeft: 0, scrollTop: 0 },
+    })).status(), 403)
+    assert.equal((await viewer.request.post(base + '/frames', {
+      headers, data: { action: 'create', page: initial, title: 'Denied' },
+    })).status(), 403)
+
+    let dropped = false
+    await owner.route(base + '/frames', async route => {
+      if (dropped) return route.continue()
+      dropped = true
+      const response = await route.fetch()
+      assert.equal(response.status(), 201)
+      await route.abort()
+    })
+    await owner.getByRole('button', { name: 'Draw frame' }).click()
+    const board = owner.locator('.frame-board')
+    const box = await board.boundingBox()
+    assert.ok(box)
+    await owner.mouse.move(box.x + 85, box.y + 95)
+    await owner.mouse.down()
+    await owner.mouse.move(box.x + 210, box.y + 180)
+    await owner.mouse.up()
+    await owner.locator('[data-edit-frame]').waitFor()
+    await viewer.locator('iframe[title="Untitled frame preview"]').waitFor()
+    assert.equal(database.prepare('SELECT count(*) AS total FROM frames WHERE canvas_id = ?').get(canvas.id)?.total, 1)
+    const frameId = await owner.locator('[data-edit-frame]').getAttribute('data-edit-frame')
+    assert.ok(frameId)
+
+    await viewer.context().setOffline(true)
+    await viewer.getByText('Connection interrupted. Reconnecting…', { exact: true }).waitFor()
+    assert.equal((await owner.request.post(base + '/frames', {
+      headers, data: { action: 'edit', frame: frameId, revision: 0, title: 'Recovered on reconnect', width: 235 },
+    })).status(), 200)
+    await viewer.context().setOffline(false)
+    await viewer.locator('iframe[title="Recovered on reconnect preview"]').waitFor({ timeout: 12_000 })
+    assert.equal(await viewer.locator('iframe[title="Recovered on reconnect preview"]').getAttribute('width'), '235')
+
+    await owner.locator('iframe[title="Recovered on reconnect preview"]').waitFor()
+    await owner.bringToFront()
+    const publishedZoom = owner.waitForResponse(response => response.url() === base + '/presence' &&
+      response.ok() && response.request().postDataJSON().zoom === 1.25)
+    await owner.getByRole('button', { name: 'Zoom in' }).click()
+    await publishedZoom
+    await viewer.getByRole('combobox', { name: 'Follow editor' }).waitFor()
+    const editorId = await viewer.getByRole('option', { name: 'Live owner' }).getAttribute('value')
+    assert.ok(editorId)
+    await viewer.getByRole('combobox', { name: 'Follow editor' }).selectOption(editorId)
+    await viewer.waitForFunction(() => document.querySelector('[data-zoom-level]')?.textContent === '125%')
+  } finally {
+    await browser.close()
+  }
+})

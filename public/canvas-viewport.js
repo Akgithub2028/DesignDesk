@@ -237,6 +237,11 @@ for (const viewport of document.querySelectorAll('[data-viewport]')) {
     readout.textContent = Math.round(scale * 100) + '%'
     refreshRulers()
   }
+  viewport.addEventListener('follow-viewport', event => {
+    zoom(event.detail.zoom)
+    board.scrollLeft = event.detail.scrollLeft
+    board.scrollTop = event.detail.scrollTop
+  })
 
   function fit(frame) {
     const width = frame?.offsetWidth ?? stage.offsetWidth

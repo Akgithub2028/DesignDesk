@@ -47,7 +47,7 @@ export function reversalAvailability(database: DatabaseSync, frameId: string, re
   const personal = current?.author_id === actor && Boolean(previous)
   return {
     undo: personal && (current?.operation === 'edit' || current?.operation === 'layer' || current?.operation === 'restore' ||
-      current?.operation === 'redo' || current?.operation === 'transfer' && typeof previous?.page_id === 'string'),
+      current?.operation === 'redo' || current?.operation === 'stream-end' || current?.operation === 'transfer' && typeof previous?.page_id === 'string'),
     redo: personal && current?.operation === 'undo',
   }
 }

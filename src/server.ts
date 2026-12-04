@@ -6,7 +6,8 @@ import { isIP } from 'node:net'
 import type { DatabaseSync } from 'node:sqlite'
 import { createAccounts } from './accounts.js'
 import { createComments } from './comments.js'
-import { createLiveCanvases } from './live-canvas.js'
+import { createLiveCanvases, designRevision } from './live-canvas.js'
+import { createPresence } from './canvas-presence.js'
 import { createCanvases } from './canvases.js'
 import type { Config } from './config.js'
 import { discoveryPreferences, readDiscovery, saveDiscoveryPreferences } from './discovery.js'
@@ -33,6 +34,7 @@ const layerToolsScript = readFileSync(new URL('../../public/layer-tools.js', imp
 const liveScript = readFileSync(new URL('../../public/canvas-live.js', import.meta.url), 'utf8')
 const commentRoute = /^\/(?:api\/v1\/)?(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/comments$/
 const eventsRoute = /^\/(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/events$/
+const presenceRoute = /^\/api\/v1\/canvas\/([a-f0-9-]{36})\/presence$/
 const publicationRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/publication$/
 const frameRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/frames(?:\/([a-f0-9-]{36})(?:\/(preview|history))?)?$/
 const lifecycleRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/(duplicate|delete|pages)$/
@@ -143,6 +145,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const comments = createComments(database)
   const gallery = createGallery(database)
   const streamCanvas = createLiveCanvases(options.shutdown)
+  const presence = createPresence()
   const workspaces = createWorkspaces(database)
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
@@ -490,6 +493,28 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return api ? json(response, 200, { canvas }) : redirect(response, `/canvas/${moveId}`)
     }
 
+    const presenceCanvas = presenceRoute.exec(path)?.[1]
+    if (post && presenceCanvas) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to share your presence.')
+      const fields = await readBody(request, 2048)
+      if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+      const canvas = canvases.get(account.id, presenceCanvas)
+      if (canvas.role !== 'edit' && canvas.role !== 'owner') throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot broadcast editor presence.')
+      const page = canvas.pages.find(item => item.id === fields.page)
+      if (!page) throw new RequestError(404, 'PAGE_UNAVAILABLE', 'This page is unavailable.')
+      presence.publish(canvas.id, account, page.id, fields, () => {
+        if (accounts.find(token)?.id !== account.id) return false
+        try {
+          const current = canvases.get(account.id, canvas.id)
+          return (current.role === 'edit' || current.role === 'owner') && current.pages.some(item => item.id === page.id)
+        } catch (error) {
+          if (error instanceof RequestError && error.status === 404) return false
+          throw error
+        }
+      })
+      return json(response, 200, { acknowledged: true })
+    }
+
     const live = eventsRoute.exec(path)?.[1]
     if (live && method === 'GET') {
       if (request.headers['sec-fetch-site'] === 'cross-site') {
@@ -506,7 +531,12 @@ export function createApp(database: DatabaseSync, config: Config, options: {
             sharedCanvasId = canvas.id
             return canvas
           }
-          return viewer && canvases.getSummary(viewer.id, id)
+          if (!viewer) return undefined
+          const canvas = canvases.get(viewer.id, id)
+          const requested = url.searchParams.get('page')
+          const page = canvas.pages.find(item => item.id === requested) ?? canvas.pages[0]
+          const frames = page ? canvases.frames(viewer.id, id, page.id) : []
+          return { ...canvas, revision: designRevision(page?.id, canvas.pageRevision, frames), presence: presence.visible(id, viewer.id) }
         } catch (error) {
           if (!(error instanceof RequestError) || error.status !== 404) throw error
           if (viewer && sharedCanvasId) {

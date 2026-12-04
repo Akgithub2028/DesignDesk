@@ -1,5 +1,18 @@
 # Development status
 
+## 4 December 2026 · Realtime and frame streams
+
+- **COL-02 #26 and CAN-04 #21** integrate revision snapshots, save receipts and viewport following with the production package. Frame streams use an expiring ownership lease. Partial source stays separate from the current revision until the owning editor completes it. Active streams reject competing edits, restore and approval.
+- **Verification** the HTTP stream fixture covers competing ownership, wrong offsets, settled visibility and a retry of a completed save. The collaboration browser fixture waits for the owner’s updated canvas and published zoom before following.
+- **Next** finish pinned threads (COL-03 #27), grouped notification delivery (COL-04 #29), history and approval (CAN-09 #28, COL-05 #30), and prototype authoring and playback (PRT-01 #31, PRT-02 #32). GitHub Projects access remains unavailable.
+
+## 4 December 2026 · M3 paused with realtime work in review
+
+- **Merged and verified** [PR #95](https://github.com/Akgithub2028/DesignDesk/pull/95) closed CAN-02 #19 and CAN-08 #25. [Main CI passed](https://github.com/Akgithub2028/DesignDesk/actions/runs/47244276196). M3 has seven of 16 feature issues closed. Nine feature issues and the [milestone epic](https://github.com/Akgithub2028/DesignDesk/issues/4) remain open.
+- **COL-02 [#26](https://github.com/Akgithub2028/DesignDesk/issues/26)** is in progress on [`feat/26-realtime-revisions`](https://github.com/Akgithub2028/DesignDesk/tree/feat/26-realtime-revisions). The branch adds scoped revision snapshots, reconnect, a saved-request receipt for retried frame writes, transient editor presence and viewport following.
+- **Snapshot verification** lint, type checking, build, all 17 Node tests and the focused Chromium collaboration journey passed. That journey saw a single commit after a dropped response, recovered a missed change after reconnect, followed the editor’s zoom and verified that a viewer could neither edit nor broadcast presence. The other Chromium journeys last passed on the merged undo slice.
+- **Next when resumed** complete frame stream ownership for CAN-04 #21 and COL-02 #26, and verify fast page changes during reconnect and the full browser suite. Remaining M3 scope includes anchored threads, notification delivery, replay, approval handoff, prototype authoring and playback, and remapping prototype references on canvas copy. GitHub Projects board writes remain unavailable.
+
 ## 4 December 2026 · Free production architecture
 
 - **#8 / OPS-01 #10, OPS-02 #49 and OPS-03 #74** select a single Linux host with persistent SQLite and Caddy HTTPS. Oracle Always Free is a candidate pending region, capacity and current terms verification. The release requires measured recovery from independent encrypted backups. A digest-pinned Docker Compose package now serves the Node backend and Caddy front end with a private persistent volume. The public host, DNS and relay are pending.

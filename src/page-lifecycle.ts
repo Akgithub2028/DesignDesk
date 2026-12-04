@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { requireIdleFrame } from './frame-streams.js'
 import { recordFrameVersion } from './frame-history.js'
 import { reversalConflict } from './page-history.js'
 import type { Page } from './pages.js'
@@ -24,6 +25,8 @@ export function capturePage(database: DatabaseSync, canvas: string, page: string
 }
 
 export function archivePage(database: DatabaseSync, canvas: string, page: string, sequence: number) {
+  const frames = database.prepare('SELECT id FROM frames WHERE canvas_id = ? AND page_id = ?').all(canvas, page)
+  for (const frame of frames) requireIdleFrame(database, String(frame.id))
   database.prepare('UPDATE pages SET archived = 1, position = ? WHERE canvas_id = ? AND id = ?')
     .run(1_000_000_000 + sequence, canvas, page)
 }
@@ -52,6 +55,7 @@ export function reversePageLifecycle(database: DatabaseSync, canvas: string, act
     if (!destination || Number(destination.total) + moved.length > 100) throw reversalConflict()
     const update = database.prepare('UPDATE frames SET page_id = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?')
     for (const frame of moved) {
+      requireIdleFrame(database, frame)
       update.run(target, canvas, frame)
       recordFrameVersion(database, frame, actor, 'page-transfer')
     }

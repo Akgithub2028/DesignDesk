@@ -1,10 +1,16 @@
 import type { ServerResponse } from 'node:http'
 import type { Canvas } from './canvases.js'
+import type { FrameSummary } from './frames.js'
+import type { CanvasPresence } from './canvas-presence.js'
 import { RequestError } from './http.js'
+
+export function designRevision(page: string | undefined, revision: number, frames: FrameSummary[]) {
+  return JSON.stringify([page ?? '', revision, ...frames.map(frame => [frame.id, frame.revision])])
+}
 
 export function createLiveCanvases(shutdown?: AbortSignal) {
   let connected = 0
-  return (response: ServerResponse, read: () => Canvas | { location: string } | undefined) => {
+  return (response: ServerResponse, read: () => (Canvas & { revision?: string, presence?: CanvasPresence[] }) | { location: string } | undefined) => {
     if (shutdown?.aborted) throw new RequestError(503, 'SHUTTING_DOWN', 'DesignDesk is restarting.')
     if (connected >= 64) throw new RequestError(503, 'LIVE_CAPACITY', 'Live canvas capacity is temporarily full.')
     response.writeHead(200, {
@@ -28,7 +34,7 @@ export function createLiveCanvases(shutdown?: AbortSignal) {
           response.end(`event: continue\ndata: ${JSON.stringify(canvas)}\n\n`)
           return
         }
-        const snapshot = JSON.stringify({ title: canvas.title, role: canvas.role })
+        const snapshot = JSON.stringify({ title: canvas.title, role: canvas.role, revision: canvas.revision, presence: canvas.presence })
         const payload = snapshot === last ? ': keepalive\n\n' : `event: canvas\ndata: ${snapshot}\n\n`
         last = snapshot
         if (!response.write(payload) || ++ticks >= 600) response.end()
