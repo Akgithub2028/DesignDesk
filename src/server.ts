@@ -26,6 +26,7 @@ import { json, readBody, readBytes, RequestError, send } from './http.js'
 import { createNativeAuth } from './native-auth.js'
 import type { Frame } from './frames.js'
 import { framePreview } from './frame-preview.js'
+import { createImageLinks, layerExport } from './frame-exports.js'
 import { createRenderer, pdfDocument } from './renderer.js'
 import { frameLayers, locateLayer } from './layers.js'
 import { pageLayerDocument } from './pages.js'
@@ -54,7 +55,7 @@ const presenceRoute = /^\/api\/v1\/canvas\/([a-f0-9-]{36})\/presence$/
 const prototypeRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/prototype$/
 const publicationRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/publication$/
 const approvalsRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/approvals$/
-const frameRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/frames(?:\/([a-f0-9-]{36})(?:\/(preview|history|replay|handoff|png))?)?$/
+const frameRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/frames(?:\/([a-f0-9-]{36})(?:\/(preview|history|replay|handoff|png|image-link))?)?$/
 const lifecycleRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/(duplicate|delete|pages)$/
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
 const accessRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/access$/
@@ -166,6 +167,33 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   }
   const canvases = createCanvases(database)
   const renderer = createRenderer(config.renderSpool, options.shutdown)
+  const imageLinks = createImageLinks(database, options.now)
+  let recentPublicImage: { frame: string, revision: number, bytes: Buffer } | undefined
+
+  async function renderPng(response: ServerResponse, snapshot: { html: string, width: number, height: number }) {
+    const cancelled = new AbortController()
+    const abort = () => cancelled.abort()
+    response.once('close', abort)
+    try {
+      return await renderer.png(snapshot.html, snapshot.width, snapshot.height, cancelled.signal)
+    } finally {
+      response.off('close', abort)
+    }
+  }
+
+  function sendPng(response: ServerResponse, bytes: Buffer, revision: number, filename?: string) {
+    response.writeHead(200, {
+      ...(filename ? { 'content-disposition': `attachment; filename="${filename}"` } : {}),
+      'cache-control': 'private, no-store',
+      'content-type': 'image/png',
+      'content-length': bytes.length,
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'cross-origin-resource-policy': filename ? 'same-origin' : 'cross-origin',
+      'x-designdesk-frame-revision': revision,
+    })
+    return response.end(bytes)
+  }
   const taskQueue = createDesignTasks(database, canvases, options.now)
   const agentTools = createAgentTools(database, canvases, taskQueue, options.now)
   const agentOAuth = createAgentOAuth(database, canvases, () => config.origin, config.agentOAuthClients, options.now)
@@ -1040,6 +1068,41 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return redirect(response, '/canvas/' + id + page)
     }
 
+    const imageToken = /^\/frame-image\/([a-f0-9]{64})\.png$/.exec(path)?.[1]
+    if (imageToken && method === 'GET') {
+      const frame = imageLinks.current(imageToken)
+      if (recentPublicImage?.frame === frame.id && recentPublicImage.revision === frame.revision) {
+        return sendPng(response, recentPublicImage.bytes, frame.revision)
+      }
+      const document = framePreview(frame.source, frame.fill, frame.layer_document, undefined,
+        renderMedia(database, frame.canvas_id, frame.media_document), true)
+      const bytes = await renderPng(response, { ...frame, html: document })
+      const current = imageLinks.current(imageToken)
+      if (current.revision !== frame.revision) {
+        throw new RequestError(409, 'IMAGE_REVISION_CHANGED', 'The frame changed during rendering. Reload the image.')
+      }
+      recentPublicImage = { frame: frame.id, revision: frame.revision, bytes }
+      return sendPng(response, bytes, frame.revision)
+    }
+
+    const pageLayer = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/pages\/([a-f0-9-]{36})\/layer\/([a-f0-9-]{36})\.png$/.exec(path)
+    if (pageLayer && method === 'GET') {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to export this layer.')
+      const id = pageLayer[1]!, page = pageLayer[2]!, layer = pageLayer[3]!
+      const canvas = canvases.get(account.id, id)
+      if (!canvas.pages.some(entry => entry.id === page)) throw new RequestError(404, 'PAGE_UNAVAILABLE', 'This page is unavailable.')
+      if (url.searchParams.has('revision') && url.searchParams.get('revision') !== String(canvas.pageRevision)) {
+        throw new RequestError(409, 'LAYER_REVISION_CHANGED', 'The page changed. Reload it before exporting the layer.')
+      }
+      const snapshot = layerExport(pageLayerDocument(database, id, page), layer)
+      const bytes = await renderPng(response, snapshot)
+      if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to download this layer.')
+      if (!canvases.get(account.id, id).pages.some(entry => entry.id === page)) {
+        throw new RequestError(404, 'PAGE_UNAVAILABLE', 'This page is unavailable.')
+      }
+      return sendPng(response, bytes, canvas.pageRevision, 'designdesk-layer.png')
+    }
+
     const pdfRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/exports\/pdf$/.exec(path)
     if (pdfRoute && method === 'GET') {
       if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to export these frames.')
@@ -1096,31 +1159,22 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           if (operation === 'handoff' && api) {
             return json(response, 200, { frame: canvases.approvedVersion(account.id, canvasId!, frameId, url.searchParams.get('revision') ?? '') })
           }
+          if (operation === 'image-link' && api) {
+            const info = imageLinks.info(canvases.getSummary(account.id, canvasId!), frame.id)
+            if (!info) throw new RequestError(403, 'CANVAS_OWNER_REQUIRED', 'Only the canvas owner can manage live image links.')
+            return json(response, 200, info)
+          }
           if (operation === 'png') {
             const requested = url.searchParams.get('revision')
             const design = requested === null ? frame : canvases.version(account.id, canvasId!, frameId, requested)
-            const cancelled = new AbortController()
-            const abort = () => cancelled.abort()
-            response.once('close', abort)
-            try {
-              const isolated = framePreview(design.source, design.fill, design.layer_document, undefined,
-                renderMedia(database, canvasId!, design.media_document), true)
-              const bytes = await renderer.png(isolated, design.width, design.height, cancelled.signal)
-              if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to download this frame.')
-              canvases.frame(account.id, canvasId!, frameId)
-              response.writeHead(200, {
-                'cache-control': 'private, no-store',
-                'content-disposition': 'attachment; filename="designdesk-frame.png"',
-                'content-type': 'image/png',
-                'content-length': bytes.length,
-                'x-content-type-options': 'nosniff',
-                'cross-origin-resource-policy': 'same-origin',
-                'x-designdesk-frame-revision': design.revision,
-              })
-              return response.end(bytes)
-            } finally {
-              response.off('close', abort)
-            }
+            const layer = url.searchParams.get('layer')
+            const media = renderMedia(database, canvasId!, design.media_document)
+            const snapshot = layer === null ? { ...design, html: framePreview(design.source, design.fill, design.layer_document, undefined, media, true) }
+              : layerExport(design.layer_document, layer, design, media)
+            const bytes = await renderPng(response, snapshot)
+            if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to download this frame.')
+            canvases.frame(account.id, canvasId!, frameId)
+            return sendPng(response, bytes, design.revision, layer === null ? 'designdesk-frame.png' : 'designdesk-layer.png')
           }
           if (operation === 'replay' && !api) {
             const version = canvases.version(account.id, canvasId!, frameId, url.searchParams.get('revision'))
@@ -1166,6 +1220,16 @@ export function createApp(database: DatabaseSync, config: Config, options: {
             ? frames.filter(frame => frame.approval === 'approved') : frames })
         }
         throw new RequestError(404, 'NOT_FOUND', 'This route could not be found.')
+      }
+      if (operation === 'image-link' && frameId) {
+        const fields = await readBody(request)
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage live image links.')
+        if (fields.action === 'create' && !renderer.enabled) throw new RequestError(503, 'RENDER_UNAVAILABLE', 'Configure an image renderer before sharing a live image.')
+        const result = imageLinks.manage(canvases.getSummary(account.id, canvasId!), frameId, fields.action)
+        const back = `/canvas/${canvasId}?frame=${frameId}`
+        if (!result) return api ? json(response, 200, { expiresAt: null }) : redirect(response, back)
+        if (api) return json(response, 201, result)
+        return send(response, 201, 'text/html', shareCreatedPage(new URL(result.path, config.origin).href, back, 'Live image'), 'no-referrer')
       }
       if (operation || frameId) throw new RequestError(404, 'NOT_FOUND', 'This route could not be found.')
       const fields = await readBody(request, 160 * 1024)
@@ -1288,6 +1352,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         return html(response, canvasPage(account.name, result, {
           activePage: page, unavailableTarget, pageRevision: result.pageRevision,
           pageLayers, element, renderPng: renderer.enabled,
+          imageLink: selectedFrame ? imageLinks.info(result, selectedFrame.id) : undefined,
           frames: page ? canvases.frames(account.id, id, page.id) : [], selectedFrame,
           guides: page ? canvases.guides(account.id, id, page.id) : [],
           history: selectedFrame ? canvases.history(account.id, id, selectedFrame.id) : [],

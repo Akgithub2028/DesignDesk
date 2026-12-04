@@ -1280,11 +1280,12 @@ test('frame CLI preserves both sides of a rename conflict and reports auth and t
   assert.equal(slow.exit, 6)
 })
 
-test('private PNG export snapshots the selected revision and checks access again after rendering', async t => {
+test('PNG and PDF exports preserve selected revisions, isolate layers and recheck live image grants', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'designdesk-render-test-'))
   const config = readConfig({ RENDER_SPOOL: directory })
   const database = openDatabase(':memory:')
-  const server = createApp(database, config)
+  let clock = Date.now()
+  const server = createApp(database, config, { now: () => clock })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
@@ -1337,6 +1338,7 @@ test('private PNG export snapshots the selected revision and checks access again
   const pngPath = path + '/frames/' + frame.id + '/png'
   const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
   assert.equal((await send(pngPath)).status, 401)
+  assert.equal((await send(path + '/frames/' + frame.id + '/image-link', viewer, { action: 'create' })).status, 403)
 
   const pending = send(pngPath + '?revision=0', viewer)
   const job = await takeRequest()
@@ -1390,4 +1392,83 @@ test('private PNG export snapshots the selected revision and checks access again
   assert.equal(pdf.headers.get('content-type'), 'application/pdf')
   assert.deepEqual(Buffer.from(await pdf.arrayBuffer()), samplePdf)
   assert.deepEqual(readdirSync(directory), [])
+
+  const framePath = path + '/frames/' + frame.id
+  const shape = await send(path + '/frames', owner, {
+    action: 'layer', operation: 'add', frame: frame.id, revision: 1, kind: 'rect',
+    x: 0, y: 0, width: 1, height: 1, fill: '#fa0000',
+  })
+  assert.equal(shape.status, 200)
+  const selected = frameLayers((await shape.json()).frame.layer_document)[0]!.id
+  const font = readFileSync(new URL('../../test/fixtures/triangle.woff2', import.meta.url))
+  const upload = new FormData()
+  upload.set('kind', 'font')
+  upload.set('name', 'Linked export font')
+  upload.set('file', new Blob([new Uint8Array(font)], { type: 'font/woff2' }), 'triangle.woff2')
+  const uploaded = await fetch(origin + path + '/media', { method: 'POST', headers: { origin, cookie: owner }, body: upload })
+  assert.equal(uploaded.status, 201)
+  assert.equal((await send(path + '/media', owner, {
+    operation: 'apply', frame: frame.id, revision: 2, font: (await uploaded.json()).id,
+  })).status, 200)
+
+  const layered = send(pngPath + '?revision=3&layer=' + selected, owner)
+  const layerJob = await takeRequest()
+  assert.equal((await send(path + '/media', owner, { operation: 'apply', frame: frame.id, revision: 3 })).status, 200)
+  const isolatedLayer = readFileSync(join(layerJob, 'frame.html'), 'utf8')
+  assert.match(isolatedLayer, /#fa0000/)
+  assert.match(isolatedLayer, /data:font\/woff2;base64/)
+  assert.doesNotMatch(isolatedLayer, /Latest revision/)
+  writeFileSync(join(layerJob, 'result.png'), png)
+  const layerResult = await layered
+  assert.equal(layerResult.status, 200)
+  assert.equal(layerResult.headers.get('x-designdesk-frame-revision'), '3')
+  assert.match(layerResult.headers.get('content-disposition') ?? '', /layer.png/)
+  assert.equal((await send(pngPath + '?layer=' + canvas.id, owner)).status, 404)
+
+  const page = canvas.pages[0].id
+  const pageShape = await send(path + '/pages', owner, {
+    action: 'layer', operation: 'add', page, revision: 0, kind: 'rect', x: 10, y: 20, width: 2, height: 2, fill: '#124356',
+  })
+  assert.equal(pageShape.status, 200)
+  const pageLayer = frameLayers((await pageShape.json()).layerDocument)[0]!.id
+  const pagePng = path + '/pages/' + page + '/layer/' + pageLayer + '.png'
+  assert.equal((await send(pagePng + '?revision=0', owner)).status, 409)
+  const pageDownload = send(pagePng + '?revision=1', owner)
+  const pageJob = await takeRequest()
+  assert.match(readFileSync(join(pageJob, 'frame.html'), 'utf8'), /viewBox="10 20 2 2"/)
+  writeFileSync(join(pageJob, 'result.png'), png)
+  assert.equal((await pageDownload).status, 200)
+
+  const links = framePath + '/image-link'
+  assert.equal((await send(links, viewer, { action: 'create' })).status, 404)
+  const shared = await send(links, owner, { action: 'create' })
+  assert.equal(shared.status, 201)
+  const livePath = (await shared.json()).path
+  const publicPending = send(livePath)
+  const publicJob = await takeRequest()
+  assert.doesNotMatch(readFileSync(join(publicJob, 'frame.html'), 'utf8'), /data:font\/woff2;base64/)
+  writeFileSync(join(publicJob, 'result.png'), png)
+  const image = await publicPending
+  assert.equal(image.status, 200)
+  assert.equal(image.headers.get('x-designdesk-frame-revision'), '4')
+  assert.equal(image.headers.get('cross-origin-resource-policy'), 'cross-origin')
+  assert.equal((await send(livePath)).status, 200)
+  assert.deepEqual(readdirSync(directory), [])
+
+  assert.equal((await send(path + '/frames', owner, {
+    action: 'edit', frame: frame.id, revision: 4, source: '<main>New live revision</main>',
+  })).status, 200)
+  const latest = send(livePath)
+  const latestJob = await takeRequest()
+  assert.match(readFileSync(join(latestJob, 'frame.html'), 'utf8'), /New live revision/)
+  assert.equal((await send(links, owner, { action: 'revoke' })).status, 200)
+  writeFileSync(join(latestJob, 'result.png'), png)
+  assert.equal((await latest).status, 404)
+  assert.equal((await send(livePath)).status, 404)
+
+  const expiring = await send(links, owner, { action: 'create' })
+  assert.equal(expiring.status, 201)
+  const freshLink = (await expiring.json()).path
+  clock += 7 * 24 * 60 * 60 * 1000
+  assert.equal((await send(freshLink)).status, 404)
 })

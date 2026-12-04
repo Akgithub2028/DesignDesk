@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 selected layers and live frame images
+
+- **IO-07 #48** adds transparent PNG exports for frame and page layers and owner-issued live frame image links. Links expire after seven days, respect workspace policy, and can be revoked or replaced. They return only the latest visible frame image.
+- **Verification** the export fixture checks the exact revision, layer isolation, ordered PDF pages, a linked font changing during an in-flight render, anonymous private-export denial and live link revocation and expiry. The isolated-worker smoke verifies actual PNG transparency, current and historical snapshots, PDF order and live link delivery.
+- **Resume** #49 still tracks broader renderer capture and storage workflows.
+
 ## 4 December 2026 · M5 ordered frame PDFs
 
 - **IO-07 #48** adds private PDF export for up to 40 selected frame revisions. Each page uses its frame's saved dimensions. The offline worker renders the exact selected order.
