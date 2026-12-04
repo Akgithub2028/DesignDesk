@@ -79,3 +79,7 @@ The typography tests verify range formatting across bold and italic runs, escapi
 ## CAN-07 selection and clipboard
 
 The layer fixture verifies document-order reparenting, cycle and cross-page rejection, locked descendants, hide and show, clipboard validation and new copy identities. Chromium covers search, marquee selection, reparenting, browser clipboard access, independent paste, authenticated element links, stale paste into a removed group, and lock enforcement over HTTP. Lint, type checking, build, 17 Node tests and 15 Chromium journeys passed.
+
+## CAN-02 and CAN-08 page and guide reversal
+
+The HTTP fixture verifies preservation of another editor’s page background and guide when undoing, conflicts after same-target changes, guide deletion recovery, identity-preserving frame transfers and reversal of page deletion, duplication and graphics enclosure. Access checks hide archived pages and their frames. Lint, type checking, build, 17 Node tests and 15 Chromium journeys passed.

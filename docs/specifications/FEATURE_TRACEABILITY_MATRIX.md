@@ -141,3 +141,5 @@ AC-CAN-05 has independent HTTP and Chromium evidence for clipped and cancelled p
 AC-CAN-06 has independent Node and Chromium evidence for formatting across mixed runs, grapheme-safe text edits, HTTPS links, group layout across reload and undo, and stale rejection after deleting a selected layer. CAN-07 tracks the shared ancestor-lock validation.
 
 AC-CAN-07 has independent Node and Chromium evidence for area selection and layer search, protected descendants, document order after reparenting, cycle and stale destination rejection, copy independence and element links. The shared lock check applies to typography and layout edits under CAN-06.
+
+AC-CAN-08 has independent HTTP evidence for revision-checked undo of page metadata, guides, layer enclosure, page archive, page duplication and frame transfers. Another editor’s unrelated changes stay visible, and a competing write to the same target produces a conflict. CAN-02 page deletion and undo preserve the same transferred frame identity.

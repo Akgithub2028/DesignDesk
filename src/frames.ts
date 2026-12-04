@@ -36,14 +36,18 @@ function unavailable() {
 }
 
 function requirePage(database: DatabaseSync, canvas: string, input: unknown) {
-  if (typeof input !== 'string' || !database.prepare('SELECT 1 FROM pages WHERE canvas_id = ? AND id = ?').get(canvas, input)) {
+  if (typeof input !== 'string' ||
+    !database.prepare('SELECT 1 FROM pages WHERE canvas_id = ? AND id = ? AND archived = 0').get(canvas, input)) {
     throw new RequestError(404, 'PAGE_UNAVAILABLE', 'This page is unavailable.')
   }
   return input
 }
 
 export function getFrame(database: DatabaseSync, canvas: string, frame: string) {
-  const result = database.prepare(`SELECT ${summary}, source, locked_by, layer_document FROM frames WHERE canvas_id = ? AND id = ?`)
+  const result = database.prepare(`
+    SELECT ${summary}, source, locked_by, layer_document FROM frames WHERE canvas_id = ? AND id = ?
+    AND EXISTS (SELECT 1 FROM pages WHERE pages.id = frames.page_id AND pages.archived = 0)
+  `)
     .get(canvas, frame) as Frame | undefined
   if (!result) throw unavailable()
   return result
@@ -100,11 +104,12 @@ function insertFrame(database: DatabaseSync, id: string, canvas: string, page: s
 }
 
 export function createFrameWithLayers(database: DatabaseSync, canvas: string, page: string, actor: string,
-  fields: Record<string, unknown>, layers: string) {
+  fields: Record<string, unknown>, layers: string, restored?: { id: string, revision: number }) {
   requirePage(database, canvas, page)
   requireCapacity(database, canvas, page)
-  const id = randomUUID()
+  const id = restored?.id ?? randomUUID()
   insertFrame(database, id, canvas, page, readDesign(fields), 0, layers)
+  if (restored) database.prepare('UPDATE frames SET revision = ? WHERE id = ?').run(restored.revision, id)
   recordFrameVersion(database, id, actor, 'create')
   return id
 }
@@ -130,7 +135,7 @@ export function preparePageDeletion(database: DatabaseSync, canvas: string, sour
   requireCapacity(database, canvas, page, frames.length)
   database.prepare('UPDATE frames SET page_id = ?, revision = revision + 1 WHERE canvas_id = ? AND page_id = ?')
     .run(page, canvas, source)
-  for (const frame of frames) recordFrameVersion(database, frame.id, actor, 'transfer')
+  for (const frame of frames) recordFrameVersion(database, frame.id, actor, 'page-transfer')
 }
 
 // The caller resolves canvas edit access inside the same write transaction.
@@ -187,11 +192,16 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
     case 'undo':
     case 'redo': {
       const version = reversalVersion(database, frame.id, frame.revision, actor, action)
+      const page = version.page_id ?? frame.page_id
+      if (page !== frame.page_id) {
+        requirePage(database, canvas, page)
+        requireCapacity(database, canvas, page)
+      }
       database.prepare(`
         UPDATE frames SET title = ?, x = ?, y = ?, source = ?, width = ?, height = ?, rotation = ?, fill = ?, layer_document = ?,
-          approval = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?
+          approval = ?, page_id = ?, revision = revision + 1 WHERE canvas_id = ? AND id = ?
       `).run(version.title, version.x, version.y, version.source, version.width, version.height, version.rotation,
-        version.fill, version.layer_document, nextApproval(frame, version), canvas, frame.id)
+        version.fill, version.layer_document, nextApproval(frame, version), page, canvas, frame.id)
       break
     }
     case 'restore': {

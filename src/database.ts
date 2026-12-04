@@ -211,6 +211,34 @@ const migrations = [
     before_document TEXT NOT NULL,
     PRIMARY KEY(page_id, revision)
   ) STRICT;`,
+  `CREATE TABLE page_edits (
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    author_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+    category TEXT NOT NULL CHECK(category IN ('page', 'layer', 'guide')),
+    page_id TEXT,
+    target TEXT NOT NULL,
+    action TEXT NOT NULL CHECK(action IN ('edit', 'undo', 'redo')),
+    before_value TEXT NOT NULL,
+    after_value TEXT NOT NULL,
+    PRIMARY KEY(canvas_id, revision)
+  ) STRICT;
+  CREATE INDEX page_edits_actor ON page_edits(canvas_id, author_id, category, revision DESC);
+  CREATE INDEX page_edits_target ON page_edits(canvas_id, target, revision DESC);
+  INSERT INTO page_edits
+    SELECT p.canvas_id, e.revision, e.author_id, 'layer', e.page_id, 'layers:' || e.page_id,
+      e.operation, json_quote(e.before_document), json_quote(p.layer_document)
+    FROM page_layer_changes e JOIN pages p ON p.id = e.page_id;
+  INSERT OR IGNORE INTO page_edits
+    SELECT g.canvas_id, g.created_revision, g.created_by, 'guide', g.page_id, 'guide:' || g.id,
+      'edit', 'null', json_object('id', g.id, 'axis', g.axis, 'position', g.position,
+        'created_by', g.created_by, 'created_revision', g.created_revision)
+    FROM page_guides g JOIN canvases c ON c.id = g.canvas_id AND c.pages_revision = g.created_revision;
+  DROP TABLE page_layer_changes;
+  ALTER TABLE frame_versions ADD COLUMN page_id TEXT;
+  UPDATE frame_versions SET page_id = (SELECT page_id FROM frames WHERE frames.id = frame_versions.frame_id)
+    WHERE revision = (SELECT revision FROM frames WHERE frames.id = frame_versions.frame_id);`,
+  `ALTER TABLE pages ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1));`,
 ]
 
 export function openDatabase(path: string) {
