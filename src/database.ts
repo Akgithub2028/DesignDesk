@@ -189,6 +189,17 @@ const migrations = [
   UPDATE frame_versions SET (title, x, y) = (
     SELECT title, x, y FROM frames WHERE id = frame_versions.frame_id AND revision = frame_versions.revision
   ) WHERE EXISTS (SELECT 1 FROM frames WHERE id = frame_versions.frame_id AND revision = frame_versions.revision);`,
+  `CREATE TABLE page_guides (
+    id TEXT PRIMARY KEY,
+    canvas_id TEXT NOT NULL,
+    page_id TEXT NOT NULL,
+    axis TEXT NOT NULL CHECK(axis IN ('x', 'y')),
+    position REAL NOT NULL,
+    created_by TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+    created_revision INTEGER,
+    FOREIGN KEY (canvas_id, page_id) REFERENCES pages(canvas_id, id) ON DELETE CASCADE
+  ) STRICT;
+  CREATE INDEX page_guides_page ON page_guides(canvas_id, page_id, axis);`,
 ]
 
 export function openDatabase(path: string) {

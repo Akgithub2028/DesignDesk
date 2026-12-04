@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { copyPageFrames, preparePageDeletion } from './frames.js'
+import { changeGuide, copyGuides } from './guides.js'
 import { RequestError } from './http.js'
 
 export type Page = { id: string, title: string, position: number, background: string | null }
@@ -22,6 +23,7 @@ export function copyPages(database: DatabaseSync, from: string, to: string) {
     const id = randomUUID()
     insert.run(id, to, page.title, page.position, page.background)
     copyPageFrames(database, from, page.id, to, id)
+    copyGuides(database, from, page.id, to, id)
   }
   if (!pages.length) insert.run(randomUUID(), to, 'Page 1', 0, null)
 }
@@ -68,7 +70,10 @@ export function changePages(database: DatabaseSync, canvasId: string, fields: Re
       active = randomUUID()
       database.prepare('INSERT INTO pages (id, canvas_id, title, position, background) VALUES (?, ?, ?, ?, ?)')
         .run(active, canvasId, name, (pages.at(-1)?.position ?? -1) + 1, template?.background ?? null)
-      if (template) copyPageFrames(database, canvasId, template.id, canvasId, active)
+      if (template) {
+        copyPageFrames(database, canvasId, template.id, canvasId, active)
+        copyGuides(database, canvasId, template.id, canvasId, active)
+      }
       break
     }
     case 'rename': {
@@ -104,6 +109,12 @@ export function changePages(database: DatabaseSync, canvasId: string, fields: Re
       applyOrder(database, canvasId, pages, ids)
       break
     }
+    case 'add-guide':
+    case 'delete-guide':
+    case 'undo-guide':
+      if (!page) throw unavailable()
+      changeGuide(database, canvasId, page.id, actor, revision, fields)
+      break
     case 'order': {
       const ids = fields.pages
       const allowed = new Set(pages.map(item => item.id))

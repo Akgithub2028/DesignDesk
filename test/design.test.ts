@@ -187,4 +187,24 @@ test('page writes are revision checked and canvas copies remain independent afte
   const copiedFrame = await (await request(copyPath + '/frames/' + copiedList.frames[0].id, editor)).json()
   assert.equal(copiedFrame.frame.source, raw)
   assert.equal(copiedFrame.frame.width, 512)
+  const copiedPage = persisted.canvas.pages[0].id
+  const guidePath = copyPath + '/pages'
+  assert.equal((await request(guidePath, editor, {
+    action: 'add-guide', page: copiedPage, revision: 1, axis: 'x', position: 180,
+  })).status, 200)
+  assert.equal((await request(guidePath, editor, { action: 'undo-guide', page: copiedPage, revision: 1 })).status, 409)
+  const snapped = await request(copyPath + '/frames', editor, {
+    action: 'edit', frame: copiedFrame.frame.id, revision: 0, x: 176, snap: true,
+  })
+  assert.equal((await snapped.json()).frame.x, 180)
+  const freePlacement = await request(copyPath + '/frames', editor, {
+    action: 'edit', frame: copiedFrame.frame.id, revision: 1, x: 176, snap: false,
+  })
+  assert.equal((await freePlacement.json()).frame.x, 176)
+  assert.equal((await request(guidePath, editor, { action: 'undo-guide', page: copiedPage, revision: 2 })).status, 200)
+  assert.equal((await request(guidePath, editor, { action: 'undo-guide', page: copiedPage, revision: 3 })).status, 409)
+  const unsnapped = await request(copyPath + '/frames', editor, {
+    action: 'edit', frame: copiedFrame.frame.id, revision: 2, x: 176, snap: true,
+  })
+  assert.equal((await unsnapped.json()).frame.x, 176)
 })

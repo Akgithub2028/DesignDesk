@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { frameHistory, frameVersion, reversalAvailability } from './frame-history.js'
 import { changeFrame, getFrame, listFrames } from './frames.js'
 import type { DiscoveryView } from './discovery.js'
+import { pageGuides } from './guides.js'
 import { RequestError } from './http.js'
 import { canvasPageRevision, changePages, copyPages, listPages } from './pages.js'
 export type { Page } from './pages.js'
@@ -270,6 +271,10 @@ export function createCanvases(database: DatabaseSync) {
       return canvas.role === 'owner' || canvas.role === 'edit' ? frames : frames.filter(frame => !frame.hidden)
     },
     frame: readableFrame,
+    guides(accountId: string, canvasId: string, pageId: string) {
+      getSummary(accountId, canvasId)
+      return pageGuides(database, canvasId, pageId)
+    },
     history(accountId: string, canvasId: string, frameId: string) {
       const frame = readableFrame(accountId, canvasId, frameId)
       return frameHistory(database, frame.id)

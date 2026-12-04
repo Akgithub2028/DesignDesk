@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { frameVersion, recordFrameVersion, reversalVersion } from './frame-history.js'
+import { snapCoordinate } from './guides.js'
 import { RequestError } from './http.js'
 
 export type Frame = {
@@ -144,6 +145,10 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
   switch (action) {
     case 'edit': {
       const data = readDesign(fields, frame)
+      if (fields.snap === true || fields.snap === 'on') {
+        if (fields.x !== undefined) data.x = snapCoordinate(database, canvas, frame.page_id, 'x', data.x)
+        if (fields.y !== undefined) data.y = snapCoordinate(database, canvas, frame.page_id, 'y', data.y)
+      }
       const approval = nextApproval(frame, data)
       database.prepare(`
         UPDATE frames SET title = ?, x = ?, y = ?, width = ?, height = ?, rotation = ?, fill = ?, source = ?,

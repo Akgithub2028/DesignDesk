@@ -23,6 +23,7 @@ import type { SendVerificationMail } from './mail.js'
 import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
+const viewportScript = readFileSync(new URL('../../public/canvas-viewport.js', import.meta.url), 'utf8')
 const liveScript = readFileSync(new URL('../../public/canvas-live.js', import.meta.url), 'utf8')
 const commentRoute = /^\/(?:api\/v1\/)?(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/comments$/
 const eventsRoute = /^\/(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/events$/
@@ -156,6 +157,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           return json(response, 503, { status: 'unavailable', storage: 'unavailable' })
         }
       }
+      if (path === '/assets/canvas-viewport.js') return send(response, 200, 'text/javascript', viewportScript)
       if (path === '/assets/canvas-live.js') return send(response, 200, 'text/javascript', liveScript)
       if (path === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
     } else if (post && request.headers.origin !== config.origin.origin &&
@@ -734,6 +736,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         return html(response, canvasPage(account.name, result, {
           activePage: page, unavailableTarget, pageRevision: result.pageRevision,
           frames: page ? canvases.frames(account.id, id, page.id) : [], selectedFrame,
+          guides: page ? canvases.guides(account.id, id, page.id) : [],
           history: selectedFrame ? canvases.history(account.id, id, selectedFrame.id) : [],
           reversals: selectedFrame ? canvases.reversals(account.id, id, selectedFrame.id) : undefined,
           members: result.manage_members ? canvases.listMembers(account.id, id) : undefined,
