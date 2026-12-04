@@ -1,4 +1,5 @@
 import type { frameHistory } from './frame-history.js'
+import { taskSpecialists } from './design-tasks.js'
 import type { createDesignTasks } from './design-tasks.js'
 import type { memoryHistory, readMemory } from './design-memory.js'
 import type { listMedia } from './frame-media.js'
@@ -1038,11 +1039,11 @@ export function agentConnectionsPage(name: string, canvas: Canvas,
       <label>Connection label<input required name="label" maxlength="80"></label>
       <label>Access<select name="scope"><option value="view">Read frames</option>
         ${editable ? '<option value="edit">Read and replace frame markup</option>' : ''}</select></label>
-      ${editable ? '<label><input type="checkbox" name="allowTasks"> Allow this edit key to run my queued design tasks</label>' : ''}
+      ${editable ? '<label><input type="checkbox" name="allowTasks"> Limit this edit key to running my queued design tasks</label>' : ''}
       <button name="action" value="issue">Create key</button>
     </form>
     <ul>${connections.map(connection => `<li><strong>${escape(connection.label)}</strong>
-      · ${connection.scope === 'edit' ? 'Read and edit' : 'Read only'}${connection.allow_tasks ? ' and design tasks' : ''} · Expires ${date.format(connection.expires_at)}
+      · ${connection.allow_tasks ? 'Design tasks only' : connection.scope === 'edit' ? 'Read and edit' : 'Read only'} · Expires ${date.format(connection.expires_at)}
       <form method="post" action="${path}"><input type="hidden" name="id" value="${connection.id}">
         ${connection.oauth_client ? '' : `<button name="action" value="rotate"${connection.scope === 'edit' && !editable ? ' disabled' : ''}>Rotate key</button>`}
         <button name="action" value="revoke">Revoke key</button></form></li>`).join('')}</ul>
@@ -1063,6 +1064,9 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
           `<option value="${page.id}">${escape(page.title)}</option>`).join('')}</select></label>
         <label>Design brief<textarea name="brief" required maxlength="8000"></textarea></label>
         <label>Drafts<input name="drafts" type="number" required value="1" min="1" max="3"></label>
+        <label>Specialist<select name="specialist">${[...taskSpecialists].map(([value, label]) =>
+          `<option value="${value}">${label}</option>`).join('')}</select></label>
+        <label><input type="checkbox" name="includeGuidance"> Include this canvas’s design guidance</label>
         ${images.length ? `<fieldset><legend>Reference images</legend><p>Select up to three images totaling 3 MiB.</p>
           ${images.map(image => `<label><input type="checkbox" name="image:${image.id}"> ${escape(image.name)}</label>`).join('')}</fieldset>` : ''}
         <button name="action" value="queue">Queue task</button>
@@ -1072,7 +1076,7 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
       const retryable = task.state === 'failed' || task.state === 'stopped'
       const frames = task.output ? JSON.parse(task.output) as string[] : []
       const attachments = JSON.parse(task.attachments) as string[]
-      return `<li><p>${escape(task.brief)}</p><p>${statuses[task.state]}${task.failure ? ' · ' + escape(task.failure) : ''}</p>
+      return `<li><p>${escape(task.brief)}</p><p>${statuses[task.state]} · ${taskSpecialists.get(task.specialist) ?? 'General design'}${task.failure ? ' · ' + escape(task.failure) : ''}</p>
         ${attachments.length ? `<p>References: ${attachments.map(id => escape(images.find(image => image.id === id)?.name ?? 'Unavailable image')).join(', ')}</p>` : ''}
         ${frames.map((id, index) => `<a href="/canvas/${canvas.id}?page=${task.page_id}&amp;frame=${id}">Open draft ${index + 1}</a>`).join(' ')}
         ${editable && (pending || retryable) ? `<form method="post" action="${path}">

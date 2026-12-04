@@ -419,6 +419,9 @@ const migrations = [
   CREATE INDEX design_tasks_requester ON design_tasks(requester_id, canvas_id, created_at);
   CREATE INDEX design_tasks_state ON design_tasks(state, lease_until);`,
   `ALTER TABLE design_tasks ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(attachments));`,
+  `ALTER TABLE design_tasks ADD COLUMN specialist TEXT NOT NULL DEFAULT 'general'
+    CHECK(specialist IN ('general', 'ux', 'copy', 'brand', 'accessibility'));
+  ALTER TABLE design_tasks ADD COLUMN include_guidance INTEGER NOT NULL DEFAULT 0 CHECK(include_guidance IN (0, 1));`,
 ]
 
 export function openDatabase(path: string) {
