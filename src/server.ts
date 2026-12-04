@@ -36,6 +36,7 @@ import { canManageWorkspace, createWorkspaces } from './workspaces.js'
 import type { SendVerificationMail } from './mail.js'
 import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, frameReplayPage, prototypePage, designSystemPage, libraryPage, mediaPage, designMemoryPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
+const mediaUploadScript = readFileSync(new URL('../../public/media-upload.js', import.meta.url), 'utf8')
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const viewportScript = readFileSync(new URL('../../public/canvas-viewport.js', import.meta.url), 'utf8')
 const frameEditorScript = readFileSync(new URL('../../public/frame-editor.js', import.meta.url), 'utf8')
@@ -195,6 +196,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (path === '/assets/frame-editor.js') return send(response, 200, 'text/javascript', frameEditorScript)
       if (path === '/assets/layer-tools.js') return send(response, 200, 'text/javascript', layerToolsScript)
       if (path === '/assets/canvas-live.js') return send(response, 200, 'text/javascript', liveScript)
+      if (path === '/assets/media-upload.js') return send(response, 200, 'text/javascript', mediaUploadScript)
       if (path === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
     } else if (post && request.headers.origin !== config.origin.origin &&
         !(request.headers.origin === undefined && (nativePublic || nativeLogout))) {

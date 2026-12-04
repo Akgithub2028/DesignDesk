@@ -472,26 +472,26 @@ function frameControls(canvasId: string, active: Page, pages: Page[], frame?: Fr
   const form = (action: string, content: string) => `<form action="${path}" method="post">
     ${target}<input type="hidden" name="action" value="${action}">${content}</form>`
   return `<section class="canvas-access frame-controls"><h2>${t('Frames')}</h2>
-    ${form('create', page + '<label>New frame name<input name="title" maxlength="120" required></label><button type="submit">Add frame</button>')}
+    ${form('create', page + `<label>${t('New frame name')}<input name="title" maxlength="120" required></label><button type="submit">${t('Add frame')}</button>`)}
     ${frame ? `<h3>${escape(frame.title)}</h3>
-      ${frame.locked ? `<p>This frame is locked.</p>${form('unlock', '<button type="submit">Unlock frame</button>')}` : `
-        ${form('edit', `<label>Frame name<input name="title" value="${escape(frame.title)}" maxlength="120" required></label>
+      ${frame.locked ? `<p>${t('This frame is locked.')}</p>${form('unlock', '<button type="submit">Unlock frame</button>')}` : `
+        ${form('edit', `<label>${t('Frame name')}<input name="title" value="${escape(frame.title)}" maxlength="120" required></label>
           <div class="frame-geometry">
             ${[['x', 'X', frame.x], ['y', 'Y', frame.y], ['width', 'Width', frame.width],
               ['height', 'Height', frame.height], ['rotation', 'Rotation', frame.rotation]].map(([key, label, value]) =>
-              `<label>${label}<input name="${key}" value="${value}" type="number" step="any" required></label>`).join('')}
-            <label>Fill<input name="fill" type="color" value="${escape(frame.fill)}"></label>
+              `<label>${t(String(label))}<input name="${key}" value="${value}" type="number" step="any" required></label>`).join('')}
+            <label>${t('Fill')}<input name="fill" type="color" value="${escape(frame.fill)}"></label>
           </div>
-          <label class="snap-toggle"><input type="checkbox" name="snap"> Snap position to guides</label>
-          <label>HTML and CSS source<textarea name="source" rows="8" spellcheck="false">${escape(frame.source)}</textarea></label>
-          <button type="submit">Save frame</button>`)}
-        ${pages.length > 1 ? form('transfer', `<label>Destination page<select name="page" required>
+          <label class="snap-toggle"><input type="checkbox" name="snap"> ${t('Snap position to guides')}</label>
+          <label>${t('HTML and CSS source')}<textarea name="source" rows="8" spellcheck="false">${escape(frame.source)}</textarea></label>
+          <button type="submit">${t('Save frame')}</button>`)}
+        ${pages.length > 1 ? form('transfer', `<label>${t('Destination page')}<select name="page" required>
           ${pages.filter(page => page.id !== active.id).map(page => `<option value="${page.id}">${escape(page.title)}</option>`).join('')}
-        </select></label><button type="submit">Move frame to page</button>`) : ''}
+        </select></label><button type="submit">${t('Move frame to page')}</button>`) : ''}
         <div class="page-order">${form('lock', '<button type="submit">Lock frame</button>')}
           ${form(frame.hidden ? 'show' : 'hide', `<button type="submit">${frame.hidden ? 'Show frame' : 'Hide frame'}</button>`)}
         </div>
-        <details><summary>Delete frame</summary>
+        <details><summary>${t('Delete frame')}</summary>
           ${form('delete', '<label>Type delete to confirm<input required name="confirm"></label><button type="submit">Delete frame permanently</button>')}
         </details>
       `}
@@ -676,15 +676,15 @@ function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummar
   const pageDrawing = editable && !selected && typeof pageRevision === 'number'
   return `<div data-viewport${editable ? ` data-frame-editor="/api/v1/canvas/${canvasId}/frames" data-frame-page="${page.id}"` : ''}
     ${pageDrawing ? `data-page-editor="/api/v1/canvas/${canvasId}/pages" data-page-revision="${pageRevision}"` : ''}>
-    <div class="viewport-controls" aria-label="Canvas view" role="group">
+    <div class="viewport-controls" aria-label="${t('Canvas view')}" role="group">
       <button type="button" data-zoom="out">${t('Zoom out')}</button>
       <output data-zoom-level aria-label="${t('Zoom level')}">100%</output>
       <button type="button" data-zoom="in">${t('Zoom in')}</button>
-      <button type="button" data-zoom="reset">Actual size</button>
-      <button type="button" data-zoom="fit">Fit page</button>
+      <button type="button" data-zoom="reset">${t('Actual size')}</button>
+      <button type="button" data-zoom="fit">${t('Fit page')}</button>
       ${selected && !selected.hidden ? '<button type="button" data-zoom="selection">Fit frame</button>' : ''}
-      <button type="button" data-pan aria-pressed="false">Pan</button>
-      <button type="button" data-measure aria-pressed="false">Measure</button>
+      <button type="button" data-pan aria-pressed="false">${t('Pan')}</button>
+      <button type="button" data-measure aria-pressed="false">${t('Measure')}</button>
       ${editable ? `<button type="button" data-draw-frame aria-pressed="false">${t('Draw frame')}</button>` : ''}
       ${canTransform || pageDrawing ? '<button type="button" data-select-layers aria-pressed="false">Select area</button>' : ''}
       ${canTransform ? '<button type="button" data-fit-content>Fit to content</button>' : ''}
@@ -792,9 +792,9 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
         <button type="submit">Move canvas</button>
       </form></details>` : ''}
     ${options.unavailableTarget ? '<p role="status">That design target is unavailable. Showing the closest available page.</p>' : ''}
-    <a href="/canvas/${canvas.id}/design-system">Design system</a>
-    <a href="/canvas/${canvas.id}/media">Fonts and media</a>
-    <a href="/canvas/${canvas.id}/guidance">Design guidelines</a>
+    <a href="/canvas/${canvas.id}/design-system">${t('Design system')}</a>
+    <a href="/canvas/${canvas.id}/media">${t('Fonts and media')}</a>
+    <a href="/canvas/${canvas.id}/guidance">${t('Design guidelines')}</a>
     ${active ? `<a href="/canvas/${canvas.id}/prototype?page=${active.id}">${t('Play prototype')}</a>` : ''}
     ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame, editable, options.pageRevision, pageLayers, comments)}
     ${editable && active && typeof options.pageRevision === 'number' ? guideTools(canvas.id, active, options.pageRevision, guides) : ''}
@@ -1027,11 +1027,12 @@ export function mediaPage(name: string, canvas: Canvas, media: ReturnType<typeof
     .map(item => `<option value="${item.id}"${selected === item.id ? ' selected' : ''}>${escape(item.name)}</option>`).join('')
   return shell('Fonts and media', name, `<main id="main" class="gallery">
     <h1>Fonts and media</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
-    ${editable ? `<form class="canvas-access" method="post" action="${path}" enctype="multipart/form-data">
+    ${editable ? `<form class="canvas-access" method="post" action="${path}" enctype="multipart/form-data" data-media-upload>
       <label>Asset name<input required name="name" maxlength="80"></label><label>Kind<select name="kind">
         <option value="font">WOFF2 font</option><option value="image">PNG image</option></select></label>
-      <label>File<input name="file" type="file" accept=".woff2,.png" required></label><button>Upload</button>
-    </form>` : ''}
+      <label>File<input name="file" type="file" accept=".woff2,.png" required></label>
+      <p>Choose a file or paste a PNG.</p><button>Upload</button>
+    </form><script src="/assets/media-upload.js" defer></script>` : ''}
     <ul>${media.map(item => `<li>${escape(item.name)} · ${item.kind} ${editable ? `<form method="post" action="${path}">
       <input type="hidden" name="id" value="${item.id}"><button name="operation" value="remove">Remove asset</button></form>` : ''}</li>`).join('')}</ul>
     ${editable ? frames.filter(frame => !frame.locked).map(frame => {

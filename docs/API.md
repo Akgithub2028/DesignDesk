@@ -109,3 +109,13 @@ Post an `approve` or `revoke-approval` action with a `frames` array of up to 25 
 The prototype API at `/api/v1/canvas/:id/prototype` returns a scoped flow. Editors submit the expected graph `revision` and an `operation` of `start`, `hotspot`, or `remove`. The browser player and authoring interface use `/canvas/:id/prototype`.
 
 Post `add`, `reply`, `resolve`, or `reopen` to `/api/v1/canvas/:id/comments`. New threads may include a scoped `page`, `frame`, or `layer`. Replies and status changes take the root `thread` ID. A collaborator mention accepts an eligible account email in `mention`; responses carry display names.
+
+## Design system and canvas media
+
+Use `GET /api/v1/canvas/:id/design-system` for tokens, themes, and bindings. Writes take the previously read `revision` and an `operation` such as `token`, `override`, `activate`, or `bind`. Color bindings target a frame or a graphic layer and commit ordinary frame revisions. The export route under `/design-system/export` accepts CSS, JSON, Tailwind JSON, or Markdown.
+
+The `/design-system/components` resource manages definitions and linked instances. Use `/api/v1/workspace/:id/library` to publish or withdraw a component snapshot, then apply a specific release with `/api/v1/canvas/:id/design-system/library`. Release writes carry the expected source or destination catalog revision. An unpublished release leaves the last applied design intact.
+
+The authenticated `/api/v1/canvas/:id/media` resource accepts multipart uploads with `kind`, `name`, and `file`. The `apply` operation accepts a frame revision, optional font and image IDs, and crop bounds in percentages. A frame preview with `export=1` returns a self-contained HTML attachment with scoped media.
+
+Use `/api/v1/canvas/:id/guidance` for the active guide, pinned examples, and reviewed memory. Editors can propose and review suggestions with the current guide revision. Markdown export with `?format=markdown` includes accepted guidance.

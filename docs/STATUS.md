@@ -2,7 +2,7 @@
 
 ## 4 December 2026 · M4 design media and guidance
 
-- **LIB-04 #36 and LIB-05 #40** add canvas-scoped WOFF2 and transparent PNG uploads, image crops, historical media rendering and authenticated self-contained HTML export. Editors can pin examples, review proposals, inspect guideline history and export accepted memory. A removed exemplar leaves review context without an active design link.
+- **LIB-04 #36 and LIB-05 #40** add canvas-scoped WOFF2 and transparent PNG uploads and clipboard paste, image crops, historical media rendering and authenticated self-contained HTML export. Editors can pin examples, review proposals, inspect guideline history and export accepted memory. A removed exemplar leaves review context without an active design link.
 - **Verification** 21 Node tests and 19 Chromium journeys passed locally. The browser fixture loads an original WOFF2 and a 2×2 transparent PNG across reloads, verifies scoped export and media protection, and confirms that accepted guidance survives deleted exemplars while rejected suggestions stay out of the guide. The HTTP design-system fixture covers structured artwork in linked components and library releases.
 - **Resume** M4 feature evidence is in the implementation tracker. M5 can start with private asset ingestion (IO-01 #46), scoped agent tools (AI-07 #45) and user-owned provider routing (AI-04 #44). Automatic distillation (AI-02 #42), renderer-backed export (IO-07 #48), live release validation and full accessibility review remain in later milestones. GitHub Projects access remains unavailable.
 

@@ -1418,6 +1418,7 @@ test('appearance persists, the starter requires no key, and gallery copies survi
     await owner.getByRole('heading', { name: 'Todas as telas' }).waitFor()
     await owner.goto(canvasUrl)
     await owner.getByRole('heading', { name: 'Páginas' }).waitFor()
+    await owner.getByRole('button', { name: 'Adicionar quadro' }).waitFor()
     assert.equal(await owner.locator('html').getAttribute('lang'), 'pt-BR')
     assert.equal(await owner.locator('html').evaluate(root => getComputedStyle(root).colorScheme), 'light')
 
@@ -1484,7 +1485,21 @@ test('uploaded fonts and cropped transparent media survive reload and export whi
       return (await response.json()).id as string
     }
     const font = await upload('font', 'Triangle', 'triangle.woff2', 'font/woff2')
-    const image = await upload('image', 'Transparent tiles', 'transparent.png', 'image/png')
+    const mediaUrl = origin + '/canvas/' + canvas.id + '/media'
+    await owner.goto(mediaUrl)
+    const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url)).toString('base64')
+    await owner.evaluate(encoded => {
+      const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0))
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([bytes], 'pasted.png', { type: 'image/png' }))
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+    }, png)
+    await owner.getByLabel('Asset name').fill('Transparent tiles')
+    await owner.getByRole('button', { name: 'Upload' }).click()
+    await owner.getByText('Transparent tiles · image').waitFor()
+    const catalog = await (await owner.request.get(base + '/media')).json()
+    const image = catalog.media.find((item: { kind: string }) => item.kind === 'image')?.id
+    assert.ok(image)
     assert.equal((await owner.request.post(base + '/media', { headers, multipart: { kind: 'image', name: 'Fake image',
       file: { name: 'fake.png', mimeType: 'image/png', buffer: Buffer.from('plain text fixture') } } })).status(), 422)
     const attach = await owner.request.post(base + '/media', { headers, data: {
