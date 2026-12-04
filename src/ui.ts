@@ -1033,7 +1033,7 @@ export function mediaPage(name: string, canvas: Canvas, media: ReturnType<typeof
       <label>File<input name="file" type="file" accept=".woff2,.png" required></label>
       <p>Choose a file or paste a PNG.</p><button>Upload</button>
     </form><script src="/assets/media-upload.js" defer></script>` : ''}
-    <ul>${media.map(item => `<li>${escape(item.name)} · ${item.kind} ${editable ? `<form method="post" action="${path}">
+    <ul>${media.map(item => `<li><a href="${path}/${item.id}" download>${escape(item.name)}</a> · ${item.kind} ${editable ? `<form method="post" action="${path}">
       <input type="hidden" name="id" value="${item.id}"><button name="operation" value="remove">Remove asset</button></form>` : ''}</li>`).join('')}</ul>
     ${editable ? frames.filter(frame => !frame.locked).map(frame => {
       const stored = JSON.parse(frame.media_document) as { font?: string, image?: string, x?: number, y?: number, w?: number, h?: number }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -716,4 +716,108 @@ test('typed tokens, linked components and workspace releases preserve scoped ove
   assert.equal((await raw(library, member, { workspace: workspace.id, source: source.id, version: 2,
     revision: result.revision, operation: 'update' })).status, 404)
   assert.match((await request(target + '/frames/' + applied.frame, member)).frame.source, /Second release/)
+})
+
+
+test('asset tickets bind file size, canvas and editor; one concurrent upload commits', async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  let now = Date.now()
+  const server = createApp(database, config, { now: () => now })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  config.origin = new URL('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+  t.after(async () => {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  })
+
+  function request(route: string, cookie = '', body?: FormData | object) {
+    return fetch(config.origin.origin + route, {
+      method: body ? 'POST' : 'GET', redirect: 'manual',
+      headers: { origin: config.origin.origin, cookie,
+        ...(body instanceof FormData ? {} : { 'content-type': 'application/json' }) },
+      body: body instanceof FormData ? body : body && JSON.stringify(body),
+    })
+  }
+  async function register(email: string) {
+    const response = await request('/register', '', { email, name: 'Media fixture', password: 'fixture media passphrase' })
+    assert.equal(response.status, 303)
+    const cookie = response.headers.getSetCookie()[0]?.split(';')[0]
+    assert.ok(cookie)
+    return cookie
+  }
+  async function createCanvas(cookie: string, title: string) {
+    const response = await request('/api/v1/canvas', cookie, { title })
+    assert.equal(response.status, 201)
+    const { canvas } = await response.json()
+    return '/api/v1/canvas/' + canvas.id
+  }
+  const owner = await register('media-owner@example.test')
+  const peer = await register('media-peer@example.test')
+  const viewer = await register('media-viewer@example.test')
+  const canvas = await createCanvas(owner, 'Media source')
+  const other = await createCanvas(owner, 'Media destination')
+  assert.equal((await request(canvas + '/access', owner, { action: 'grant', email: 'media-peer@example.test', role: 'edit' })).status, 200)
+  const viewerGrant = await request(canvas + '/access', owner, { action: 'grant', email: 'media-viewer@example.test', role: 'view' })
+  assert.equal(viewerGrant.status, 200)
+  const { members } = await viewerGrant.json()
+  const viewerId = members.find((member: { email: string }) => member.email === 'media-viewer@example.test')?.id
+  assert.ok(viewerId)
+  const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
+  const fields = { kind: 'image', size: png.length }
+
+  async function issue() {
+    const response = await request(canvas + '/media/tickets', owner, fields)
+    assert.equal(response.status, 201)
+    const result = await response.json()
+    assert.ok(result.expiresAt > now)
+    return String(result.ticket)
+  }
+  function upload(path: string, cookie: string, ticket: string, bytes = png) {
+    const form = new FormData()
+    form.set('name', 'Ticketed artwork')
+    form.set('kind', 'image')
+    form.set('ticket', ticket)
+    form.set('file', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'artwork.png')
+    return request(path + '/media', cookie, form)
+  }
+
+  assert.equal((await request(canvas + '/media/tickets', viewer, fields)).status, 403)
+  assert.equal((await request(canvas + '/media/tickets', owner, { ...fields, size: 10_000_000 })).status, 422)
+  const ticket = await issue()
+  assert.equal((await upload(canvas, peer, ticket)).status, 409)
+  assert.equal((await upload(other, owner, ticket)).status, 409)
+  const corrupt = Buffer.from(png)
+  corrupt.writeUInt8(corrupt.readUInt8(29) ^ 1, 29)
+  const bad = await upload(canvas, owner, ticket, corrupt)
+  assert.equal(bad.status, 422)
+  assert.equal((await bad.json()).error.code, 'INVALID_CANVAS_MEDIA')
+  assert.match((await upload(canvas, owner, ticket, Buffer.alloc(png.length)).then(response => response.json())).error.message, /valid PNG/)
+  const mismatched = await request(canvas + '/media/tickets', owner, { ...fields, size: png.length + 1 })
+  assert.equal(mismatched.status, 201)
+  const wrongSize = await upload(canvas, owner, (await mismatched.json()).ticket)
+  assert.equal(wrongSize.status, 422)
+  assert.equal((await wrongSize.json()).error.code, 'MEDIA_TICKET_MISMATCH')
+  assert.deepEqual((await (await request(canvas + '/media', owner)).json()).media, [])
+
+  const results = await Promise.all([upload(canvas, owner, ticket), upload(canvas, owner, ticket)])
+  assert.deepEqual(results.map(response => response.status).sort(), [201, 409])
+  const { id } = await results.find(response => response.status === 201)!.json()
+  assert.equal((await results.find(response => response.status === 409)!.json()).error.code, 'MEDIA_TICKET_UNAVAILABLE')
+  assert.equal((await upload(canvas, owner, ticket)).status, 409)
+  assert.equal((await (await request(canvas + '/media', owner)).json()).media.length, 1)
+  assert.equal((await request(other + '/media/' + id, owner)).status, 404)
+  assert.equal((await request(canvas + '/media/' + id)).status, 401)
+  const download = await request(canvas + '/media/' + id, viewer)
+  assert.equal(download.status, 200)
+  assert.equal(download.headers.get('content-type'), 'image/png')
+  assert.equal(download.headers.get('cache-control'), 'private, no-store')
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), png)
+
+  const expired = await issue()
+  now += 5 * 60_000
+  assert.equal((await upload(canvas, owner, expired)).status, 409)
+  assert.equal((await request(canvas + '/access', owner, { action: 'revoke', member: viewerId })).status, 200)
+  assert.equal((await request(canvas + '/media/' + id, viewer)).status, 404)
 })

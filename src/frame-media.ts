@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { crc32 } from 'node:zlib'
 import type { Canvas } from './canvases.js'
 import { getFrame } from './frames.js'
 import { recordFrameVersion } from './frame-history.js'
@@ -9,9 +10,12 @@ import { RequestError } from './http.js'
 const KiB = 1024
 const MiB = KiB * KiB
 export const mediaUploadLimit = 5 * MiB
+const fontUploadLimit = 512 * KiB
+const ticketLifetime = 5 * 60_000
 type Attachment = { font: string | null, image: string | null, x: number, y: number, w: number, h: number }
 type Kind = 'font' | 'image'
 type Asset = { id: string, name: string, kind: Kind, width: number, height: number, bytes: Uint8Array }
+type Ticket = { id: string, account: string, now: number }
 
 function invalid(message: string) {
   return new RequestError(422, 'INVALID_CANVAS_MEDIA', message)
@@ -26,14 +30,54 @@ export function listMedia(database: DatabaseSync, canvas: string) {
     .all(canvas) as { id: string, name: string, kind: Kind, width: number, height: number, size: number }[]
 }
 
-export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind: unknown, name: unknown, type: string, bytes: Buffer }) {
+export function getMedia(database: DatabaseSync, canvas: string, id: string) {
+  const asset = database.prepare('SELECT id, name, kind, width, height, bytes FROM canvas_media WHERE canvas_id = ? AND id = ?')
+    .get(canvas, id) as Asset | undefined
+  if (!asset) throw new RequestError(404, 'MEDIA_NOT_FOUND', 'This asset is unavailable.')
+  return asset
+}
+
+export function issueMediaTicket(database: DatabaseSync, canvas: Canvas, account: string, kind: unknown, size: unknown, now: number) {
+  requireEdit(canvas)
+  if ((kind !== 'font' && kind !== 'image') || typeof size !== 'number' || !Number.isSafeInteger(size) ||
+      size < 1 || size > (kind === 'font' ? fontUploadLimit : mediaUploadLimit)) {
+    throw invalid('Choose an allowed media type and declare its file size in bytes.')
+  }
+  database.exec('BEGIN IMMEDIATE')
+  try {
+    database.prepare('DELETE FROM canvas_media_tickets WHERE expires_at <= ?').run(now)
+    const open = database.prepare('SELECT count(*) AS total FROM canvas_media_tickets WHERE account_id = ?').get(account)
+    if (Number(open?.total) >= 8) throw new RequestError(429, 'MEDIA_TICKET_LIMIT', 'Finish an upload or wait for an open ticket to expire.')
+    const ticket = randomUUID()
+    const expiresAt = now + ticketLifetime
+    database.prepare('INSERT INTO canvas_media_tickets VALUES (?, ?, ?, ?, ?, ?)').run(ticket, canvas.id, account, kind, size, expiresAt)
+    database.exec('COMMIT')
+    return { ticket, expiresAt }
+  } catch (error) {
+    database.exec('ROLLBACK')
+    throw error
+  }
+}
+
+function consumeTicket(database: DatabaseSync, canvas: string, ticket: Ticket, kind: Kind, size: number) {
+  const stored = database.prepare(`
+    SELECT kind, size FROM canvas_media_tickets WHERE id = ? AND canvas_id = ? AND account_id = ? AND expires_at > ?
+  `).get(ticket.id, canvas, ticket.account, ticket.now)
+  if (!stored) throw new RequestError(409, 'MEDIA_TICKET_UNAVAILABLE', 'This upload ticket is expired, used, or unavailable. Request a new ticket.')
+  if (stored.kind !== kind || stored.size !== size) {
+    throw new RequestError(422, 'MEDIA_TICKET_MISMATCH', 'The media type or file size differs from the upload ticket.')
+  }
+  database.prepare('DELETE FROM canvas_media_tickets WHERE id = ?').run(ticket.id)
+}
+
+export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind: unknown, name: unknown, type: string, bytes: Buffer }, ticket?: Ticket) {
   requireEdit(canvas)
   const { kind, bytes } = fields
   const name = typeof fields.name === 'string' ? fields.name.trim() : ''
   if (!name || name.length > 80) throw invalid('Enter an asset name up to 80 characters.')
   let width = 0, height = 0
   if (kind === 'font') {
-    if (bytes.length < 49 || bytes.length > 512 * KiB || bytes.toString('ascii', 0, 4) !== 'wOF2' ||
+    if (bytes.length < 49 || bytes.length > fontUploadLimit || bytes.toString('ascii', 0, 4) !== 'wOF2' ||
         bytes.readUInt32BE(8) !== bytes.length || bytes.readUInt16BE(12) === 0 || bytes.readUInt32BE(16) > 2 * MiB) {
       throw invalid('Choose a valid WOFF2 font under 512 KiB.')
     }
@@ -53,6 +97,10 @@ export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind
       const length = bytes.readUInt32BE(offset)
       const type = bytes.toString('ascii', offset + 4, offset + 8)
       if (length > bytes.length - offset - 12) throw invalid('The PNG contains an incomplete chunk.')
+      const checksumOffset = offset + length + 8
+      if (crc32(bytes.subarray(offset + 4, checksumOffset)) !== bytes.readUInt32BE(checksumOffset)) {
+        throw invalid('The PNG contains a corrupted chunk.')
+      }
       if (type === 'IDAT' && length) imageData = true
       if (type === 'IEND') {
         if (length !== 0 || offset + 12 !== bytes.length) throw invalid('The PNG has invalid trailing data.')
@@ -66,6 +114,7 @@ export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind
   }
   database.exec('BEGIN IMMEDIATE')
   try {
+    if (ticket) consumeTicket(database, canvas.id, ticket, kind, bytes.length)
     const hash = createHash('sha256').update(bytes).digest('hex')
     const existing = database.prepare('SELECT id FROM canvas_media WHERE canvas_id = ? AND kind = ? AND checksum = ?')
       .get(canvas.id, kind, hash)
