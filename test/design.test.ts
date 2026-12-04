@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { readConfig } from '../src/config.js'
+import { isPublicAssetAddress } from '../src/asset-import.js'
 import { openDatabase } from '../src/database.js'
 import { createNotifications } from '../src/notifications.js'
 import { changeLayerDocument, frameLayers, layerBounds, layerOverlay } from '../src/layers.js'
@@ -1471,4 +1472,115 @@ test('PNG and PDF exports preserve selected revisions, isolate layers and rechec
   const freshLink = (await expiring.json()).path
   clock += 7 * 24 * 60 * 60 * 1000
   assert.equal((await send(freshLink)).status, 404)
+})
+
+test('asset ingestion sanitizes ticketed vectors and gates URL imports by host and live editor access', async t => {
+  for (const address of ['127.0.0.1', '10.1.2.3', '169.254.169.254', '100.64.0.1', '172.16.0.1', '192.168.0.1', '::ffff:127.0.0.1']) {
+    assert.equal(isPublicAssetAddress(address), false)
+  }
+  assert.equal(isPublicAssetAddress('1.1.1.1'), true)
+  assert.throws(() => readConfig({ ASSET_IMPORT_HOSTS: '*.example.test' }), /exact DNS hostnames/)
+  assert.throws(() => readConfig({ ASSET_IMPORT_USE_PROXY: 'true', HTTPS_PROXY: 'file:///tmp/invalid' }), /trusted HTTP/)
+  const database = openDatabase(':memory:')
+  const config = readConfig({ ASSET_IMPORT_HOSTS: 'assets.example.test' })
+  let begin!: () => void
+  let release!: () => void
+  const started = new Promise<void>(resolve => { begin = resolve })
+  const blocked = new Promise<void>(resolve => { release = resolve })
+  const urls: string[] = []
+  const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
+  const server = createApp(database, config, { downloadAsset: async url => {
+    urls.push(url.href)
+    if (url.pathname === '/wait.png') {
+      begin()
+      await blocked
+    }
+    return { bytes: png, type: 'image/png' }
+  } })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  config.origin = new URL('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+  t.after(async () => {
+    release()
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  })
+  const origin = config.origin.origin
+  const send = (route: string, cookie = '', body?: FormData | object) => fetch(origin + route, {
+    method: body ? 'POST' : 'GET', redirect: 'manual',
+    headers: { origin, cookie, ...(body instanceof FormData ? {} : { 'content-type': 'application/json' }) },
+    body: body instanceof FormData ? body : body && JSON.stringify(body),
+  })
+  async function register(email: string) {
+    const response = await send('/register', '', { email, name: 'Vector fixture', password: 'Vector fixture passphrase' })
+    assert.equal(response.status, 303)
+    const cookie = response.headers.getSetCookie()[0]?.split(';')[0]
+    assert.ok(cookie)
+    return cookie
+  }
+  const owner = await register('vector-owner@example.test')
+  const editor = await register('vector-editor@example.test')
+  const { canvas } = await (await send('/api/v1/canvas', owner, { title: 'Vector fixture' })).json()
+  const path = '/api/v1/canvas/' + canvas.id
+  const media = path + '/media'
+  const editors = await send(path + '/access', owner, { action: 'grant', role: 'edit', email: 'vector-editor@example.test' })
+  assert.equal(editors.status, 200)
+  const { members } = await editors.json()
+  const vector = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 30"><rect width="20" height="30" fill="#137ac0"/></svg>'
+  const issued = await send(media + '/tickets', owner, { kind: 'image', size: Buffer.byteLength(vector) })
+  assert.equal(issued.status, 201)
+  const { ticket } = await issued.json()
+
+  function upload(source: string, grant?: string) {
+    const form = new FormData()
+    form.set('kind', 'image')
+    form.set('name', 'Rect fixture')
+    form.set('file', new Blob([source], { type: 'image/svg+xml' }), 'rectangle.svg')
+    if (grant) form.set('ticket', grant)
+    return send(media, owner, form)
+  }
+  for (const unsafe of [
+    '<svg viewBox="0 0 3 3"><script>test</script></svg>',
+    '<svg viewBox="0 0 3 3" onload="test"><path d="M0 0L1 1"/></svg>',
+    '<svg viewBox="0 0 3 3"><image href="https://example.test/image.png"/></svg>',
+    '<svg viewBox="0 0 3 3"><path fill="url(https://example.test/paint)" d="M0 0"/></svg>',
+    '<svg viewBox="0 0 3 3"><foreignObject><p>unsafe</p></foreignObject></svg>',
+  ]) {
+    assert.equal((await upload(unsafe)).status, 422)
+  }
+  assert.deepEqual((await (await send(media, owner)).json()).media, [])
+  const accepted = await upload(vector, ticket)
+  assert.equal(accepted.status, 201)
+  const { id } = await accepted.json()
+  assert.equal((await upload(vector, ticket)).status, 409)
+  const download = await send(media + '/' + id, owner)
+  assert.equal(download.headers.get('content-type'), 'image/svg+xml')
+  assert.match(download.headers.get('content-disposition') ?? '', /\.svg/)
+  assert.match(await download.text(), /width="20" height="30"/)
+  assert.equal((await send(media + '/' + id)).status, 401)
+  const created = await send(path + '/frames', owner, {
+    action: 'create', title: 'Image fill', page: canvas.pages[0].id,
+  })
+  assert.equal(created.status, 201)
+  const { frame } = await created.json()
+  assert.equal((await send(media, owner, { operation: 'apply', frame: frame.id, revision: 0, image: id })).status, 200)
+  const preview = await send(path.replace('/api/v1', '') + '/frames/' + frame.id + '/preview?export=1', owner)
+  assert.match(await preview.text(), /data:image\/svg\+xml;base64,/)
+
+  const fromUrl = (url: string, cookie = owner) => send(media, cookie, { operation: 'import-url', name: 'Remote image', url })
+  for (const denied of [
+    'http://assets.example.test/file.png', 'https://assets.example.test.evil.test/file.png',
+    'https://assets.example.test:8443/file.png', 'https://user:pass@assets.example.test/file.png', 'https://127.0.0.1/file.png',
+  ]) assert.equal((await fromUrl(denied)).status, 422)
+  assert.deepEqual(urls, [])
+  const asset = await fromUrl('https://assets.example.test/image.png')
+  assert.equal(asset.status, 201)
+  assert.deepEqual(urls, ['https://assets.example.test/image.png'])
+  const inFlight = fromUrl('https://assets.example.test/wait.png', editor)
+  await started
+  assert.equal((await send(path + '/access', owner, { action: 'revoke', member: members[0].id })).status, 200)
+  release()
+  assert.equal((await inFlight).status, 404)
+  assert.equal((await (await send(media, owner)).json()).media.length, 2)
 })

@@ -50,7 +50,7 @@ The free production launch design is tracked in [#8](https://github.com/Akgithub
 | INT-03 | [#60](https://github.com/Akgithub2028/DesignDesk/issues/60) | M5 | P2 | INT-01, AI-01, AUT-02. | Pending | Unrun. |
 | INT-04 | [#61](https://github.com/Akgithub2028/DesignDesk/issues/61) | M5 | P2 | INT-01, AUT-02, IO-01. | Pending | Unrun. |
 | INT-05 | [#62](https://github.com/Akgithub2028/DesignDesk/issues/62) | M5 | P2 | COL-03, COL-04, AI-01, AI-07. | Pending | Unrun. |
-| IO-01 | [#46](https://github.com/Akgithub2028/DesignDesk/issues/46) | M5 | P1 | LIB-04, OPS-02. | Single-use PNG/WOFF2 tickets, authenticated original-byte downloads and bounded PNG attachments for design tasks. Vector and URL ingestion and filesystem storage remain open. | HTTP verified one successful concurrent upload, ticket replay and invalid-file rejection, download denial after access revocation, and attachment access limited to the active worker. |
+| IO-01 | [#46](https://github.com/Akgithub2028/DesignDesk/issues/46) | M5 | P1 | LIB-04, OPS-02. | Bounded PNG, SVG and WOFF2 uploads with single-use tickets, approved HTTPS image import, private downloads and scoped frame and task attachments. | HTTP verified ticket races and mismatches, active SVG rejection, private scope and editor revocation mid-download. The real HTTPS importer fetched the original PNG fixture through the trusted proxy. |
 | IO-02 | [#47](https://github.com/Akgithub2028/DesignDesk/issues/47) | M5 | P1 | CAN-04, CAN-05, IO-01. | Pending | Unrun. |
 | IO-03 | [#63](https://github.com/Akgithub2028/DesignDesk/issues/63) | M5 | P2 | IO-01, OPS-02, CLI-03. | Pending | Unrun. |
 | IO-04 | [#64](https://github.com/Akgithub2028/DesignDesk/issues/64) | M5 | P2 | CAN-04, PRT-01, IO-01. | Pending | Unrun. |

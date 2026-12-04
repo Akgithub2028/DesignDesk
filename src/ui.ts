@@ -1119,7 +1119,7 @@ export function agentConsentPage(name: string, client: string, request: { id: st
   </main>`)
 }
 
-export function mediaPage(name: string, canvas: Canvas, media: ReturnType<typeof listMedia>, frames: Frame[]) {
+export function mediaPage(name: string, canvas: Canvas, media: ReturnType<typeof listMedia>, frames: Frame[], importEnabled: boolean) {
   const path = '/canvas/' + canvas.id + '/media'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const options = (kind: 'font' | 'image', selected: string | null | undefined) => media.filter(item => item.kind === kind)
@@ -1128,10 +1128,15 @@ export function mediaPage(name: string, canvas: Canvas, media: ReturnType<typeof
     <h1>Fonts and media</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
     ${editable ? `<form class="canvas-access" method="post" action="${path}" enctype="multipart/form-data" data-media-upload>
       <label>Asset name<input required name="name" maxlength="80"></label><label>Kind<select name="kind">
-        <option value="font">WOFF2 font</option><option value="image">PNG image</option></select></label>
-      <label>File<input name="file" type="file" accept=".woff2,.png" required></label>
-      <p>Choose a file or paste a PNG.</p><button>Upload</button>
+        <option value="font">WOFF2 font</option><option value="image">PNG or SVG image</option></select></label>
+      <label>File<input name="file" type="file" accept=".woff2,.png,.svg" required></label>
+      <p>Choose a file or paste a PNG or SVG.</p><button>Upload</button>
     </form><script src="/assets/media-upload.js" defer></script>` : ''}
+    ${editable && importEnabled ? `<form class="canvas-access" method="post" action="${path}">
+      <label>Asset name<input required name="name" maxlength="80"></label>
+      <label>Approved image URL<input required type="url" name="url" maxlength="2048"></label>
+      <button name="operation" value="import-url">Import image</button>
+    </form>` : ''}
     <ul>${media.map(item => `<li><a href="${path}/${item.id}" download>${escape(item.name)}</a> · ${item.kind} ${editable ? `<form method="post" action="${path}">
       <input type="hidden" name="id" value="${item.id}"><button name="operation" value="remove">Remove asset</button></form>` : ''}</li>`).join('')}</ul>
     ${editable ? frames.filter(frame => !frame.locked).map(frame => {

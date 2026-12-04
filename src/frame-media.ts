@@ -6,6 +6,7 @@ import { getFrame } from './frames.js'
 import { recordFrameVersion } from './frame-history.js'
 import { requireIdleFrame } from './frame-streams.js'
 import { RequestError } from './http.js'
+import { normalizeVector } from './vector-media.js'
 
 const KiB = 1024
 const MiB = KiB * KiB
@@ -14,7 +15,9 @@ const fontUploadLimit = 512 * KiB
 const ticketLifetime = 5 * 60_000
 type Attachment = { font: string | null, image: string | null, x: number, y: number, w: number, h: number }
 type Kind = 'font' | 'image'
-type Asset = { id: string, name: string, kind: Kind, width: number, height: number, bytes: Uint8Array }
+type MediaType = 'image/png' | 'image/svg+xml' | 'font/woff2'
+export const mediaExtension = { 'image/png': 'png', 'image/svg+xml': 'svg', 'font/woff2': 'woff2' } as const
+type Asset = { id: string, name: string, kind: Kind, width: number, height: number, mime: MediaType, bytes: Uint8Array }
 type Ticket = { id: string, account: string, now: number }
 
 function invalid(message: string) {
@@ -26,12 +29,12 @@ function requireEdit(canvas: Canvas) {
 }
 
 export function listMedia(database: DatabaseSync, canvas: string) {
-  return database.prepare('SELECT id, name, kind, width, height, length(bytes) AS size FROM canvas_media WHERE canvas_id = ? ORDER BY name')
-    .all(canvas) as { id: string, name: string, kind: Kind, width: number, height: number, size: number }[]
+  return database.prepare('SELECT id, name, kind, width, height, mime, length(bytes) AS size FROM canvas_media WHERE canvas_id = ? ORDER BY name')
+    .all(canvas) as { id: string, name: string, kind: Kind, width: number, height: number, mime: MediaType, size: number }[]
 }
 
 export function getMedia(database: DatabaseSync, canvas: string, id: string) {
-  const asset = database.prepare('SELECT id, name, kind, width, height, bytes FROM canvas_media WHERE canvas_id = ? AND id = ?')
+  const asset = database.prepare('SELECT id, name, kind, width, height, mime, bytes FROM canvas_media WHERE canvas_id = ? AND id = ?')
     .get(canvas, id) as Asset | undefined
   if (!asset) throw new RequestError(404, 'MEDIA_NOT_FOUND', 'This asset is unavailable.')
   return asset
@@ -72,7 +75,9 @@ function consumeTicket(database: DatabaseSync, canvas: string, ticket: Ticket, k
 
 export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind: unknown, name: unknown, type: string, bytes: Buffer }, ticket?: Ticket) {
   requireEdit(canvas)
-  const { kind, bytes } = fields
+  const { kind } = fields
+  let bytes = fields.bytes
+  let mime: MediaType
   const name = typeof fields.name === 'string' ? fields.name.trim() : ''
   if (!name || name.length > 80) throw invalid('Enter an asset name up to 80 characters.')
   let width = 0, height = 0
@@ -81,8 +86,16 @@ export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind
         bytes.readUInt32BE(8) !== bytes.length || bytes.readUInt16BE(12) === 0 || bytes.readUInt32BE(16) > 2 * MiB) {
       throw invalid('Choose a valid WOFF2 font under 512 KiB.')
     }
+    mime = 'font/woff2'
     if (!['font/woff2', 'application/octet-stream', ''].includes(fields.type)) throw invalid('Choose a WOFF2 file.')
+  } else if (kind === 'image' && fields.type === 'image/svg+xml') {
+    mime = 'image/svg+xml'
+    const vector = normalizeVector(bytes)
+    bytes = vector.bytes
+    width = vector.width
+    height = vector.height
   } else if (kind === 'image') {
+    mime = 'image/png'
     if (bytes.length < 45 || bytes.length > mediaUploadLimit || !bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) ||
         bytes.readUInt32BE(8) !== 13 || bytes.toString('ascii', 12, 16) !== 'IHDR' ||
         bytes.toString('ascii', bytes.length - 8, bytes.length - 4) !== 'IEND' || !['image/png', 'application/octet-stream', ''].includes(fields.type)) {
@@ -114,7 +127,7 @@ export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind
   }
   database.exec('BEGIN IMMEDIATE')
   try {
-    if (ticket) consumeTicket(database, canvas.id, ticket, kind, bytes.length)
+    if (ticket) consumeTicket(database, canvas.id, ticket, kind, fields.bytes.length)
     const hash = createHash('sha256').update(bytes).digest('hex')
     const existing = database.prepare('SELECT id FROM canvas_media WHERE canvas_id = ? AND kind = ? AND checksum = ?')
       .get(canvas.id, kind, hash)
@@ -129,8 +142,8 @@ export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind
       throw invalid('This canvas has reached its 24-asset or 16 MiB limit.')
     }
     const id = randomUUID()
-    database.prepare('INSERT INTO canvas_media VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, canvas.id, name, kind, width, height, bytes, hash)
+    database.prepare('INSERT INTO canvas_media (id, canvas_id, name, kind, width, height, bytes, checksum, mime) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, canvas.id, name, kind, width, height, bytes, hash, mime)
     database.exec('COMMIT')
     return id
   } catch (error) {
@@ -203,7 +216,7 @@ export type PreviewMedia = { head: string, image: string }
 export function renderMedia(database: DatabaseSync, canvas: string, document: string): PreviewMedia | undefined {
   const media = JSON.parse(document) as Attachment
   const load = (id: string | null, kind: Kind) => id ? database.prepare(
-    'SELECT id, name, kind, width, height, bytes FROM canvas_media WHERE canvas_id = ? AND id = ? AND kind = ?',
+    'SELECT id, name, kind, width, height, mime, bytes FROM canvas_media WHERE canvas_id = ? AND id = ? AND kind = ?',
   ).get(canvas, id, kind) as Asset | undefined : undefined
   const font = load(media.font, 'font')
   const image = load(media.image, 'image')
@@ -214,7 +227,7 @@ export function renderMedia(database: DatabaseSync, canvas: string, document: st
   return { head, image: image ? `<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
     style="position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none"
     viewBox="${media.x * image.width} ${media.y * image.height} ${media.w * image.width} ${media.h * image.height}" preserveAspectRatio="xMidYMid slice">
-    <image href="data:image/png;base64,${data}" width="${image.width}" height="${image.height}"/></svg>` : '' }
+    <image href="data:${image.mime};base64,${data}" width="${image.width}" height="${image.height}"/></svg>` : '' }
 }
 
 
@@ -224,7 +237,8 @@ export function copyMedia(database: DatabaseSync, source: string, destination: s
     const id = randomUUID()
     const original = String(record.id)
     database.prepare(`
-      INSERT INTO canvas_media SELECT ?, ?, name, kind, width, height, bytes, checksum FROM canvas_media WHERE canvas_id = ? AND id = ?
+      INSERT INTO canvas_media (id, canvas_id, name, kind, width, height, bytes, checksum, mime)
+      SELECT ?, ?, name, kind, width, height, bytes, checksum, mime FROM canvas_media WHERE canvas_id = ? AND id = ?
     `).run(id, destination, source, original)
     assets.set(original, id)
   }
