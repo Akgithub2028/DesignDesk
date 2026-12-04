@@ -463,10 +463,10 @@ test('Linear delegation checks the signature, actor and team and creates only on
   assert.equal((await request('/api/v1/canvas/' + one.canvas, outsider)).status, 404)
   assert.equal((await (await request(route, outsider)).json()).recent.length, 0)
   assert.equal((await (await request(route, cookie)).json()).recent[0].task, one.task)
-  async function activityState(stage: string, state: string, minimumAttempts = 1) {
+  async function activityState(stage: string, state: string) {
     for (let attempt = 0; attempt < 70; attempt++) {
       const activity = database.prepare('SELECT state, attempts FROM linear_activities WHERE stage = ?').get(stage)
-      if (activity?.state === state && Number(activity.attempts) >= minimumAttempts) return
+      if (activity?.state === state && Number(activity.attempts) > 0) return
       await delay(50)
     }
     assert.fail(`Linear activity ${stage} did not reach ${state}`)
@@ -499,6 +499,6 @@ test('Linear delegation checks the signature, actor and team and creates only on
   assert.deepEqual([...activities.values()].map(activity => activity.type), ['thought', 'response'])
   assert.ok([...activities.values()].every(activity => activity.body.includes(one.design)))
   assert.equal((await request('/api/v1/integrations', cookie, { action: 'disconnect', provider: 'linear' })).status, 200)
-  assert.equal((await deliver()).status, 404)
+  assert.equal((await deliver({ ...event, webhookTimestamp: clock })).status, 404)
   assert.equal((await (await request(route, cookie)).json()).team, null)
 })
