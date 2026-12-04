@@ -4,6 +4,8 @@ The 67 reconciled entries include 66 snapshot-evidenced requirements and one exp
 
 Each row records the current implementation and independent verification for its feature. See [development status](docs/STATUS.md) for recent merges and explicit blockers.
 
+The M5 verification snapshot on 5 December 2026 has 20 closed feature issues and 12 open. The draft Linear and image tooling implementations and their live verification gates are recorded in the [M5 status](docs/STATUS.md#5-december-2026--m5-verification-status).
+
 The free production launch design is tracked in [#8](https://github.com/Akgithub2028/DesignDesk/issues/8). See the [architecture decisions](ARCHITECTURE.md), [deployment gates](DEPLOYMENT.md) and [roadmap sequence](docs/ROADMAP.md). The Compose target passed local HTTPS, SQLite restart, backup and restore checks. Hosted production evidence is pending.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |

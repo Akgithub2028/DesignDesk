@@ -33,7 +33,9 @@ Automated design-memory distillation belongs to AI-02. Larger asset ingestion an
 
 Validated SVG and approved image URLs are available as private canvas media through IO-01. IO-02 places SVG and selected PDF pages as frames. The isolated renderer supports revision-bound PNG and PDF exports under IO-07 and static site capture under IO-03. CLI-04 opens a scoped MCP preview in the editor. OPS-02 adds bounded live image caching and durable SQLite media objects for the single-host target. CLI-03 tracks user-permitted browser-tab capture. See the tracker for provider and platform prerequisites.
 
-IO-05 and IO-09 add pinned GitHub source imports, lease-scoped repository reads and sketch result links. INT-01 establishes OAuth connections. INT-02 adds scoped Linear issue and agent-session handling and needs an approved Linear installation for live verification.
+Repository-assisted screen import and exact-revision worker context are merged under IO-05 and IO-09. The [M5 verification status](STATUS.md#5-december-2026--m5-verification-status) tracks the remaining provider, native and pilot gates.
+
+INT-02 adds scoped Linear issue and agent-session handling. Live verification needs an approved Linear installation.
 
 ## Free production sequence
 
