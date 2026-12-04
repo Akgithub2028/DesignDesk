@@ -2,8 +2,11 @@ import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-m
 import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
 import { createAgentOAuth } from './agent-oauth.js'
 import { createDesignTasks } from './design-tasks.js'
-import { agentConnectionsPage, agentConsentPage, designSkillsPage, designTasksPage } from './ui.js'
+import { agentConnectionsPage, agentConsentPage, designSkillsPage, designTasksPage, modelAccountsPage } from './ui.js'
 import { editTaskSkill, taskSkills } from './task-context.js'
+import { createModelAccounts, modelProvider, providerKey } from './model-accounts.js'
+import { createModelProvider } from './model-provider.js'
+import { createHostedDesignWorker } from './hosted-design-worker.js'
 import { getMedia, issueMediaTicket, listMedia, mediaExtension, mediaUploadLimit, removeMedia, renderMedia, saveMedia, setFrameMedia } from './frame-media.js'
 import { createAssetImporter } from './asset-import.js'
 import type { DownloadAsset } from './asset-import.js'
@@ -106,7 +109,7 @@ function html(response: ServerResponse, text: string, status = 200) {
 
 export function createApp(database: DatabaseSync, config: Config, options: {
   sendVerification?: SendVerificationMail, sendPasswordReset?: SendVerificationMail, sendEmailChange?: SendVerificationMail, now?: () => number, fetchIdentityProvider?: CustomFetch,
-  shutdown?: AbortSignal, sendDigest?: SendDigest, downloadAsset?: DownloadAsset,
+  shutdown?: AbortSignal, sendDigest?: SendDigest, downloadAsset?: DownloadAsset, fetchModelProvider?: typeof fetch,
 } = {}) {
   const nativeAuth = createNativeAuth(database, options.now)
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
@@ -200,7 +203,11 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     })
     return response.end(bytes)
   }
-  const taskQueue = createDesignTasks(database, canvases, options.now)
+  const modelAccounts = createModelAccounts(database, config.modelKeyring)
+  const modelApi = createModelProvider(options.fetchModelProvider)
+  const taskQueue = createDesignTasks(database, canvases, options.now, modelAccounts)
+  const hostedWorker = createHostedDesignWorker(database, taskQueue, modelAccounts, modelApi, options.now, options.shutdown)
+  let activeModelChecks = 0
   const agentTools = createAgentTools(database, canvases, taskQueue, options.now)
   const agentOAuth = createAgentOAuth(database, canvases, () => config.origin, config.agentOAuthClients, options.now)
   function canReadCanvas(actor: string, id: string) {
@@ -379,6 +386,42 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         if (!(error instanceof RequestError)) throw error
         return html(response, nativeSignInPage(account.email, false, error.message), error.status)
       }
+    }
+
+    if ((path === '/account/models' || path === '/api/v1/model-accounts') && (post || method === 'GET')) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage model accounts.')
+      if (!post) {
+        const models = modelAccounts.list(account.id)
+        return api ? json(response, 200, models) : html(response, modelAccountsPage(account.name, models))
+      }
+      const fields = await readBody(request)
+      if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+      if (fields.action === 'connect') {
+        if (!modelAccounts.enabled) throw new RequestError(503, 'MODELS_DISABLED', 'Hosted models need an operator-configured keyring.')
+        if (activeModelChecks >= 4) throw new RequestError(503, 'MODEL_ACCOUNTS_BUSY', 'Model checks are busy. Try again shortly.')
+        const provider = modelProvider(fields.provider)
+        const secret = providerKey(fields.key)
+        if (typeof fields.label !== 'string' || !fields.label.trim() || fields.label.trim().length > 60) {
+          throw new RequestError(422, 'INVALID_MODEL_ACCOUNT', 'Enter a model account label up to 60 characters.')
+        }
+        const cancel = new AbortController()
+        const abort = () => cancel.abort()
+        response.once('close', abort)
+        activeModelChecks++
+        try {
+          if (response.destroyed) return
+          const models = await modelApi.catalog(provider, secret, cancel.signal)
+          if (response.destroyed) return
+          if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+          const connection = modelAccounts.connect(account.id, { ...fields, provider, secret, models })
+          return api ? json(response, fields.connection ? 200 : 201, connection) : redirect(response, '/account/models')
+        } finally {
+          response.off('close', abort)
+          activeModelChecks--
+        }
+      }
+      const changed = modelAccounts.change(account.id, fields, (options.now ?? Date.now)())
+      return api ? json(response, 200, changed) : redirect(response, '/account/models')
     }
 
     if (path === '/account' || path.startsWith('/account/')) {
@@ -779,7 +822,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const editable = canvas.role === 'owner' || canvas.role === 'edit'
       return html(response, designTasksPage(account.name, canvas, tasks, shared, listMedia(database, id),
         editable ? taskSkills(database, id, account.id) : [],
-        editable ? canvas.pages.flatMap(page => canvases.frames(account.id, id, page.id)).slice(0, 100) : []))
+        editable ? canvas.pages.flatMap(page => canvases.frames(account.id, id, page.id)).slice(0, 100) : [],
+        editable ? modelAccounts.list(account.id) : undefined))
     }
 
     const agentRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/agent-connections$/.exec(path)
@@ -1535,6 +1579,16 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     }), 30_000)
     timer.unref()
     server.once('close', () => clearInterval(timer))
+  }
+  if (modelAccounts.enabled) {
+    const timer = setInterval(() => void hostedWorker.tick().catch(() => {
+      console.error(JSON.stringify({ event: 'hosted_worker_tick_failed' }))
+    }), 1_000)
+    timer.unref()
+    server.once('close', () => {
+      clearInterval(timer)
+      hostedWorker.stop()
+    })
   }
   return server
 }

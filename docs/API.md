@@ -164,6 +164,10 @@ When queuing a task, pass up to four skill IDs in `skills`, up to three same-can
 
 The initial `specialist` can be followed by up to three distinct specialists in `pipeline`. After each nonfinal stage, call `advance_design_pipeline` with `{task, lease, step, handoff}`, where `step` starts at zero. An identical retry of the most recent handoff returns the current stage. Complete only after reaching the final stage. With the requester's `suggestGuidance: true`, `complete_design_task` may also include up to three `guidance` suggestions with `text` and an optional one-based `draft` reference. These enter the regular guidance review queue in the same transaction as the draft frames. Workers cannot approve their suggestions.
 
+With a configured model keyring, `GET /api/v1/model-accounts` returns only the requester’s provider accounts, supported model catalog, default and recent reported usage. To connect a provider, post `{action:"connect", provider, label, key}`. To replace a key, also send the current `connection` ID and `revision`. Choose a default with `{action:"default", connection, model}`, clear it with `{action:"local-default"}`, or revoke a key with `{action:"disconnect", connection, revision}`. API responses contain no provider credentials.
+
+Tasks use local workers by default. For hosted dispatch use `runner:"hosted"` and optionally `connection` and `model` together. Without an explicit pair, the hosted path uses only the requester's saved default. The task records the selected credential revision. A withdrawn model, replaced credential or provider rejection fails visibly. `retry-local` queues a stopped or failed hosted task for a local worker without sending the task to a provider.
+
 Set `specialist` to `general`, `ux`, `copy`, `brand` or `accessibility`. Set `includeGuidance: true` to include the current guide, its revision and up to ten accepted proposals from the destination canvas in the claim. Workers receive reference material as design data. The worker's access remains limited to the queued task and its attached images regardless of the brief or guidance text.
 
 ## Frame CLI

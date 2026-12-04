@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 BYOK model routing
+
+- **AI-04 #44** adds protected provider accounts for OpenAI and Anthropic, independent account defaults, explicit hosted task dispatch, provider-reported usage and local retry. Tasks pin a model and credential revision and never fall back to another billing account.
+- **Verification** 30 Node tests passed. The provider fixture checks encrypted key custody, separate accounts, withdrawal, cancellation after revocation and local retry. Chromium configured a fixture account, ran a hosted task and showed the reported usage.
+- **Blocker** the Cloud proxy denied both official model catalog endpoints and no live test credentials are configured. Keep #44 open until the allowed provider paths and authorized accounts are verified. The local worker remains available for independent M5 work.
+
 ## 4 December 2026 · M5 scoped specialist pipelines and skills
 
 - **AI-02 #42** adds personal and canvas skills, selected frame revisions and tokens, ordered specialist handoffs and opt-in suggestions for human review. Task-only leases still cannot read or edit unrelated canvases.

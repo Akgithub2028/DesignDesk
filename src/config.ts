@@ -1,5 +1,6 @@
 import { readAgentOAuthClients } from './agent-oauth.js'
 import { readAssetHosts } from './asset-import.js'
+import { readModelKeyring } from './model-accounts.js'
 import { isAbsolute } from 'node:path'
 
 function readMailConfig(values: NodeJS.ProcessEnv, production: boolean) {
@@ -106,6 +107,7 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     databasePath,
     assetImportHosts: readAssetHosts(values.ASSET_IMPORT_HOSTS),
     assetImportProxy,
+    modelKeyring: readModelKeyring(values.MODEL_KEYRING),
     renderSpool,
     passwordSignup,
     signupDomains: new Set((values.SIGNUP_DOMAINS ?? '').toLowerCase().split(',')

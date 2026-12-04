@@ -1,6 +1,8 @@
 import type { frameHistory } from './frame-history.js'
 import { taskSpecialists } from './task-context.js'
 import type { taskSkills } from './task-context.js'
+import { modelProviders } from './model-accounts.js'
+import type { createModelAccounts } from './model-accounts.js'
 import type { createDesignTasks } from './design-tasks.js'
 import type { memoryHistory, readMemory } from './design-memory.js'
 import type { listMedia } from './frame-media.js'
@@ -75,7 +77,7 @@ export function authPage(options: {
 
 export function identityPage(name: string, email: string, hasAvatar: boolean, canUseOidc: boolean, canChangeEmail: boolean, sent: boolean, canDigest = false, digest = false) {
   return html('Account', `<header class="topbar">${brand}</header>
-    <main id="main" class="auth-form"><h1>Account</h1><p>${escape(email)}</p>
+    <main id="main" class="auth-form"><h1>Account</h1><p>${escape(email)}</p><a href="/account/models">Model accounts</a>
     <form method="post" action="/account">
       <input type="hidden" name="action" value="profile">
       <label>Name<input name="name" value="${escape(name)}" maxlength="80" required></label>
@@ -1092,14 +1094,55 @@ export function designSkillsPage(name: string, canvas: Canvas, skills: ReturnTyp
   </main>`)
 }
 
+export function modelAccountsPage(name: string, settings: ReturnType<ReturnType<typeof createModelAccounts>['list']>) {
+  const path = '/account/models'
+  const key = '<label>Provider API key<input type="password" name="key" autocomplete="new-password" required maxlength="512"></label>'
+  return shell('Model accounts', name, `<main id="main" class="gallery">
+    <h1>Model accounts</h1><a href="/account">Account</a>
+    ${settings.enabled ? `<p>Hosted runs use the selected provider account’s quota and billing. Local workers can still run design tasks.</p>
+    <form class="canvas-access" method="post" action="${path}">
+      <label>Provider<select name="provider">${Object.entries(modelProviders).map(([id, provider]) =>
+        `<option value="${id}">${provider.label}</option>`).join('')}</select></label>
+      <label>Account label<input name="label" required maxlength="60"></label>${key}
+      <button name="action" value="connect">Connect provider</button>
+    </form>` : '<p>Hosted model connections require instance configuration. Local task workers are available.</p>'}
+    ${settings.default ? `<p>Hosted default ${escape(settings.default.model)}</p>
+      <form method="post" action="${path}"><button name="action" value="local-default">Clear hosted default</button></form>` : ''}
+    ${settings.accounts.map(account => `<details class="canvas-access">
+      <summary>${escape(account.label)} · ${modelProviders[account.provider].label} · ${account.revoked_at === null ? 'Connected' : 'Disconnected'}</summary>
+      ${settings.enabled ? `<form method="post" action="${path}">
+        <input type="hidden" name="connection" value="${account.id}">
+        <input type="hidden" name="provider" value="${account.provider}">
+        <input type="hidden" name="revision" value="${account.revision}">
+        <label>Account label<input name="label" required maxlength="60" value="${escape(account.label)}"></label>${key}
+        <button name="action" value="connect">Reconnect provider</button>
+      </form>` : ''}
+      ${account.revoked_at === null ? `<form method="post" action="${path}">
+        <input type="hidden" name="connection" value="${account.id}">
+        <input type="hidden" name="revision" value="${account.revision}">
+        ${settings.enabled ? `<label>Model<select name="model">${account.models.map(model =>
+          `<option value="${escape(model)}">${escape(model)}</option>`).join('')}</select></label>
+        <button name="action" value="default">Set hosted default</button>` : ''}
+        <button name="action" value="disconnect">Disconnect</button>
+      </form>` : ''}
+    </details>`).join('')}
+    ${settings.usage.length ? `<section><h2>Recent reported usage</h2><ul>${settings.usage.map(row =>
+      `<li>${modelProviders[row.provider].label} · ${escape(row.model)} · ${row.input_tokens ?? 'Unreported'} input tokens ·
+        ${row.output_tokens ?? 'Unreported'} output tokens</li>`).join('')}</ul></section>` : ''}
+  </main>`)
+}
+
 export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] },
   tasks: ReturnType<ReturnType<typeof createDesignTasks>['list']>,
   shared: ReturnType<ReturnType<typeof createDesignTasks>['sharedProgress']>, media: ReturnType<typeof listMedia>,
-  skills: ReturnType<typeof taskSkills>, references: FrameSummary[]) {
+  skills: ReturnType<typeof taskSkills>, references: FrameSummary[],
+  models?: ReturnType<ReturnType<typeof createModelAccounts>['list']>) {
   const path = '/canvas/' + canvas.id + '/design-tasks'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const images = media.filter(item => item.kind === 'image')
   const statuses: Record<string, string> = { queued: 'Queued', running: 'Running', completed: 'Completed', failed: 'Failed', stopped: 'Stopped' }
+  const hostedDefault = models?.enabled && models.default && models.accounts.some(account =>
+    account.id === models.default?.connection && account.revoked_at === null) ? models.default.model : undefined
   const specialties = [...taskSpecialists].map(([value, label]) => `<option value="${value}">${label}</option>`).join('')
   const preview = (id: string, saved: { attempt: number, slot: number, sequence: number, title: string }) =>
     `<iframe sandbox loading="lazy" title="Preview of ${escape(saved.title)}"
@@ -1112,6 +1155,9 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
           `<option value="${page.id}">${escape(page.title)}</option>`).join('')}</select></label>
         <label>Design brief<textarea name="brief" required maxlength="8000"></textarea></label>
         <label>Drafts<input name="drafts" type="number" required value="1" min="1" max="3"></label>
+        ${models?.enabled ? `<label>Runner<select name="runner"><option value="local">Local worker</option>
+          ${hostedDefault ? `<option value="hosted">Hosted default · ${escape(hostedDefault)}</option>` : ''}</select></label>
+          <p>Hosted runs send the brief and selected design context to your provider. <a href="/account/models">Manage model accounts</a></p>` : ''}
         <label for="task-specialist">Specialist</label><select id="task-specialist" name="specialist">${specialties}</select>
         <details><summary>Specialist pipeline</summary>
           ${[2, 3, 4].map(step => `<label for="task-stage-${step}">Stage ${step}</label>
@@ -1144,7 +1190,7 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
       const pipeline = task.pipeline ? JSON.parse(task.pipeline) as string[] : [task.specialist]
       const key = createHash('sha256').update(JSON.stringify(task)).digest('base64url')
       return `<li data-task="${task.id}" data-task-key="${key}"${pending ? ' data-task-pending' : ''}>
-        <p>${escape(task.brief)}</p><p role="status">${statuses[task.state]} · ${taskSpecialists.get(pipeline[task.pipeline_step] ?? '') ?? 'General design'}${pipeline.length > 1 ? ` · Stage ${task.pipeline_step + 1} of ${pipeline.length}` : ''}${task.failure ? ' · ' + escape(task.failure) : ''}</p>
+        <p>${escape(task.brief)}</p><p role="status">${statuses[task.state]} · ${taskSpecialists.get(pipeline[task.pipeline_step] ?? '') ?? 'General design'}${pipeline.length > 1 ? ` · Stage ${task.pipeline_step + 1} of ${pipeline.length}` : ''}${task.model_id ? ' · ' + escape(task.model_id) : ''}${task.failure ? ' · ' + escape(task.failure) : ''}</p>
         ${attachments.length ? `<p>References: ${attachments.map(id => escape(images.find(image => image.id === id)?.name ?? 'Unavailable image')).join(', ')}</p>` : ''}
         ${frames.map((id, index) => `<a href="/canvas/${canvas.id}?page=${task.page_id}&amp;frame=${id}">Open draft ${index + 1}</a>`).join(' ')}
         ${task.checkpoints.filter(saved => task.state !== 'completed' || saved.recovered_frame).map(saved => `<section>
@@ -1165,6 +1211,7 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
         </form>` : ''}
         ${editable && (pending || retryable) ? `<form method="post" action="${path}">
           <input type="hidden" name="task" value="${task.id}"><button name="action" value="${pending ? 'stop' : 'retry'}">${pending ? 'Stop task' : 'Retry task'}</button>
+          ${retryable && task.model_id ? '<button name="action" value="retry-local">Retry with local worker</button>' : ''}
           ${pending ? `<button name="action" value="${task.share_progress ? 'hide-progress' : 'share-progress'}">${task.share_progress ? 'Make preview private' : 'Share preview with collaborators'}</button>` : ''}
         </form>` : ''}</li>`
     }).join('')}</ul>` : '<p>No tasks yet.</p>'}
