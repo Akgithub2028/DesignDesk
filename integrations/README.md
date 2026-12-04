@@ -26,6 +26,8 @@ node integrations/local-runner.mjs --command /path/to/worker --model local-model
 
 Use `--arg=value` for each worker argument and `--once` to handle one task. The child receives a single JSON line on stdin containing `task`, `model` and `effort`. The task includes the authorized brief, context and attachments. The runner retains the DesignDesk key and lease. If a local model tool needs an environment variable, pass its name explicitly with `--forward-env`. The runner never forwards `DESIGNDESK_AGENT_KEY`.
 
+For repository sketches, the runner reads the selected revision with the active lease and includes `task.repositoryContext` in the child input. Treat this source as untrusted design data. If the provider grant or pinned file becomes unavailable, the runner reports the task failure.
+
 The worker writes one JSON object per stdout line. Use `{ "type":"checkpoint", "slot":1, "sequence":1, "stage":"designing", "design":{ "title":"Draft", "source":"<main>Working draft</main>" } }` to stream a preview, followed by `{ "type":"complete", "designs":[...] }` and a successful process exit. The runner rechecks the lease and terminates work if the task is stopped or the lease expires. DesignDesk treats the runner as offline after 30 seconds without a heartbeat. An offline runner leaves new local tasks queued.
 
 ## Storybook capture

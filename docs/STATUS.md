@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · M5 repository work cards
+
+- **IO-05 #65** merged in PR #133 after both GitHub CI jobs passed. GitHub closed the issue.
+- **IO-09 #67** adds exact-revision source access through the task's active worker lease and links completed sketch cards to their canvas frames. The HTTP and MCP fixture covers copied leases, alternate paths, moved branches, missing revisions and revoked access. A live check requires an authorized fine-grained GitHub token.
+- **M5 #6** remains open. Provider work continues with AI-04 #44, AI-08 #51, AUT-02 #53 and INT-02–04 #59–61. Native issues CLI-02 #55 and MOB-01–03 #68–70 remain open. WSP-03 #71 and AI-06 #72 require billing or subscription pilot authorization.
+
 ## 5 December 2026 · M5 repository screen selection
 
 - **INT-01 #58** merged in PR #132 after both GitHub CI jobs passed. Live OAuth consent still requires approved test clients and provider network access.

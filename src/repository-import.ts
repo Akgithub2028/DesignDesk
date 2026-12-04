@@ -9,6 +9,9 @@ import { RequestError } from './http.js'
 type Grant = { id: string, account_id: string, canvas_id: string, repository: string, remote_id: number, credential: Uint8Array }
 type Access = { id: string, name: string, canvas: string, current: () => boolean }
 type Entry = { name: string, path: string, type: 'dir' | 'file' }
+type Worker = { id: string, label: string, account_id: string, canvas_id: string }
+type WorkScope = { task: string, lease: string }
+type Card = { grant_id: string | null, repository: string, commit: string, path: string }
 const shaPattern = /^[0-9a-f]{40}$/
 const screenFile = /\.(?:[cm]?[jt]sx?|vue|svelte|html?|css|scss)$/i
 const sourceLimit = 48 * 1024
@@ -40,7 +43,7 @@ export function createRepositoryImport(database: DatabaseSync, canvases: ReturnT
     return canvas
   }
 
-  function grant(access: Access, id: unknown) {
+  function grant(access: Pick<Access, 'id' | 'canvas'>, id: unknown) {
     const value = typeof id === 'string' ? database.prepare('SELECT * FROM repository_grants WHERE id = ? AND account_id = ? AND canvas_id = ?')
       .get(id, access.id, access.canvas) as Grant | undefined : undefined
     if (!key || !value) return unavailable()
@@ -141,10 +144,20 @@ export function createRepositoryImport(database: DatabaseSync, canvases: ReturnT
     editable(access)
     const grants = database.prepare('SELECT id, repository FROM repository_grants WHERE account_id = ? AND canvas_id = ? ORDER BY repository')
       .all(access.id, access.canvas) as { id: string, repository: string }[]
-    const cards = database.prepare(`SELECT r.task_id AS task, r.repository, r.path, r.commit_sha AS commit, d.state
+    const cards = database.prepare(`SELECT r.task_id AS task, r.repository, r.path, r.commit_sha AS "commit", d.state, d.output,
+      r.grant_id IS NOT NULL AS connected
       FROM repository_cards r JOIN design_tasks d ON d.id = r.task_id WHERE d.requester_id = ? AND d.canvas_id = ?
-      ORDER BY d.created_at DESC LIMIT 20`).all(access.id, access.canvas) as { task: string, repository: string, path: string, commit: string, state: string }[]
-    return { enabled: Boolean(key), grants, cards }
+      ORDER BY d.created_at DESC LIMIT 20`).all(access.id, access.canvas) as {
+        task: string, repository: string, path: string, commit: string, state: string, output: string | null, connected: number,
+      }[]
+    const frame = database.prepare('SELECT page_id AS page, id FROM frames WHERE canvas_id = ? AND id = ?')
+    return { enabled: Boolean(key), grants, cards: cards.map(({ output, connected, ...card }) => ({
+      ...card, connected: Boolean(connected), frames: card.state === 'completed' && output
+        ? (JSON.parse(output) as string[]).flatMap(id => {
+          const result = frame.get(access.canvas, id) as { id: string, page: string } | undefined
+          return result ? [result] : []
+        }) : [],
+    })) }
   }
 
   async function action(access: Access, fields: Record<string, unknown>) {
@@ -215,5 +228,32 @@ export function createRepositoryImport(database: DatabaseSync, canvases: ReturnT
     })
   }
 
-  return { action, list }
+  function workCard(worker: Worker, task: string) {
+    return database.prepare(`SELECT r.grant_id, r.repository, r.commit_sha AS "commit", r.path FROM repository_cards r
+      JOIN design_tasks d ON d.id = r.task_id WHERE r.task_id = ? AND d.requester_id = ? AND d.canvas_id = ?`)
+      .get(task, worker.account_id, worker.canvas_id) as Card | undefined
+  }
+
+  function workMetadata(worker: Worker, task: string) {
+    const card = workCard(worker, task)
+    return card ? { repository: card.repository, commit: card.commit, path: card.path } : undefined
+  }
+
+  async function workContext(worker: Worker, scope: WorkScope, current: () => void) {
+    tasks.verifyActive(worker, scope)
+    const card = workCard(worker, scope.task)
+    if (!card) return undefined
+    const access = { id: worker.account_id, canvas: worker.canvas_id }
+    const row = grant(access, card.grant_id)
+    if (row.repository !== card.repository || !shaPattern.test(card.commit)) return unavailable()
+    const secret = decrypt(row)
+    await verify(row.repository, secret, row.remote_id)
+    const text = await source(row, secret, card.path, card.commit)
+    current()
+    tasks.verifyActive(worker, scope)
+    grant(access, row.id)
+    return { repository: card.repository, commit: card.commit, path: card.path, source: text, untrusted: true }
+  }
+
+  return { action, list, workMetadata, workContext }
 }

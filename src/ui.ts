@@ -1357,8 +1357,9 @@ export function repositoryImportPage(name: string, canvas: Canvas & { pages: Pag
           <label>Sketch brief<textarea name="brief" maxlength="4000"></textarea></label>
           <button name="action" value="queue">Queue a sketch</button><button name="action" value="guidance" formnovalidate>Propose source colors</button>
         </form></details>`).join('') || '<p>No supported source files in this directory.</p>'}</section>` : ''}
-    ${state.cards.length ? `<section class="canvas-access"><h2>Queued sketches</h2><ul>${state.cards.map(card =>
-      `<li>${escape(card.repository + '/' + card.path)} · ${escape(card.state)}</li>`).join('')}</ul></section>` : ''}
+    ${state.cards.length ? `<section class="canvas-access"><h2>Sketch cards</h2><ul>${state.cards.map(card =>
+      `<li>${escape(card.repository + '/' + card.path)} · ${escape(card.state)}${card.connected ? '' : ' · Source disconnected'}
+        ${card.frames.map(frame => `<a href="/canvas/${canvas.id}?page=${frame.page}&amp;frame=${frame.id}">Open generated frame</a>`).join(' ')}</li>`).join('')}</ul></section>` : ''}
     </main>`)
 }
 
