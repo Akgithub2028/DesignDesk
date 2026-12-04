@@ -120,3 +120,112 @@ test('only an explicitly linked verified OIDC identity can sign into an existing
   assert.equal(active.status, 200)
   assert.equal((await active.json()).account.email, email)
 })
+
+test('provider consent stays bound to the initiating account, browser session and provider', { timeout: 15_000 }, async t => {
+  const config = readConfig({
+    INTEGRATION_KEY: 'a'.repeat(64),
+    INTEGRATION_GITHUB_CLIENT_ID: 'github-fixture', INTEGRATION_GITHUB_CLIENT_SECRET: 'github-test-secret',
+    INTEGRATION_LINEAR_CLIENT_ID: 'linear-fixture', INTEGRATION_LINEAR_CLIENT_SECRET: 'linear-test-secret',
+  })
+  const database = openDatabase(':memory:')
+  const token = 'opaque-provider-access-token'
+  let challenge = ''
+  let exchanges = 0
+  let clock = Date.now()
+  let onProfile: (() => Promise<void>) | undefined
+  const server = createApp(database, config, { now: () => clock, fetchIntegrationProvider: async (input, options) => {
+    const target = new URL(String(input))
+    assert.equal(options?.redirect, 'error')
+    if (target.pathname.endsWith('/token') || target.pathname.endsWith('/access_token')) {
+      exchanges++
+      assert.ok(options?.body instanceof URLSearchParams)
+      assert.equal(createHash('sha256').update(options.body.get('code_verifier')!).digest('base64url'), challenge)
+      assert.equal(options.body.get('redirect_uri'), config.origin.origin + '/auth/integrations/' +
+        (target.hostname === 'github.com' ? 'github' : 'linear') + '/callback')
+      assert.equal(options.body.get('code'), 'approved-code')
+      return Response.json({ access_token: token, token_type: 'Bearer', expires_in: 600 })
+    }
+    assert.equal(new Headers(options?.headers).get('authorization'), 'Bearer ' + token)
+    if (onProfile) await onProfile()
+    if (target.href === 'https://api.github.com/user') return Response.json({ id: 123, login: 'fixture-user' })
+    assert.equal(target.href, 'https://api.linear.app/graphql')
+    assert.equal(options?.method, 'POST')
+    return Response.json({ data: { viewer: { id: 'fixture-linear-user', name: 'Fixture member', organization: { name: 'Fixture team' } } } })
+  } })
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  config.origin = new URL('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+  const origin = config.origin.origin
+  const request = (path: string, cookie = '', body?: object) => fetch(origin + path, {
+    method: body ? 'POST' : 'GET', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  async function register(email: string) {
+    const response = await request('/register', '', { email, name: 'Integration user', password: 'Integration test passphrase' })
+    assert.equal(response.status, 303)
+    return response.headers.getSetCookie()[0]!.split(';')[0]!
+  }
+  const alice = await register('integration-alice@example.test')
+  const bob = await register('integration-bob@example.test')
+  const alternate = await request('/signin', '', { email: 'integration-alice@example.test', password: 'Integration test passphrase' })
+  assert.equal(alternate.status, 303)
+  const otherBrowser = alternate.headers.getSetCookie()[0]!.split(';')[0]!
+  const route = '/api/v1/integrations'
+  async function start(provider: 'github' | 'linear') {
+    const started = await request(route, alice, { action: 'connect', provider })
+    assert.equal(started.status, 200)
+    const destination = new URL((await started.json()).destination)
+    assert.equal(destination.protocol, 'https:')
+    assert.equal(destination.searchParams.get('code_challenge_method'), 'S256')
+    challenge = destination.searchParams.get('code_challenge')!
+    return '?code=approved-code&state=' + destination.searchParams.get('state')
+  }
+  const github = '/auth/integrations/github/callback'
+  const linear = '/auth/integrations/linear/callback'
+  const state = await start('github')
+  assert.equal((await request(github + state, bob)).status, 400)
+  assert.equal((await request(github + state, otherBrowser)).status, 400)
+  assert.equal((await request(linear + state, alice)).status, 400)
+  assert.equal((await request(github + state)).status, 401)
+  assert.equal(exchanges, 0)
+  const accepted = await request(github + state, alice)
+  assert.equal(accepted.status, 303)
+  assert.equal(accepted.headers.get('referrer-policy'), 'no-referrer')
+  assert.equal((await request(github + state, alice)).status, 400)
+  assert.equal(exchanges, 1)
+  const secret = database.prepare('SELECT credential FROM integration_connections').get()?.credential
+  assert.ok(secret instanceof Uint8Array)
+  assert.equal(Buffer.from(secret).includes(Buffer.from(token)), false)
+  const aliceList = await (await request(route, alice)).json()
+  assert.deepEqual(aliceList.connections[0].actions, ['profile'])
+  assert.equal((await (await request(route + '/github/profile', alice)).json()).profile.name, 'fixture-user')
+  assert.equal((await request(route + '/github/profile', bob)).status, 409)
+  assert.equal((await request(route, alice, { action: 'disconnect', provider: 'github' })).status, 200)
+  assert.deepEqual((await (await request(route, alice)).json()).connections[0].actions, [])
+  assert.equal((await request(route + '/github/profile', alice)).status, 409)
+
+  const pending = await start('linear')
+  let entered!: () => void, resume!: () => void
+  const reached = new Promise<void>(resolve => { entered = resolve })
+  const release = new Promise<void>(resolve => { resume = resolve })
+  onProfile = async () => { entered(); await release }
+  const completion = request(linear + pending, alice)
+  await reached
+  const disconnected = await request(route, alice, { action: 'disconnect', provider: 'linear' })
+  resume()
+  assert.equal(disconnected.status, 200)
+  assert.equal((await completion).status, 400)
+  assert.equal(database.prepare('SELECT count(*) AS n FROM integration_connections').get()?.n, 0)
+  onProfile = undefined
+
+  const expired = await start('linear')
+  clock += 300_001
+  assert.equal((await request(linear + expired, alice)).status, 400)
+  assert.equal((await request(linear + await start('linear'), alice)).status, 303)
+  assert.equal((await (await request(route + '/linear/profile', alice)).json()).profile.workspace, 'Fixture team')
+})
