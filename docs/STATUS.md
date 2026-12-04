@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · M5 Linear delegation
+
+- **IO-09 #67** merged in PR #134 after both GitHub CI jobs passed. GitHub closed the issue. Lint, type checking and all 42 local Node tests passed.
+- **INT-02 #59** adds connected issue lookup, selected-team delegation, private canvas creation and queued or terminal replies. The HTTP fixture verifies that concurrent signed deliveries create one canvas and one task. It also verifies that Linear can confirm an already-created result activity after its response is lost, with one mutation for each activity.
+- **Blocked verification** live Linear consent, signed event delivery and activity posting require an approved OAuth app, a test workspace, a signing secret, app-actor credentials and Cloud access to `api.linear.app`. The fixture uses controlled provider responses. Cross-provider workflows remain under AUT-02 #53.
+
 ## 5 December 2026 · M5 repository work cards
 
 - **IO-05 #65** merged in PR #133 after both GitHub CI jobs passed. GitHub closed the issue.

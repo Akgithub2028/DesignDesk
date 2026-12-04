@@ -29,7 +29,15 @@ export function readIntegrationConfig(values: NodeJS.ProcessEnv) {
   if ((key || clients.size) && !/^[0-9a-f]{64}$/i.test(key ?? '')) {
     throw new Error('INTEGRATION_KEY must contain 32 hexadecimal bytes.')
   }
-  return { clients, key: key ? Buffer.from(key, 'hex') : undefined }
+  const linearWebhookSecret = values.INTEGRATION_LINEAR_WEBHOOK_SECRET?.trim() || undefined
+  if (linearWebhookSecret && (!clients.has('linear') || linearWebhookSecret.length < 24 || linearWebhookSecret.length > 256)) {
+    throw new Error('A Linear webhook secret must contain 24–256 characters and requires a Linear OAuth client.')
+  }
+  const linearAppToken = values.INTEGRATION_LINEAR_APP_TOKEN?.trim() || undefined
+  if (linearAppToken && (!linearWebhookSecret || !/^[!\x23-\x7e]{1,4096}$/.test(linearAppToken))) {
+    throw new Error('A Linear app token requires configured webhook verification and must use a valid Bearer token format.')
+  }
+  return { clients, key: key ? Buffer.from(key, 'hex') : undefined, linearWebhookSecret, linearAppToken }
 }
 
 function providerID(value: unknown) {
@@ -173,6 +181,7 @@ export function createIntegrations(database: DatabaseSync, config: ReturnType<ty
           throw invalidCallback()
         }
         const id = randomUUID()
+        if (provider === 'linear') database.prepare('DELETE FROM linear_team_access WHERE account_id = ?').run(session.account)
         database.prepare(`INSERT INTO integration_connections VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(account_id, provider) DO UPDATE SET id = excluded.id, remote_id = excluded.remote_id,
           display_name = excluded.display_name, workspace = excluded.workspace, credential = excluded.credential, expires_at = excluded.expires_at`)
@@ -202,5 +211,54 @@ export function createIntegrations(database: DatabaseSync, config: ReturnType<ty
     return result
   }
 
-  return { list, start, complete, disconnect, profile }
+  function linearConnection(account: string) {
+    const row = connection(account, 'linear')
+    if (!config.clients.has('linear') || !row || row.expires_at !== null && row.expires_at <= now()) return undefined
+    return { id: row.id, actor: row.remote_id }
+  }
+
+  async function linearContext(account: string, selection: { issue: string } | { team: string }, current: () => boolean) {
+    const active = linearConnection(account)
+    const row = connection(account, 'linear')
+    if (!active || !row) throw new RequestError(409, 'INTEGRATION_RECONNECT_REQUIRED', 'Connect Linear before using this action.')
+    const issue = 'issue' in selection
+    const response = await providerJson('https://api.linear.app/graphql', {
+      method: 'POST', headers: { authorization: `Bearer ${decrypt(account, 'linear', row)}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ query: issue
+        ? 'query DesignDeskIssue($id: String!) { viewer { id organization { id } } issue(id: $id) { id title identifier description url team { id } } }'
+        : 'query DesignDeskTeam($id: String!) { viewer { id organization { id } } team(id: $id) { id name } }',
+      variables: { id: issue ? selection.issue : selection.team } }),
+    })
+    if (!current() || linearConnection(account)?.id !== active.id) throw invalidCallback()
+    const data = response?.data
+    if (response?.errors || data?.viewer?.id !== active.actor || typeof data.viewer.organization?.id !== 'string') {
+      throw new RequestError(404, 'LINEAR_CONTEXT_UNAVAILABLE', 'Linear could not confirm access to this issue or team.')
+    }
+    return { connection: active.id, actor: active.actor, organization: data.viewer.organization.id as string,
+      issue: data.issue, team: data.team }
+  }
+
+  async function linearActivity(scope: { organization: string, app: string, session: string, issue: string, activity: string },
+    body: { type: 'thought' | 'response' | 'error', body: string } | undefined, current: () => boolean) {
+    const token = config.linearAppToken
+    if (!token) return false
+    const request = (query: string, variables: Record<string, unknown>) => providerJson('https://api.linear.app/graphql', {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }),
+    })
+    const check = await request('query DesignDeskSession($id: String!) { viewer { id organization { id } } agentSession(id: $id) { id appUser { id } issue { id } } }',
+      { id: scope.session })
+    const view = check?.data?.viewer, session = check?.data?.agentSession
+    if (check?.errors || !current() || view?.id !== scope.app || view.organization?.id !== scope.organization ||
+        session?.id !== scope.session || session.appUser?.id !== scope.app || session.issue?.id !== scope.issue) return false
+    if (!body) {
+      const result = await request('query DesignDeskActivity($id: String!) { agentActivity(id: $id) { id agentSession { id } } }', { id: scope.activity })
+      return !result?.errors && result?.data?.agentActivity?.id === scope.activity &&
+        result.data.agentActivity.agentSession?.id === scope.session
+    }
+    const result = await request('mutation DesignDeskActivity($input: AgentActivityCreateInput!) { agentActivityCreate(input: $input) { success agentActivity { id } } }',
+      { input: { id: scope.activity, agentSessionId: scope.session, content: body } })
+    return !result?.errors && result?.data?.agentActivityCreate?.success === true && result.data.agentActivityCreate.agentActivity?.id === scope.activity
+  }
+
+  return { list, start, complete, disconnect, profile, linearConnection, linearContext, linearActivity }
 }

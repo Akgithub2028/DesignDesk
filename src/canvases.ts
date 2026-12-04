@@ -11,6 +11,7 @@ import { canvasPageRevision, changePages, copyPages, listPages } from './pages.j
 export type { Page } from './pages.js'
 import { createWorkspaces } from './workspaces.js'
 import { withSaveReceipt } from './save-receipts.js'
+import { writeTransaction } from './database.js'
 
 export type MemberRole = 'view' | 'comment' | 'edit'
 export type CanvasRole = 'owner' | MemberRole
@@ -228,17 +229,12 @@ export function createCanvases(database: DatabaseSync) {
     create(owner: string, value: unknown, workspaceInput?: unknown) {
       const name = title(value)
       const id = randomUUID()
-      database.exec('BEGIN IMMEDIATE')
-      try {
+      writeTransaction(database, () => {
         const workspace = resolveWorkspace(owner, workspaceInput)
         database.prepare('INSERT INTO canvases (id, owner_id, title, updated_at, workspace_id) VALUES (?, ?, ?, ?, ?)')
           .run(id, owner, name, Date.now(), workspace?.id ?? null)
         database.prepare('INSERT INTO pages (id, canvas_id, title, position) VALUES (?, ?, ?, 0)').run(randomUUID(), id, 'Page 1')
-        database.exec('COMMIT')
-      } catch (error) {
-        database.exec('ROLLBACK')
-        throw error
-      }
+      })
       return get(owner, id)
     },
     copy(accountId: string, sourceId: string, gallery = false) {

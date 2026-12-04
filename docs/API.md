@@ -240,6 +240,14 @@ The CLI writes a JSON result on stdout or a JSON error on stderr. Device login p
 
 `GET /api/v1/integrations/:provider/profile` verifies and returns the current provider profile. `POST /api/v1/integrations` with `{action:"disconnect", provider}` deletes the local credential and disables provider actions for that account. Callback codes and access tokens are not returned by the API.
 
+## Linear delegation
+
+Use `POST /api/v1/integrations/linear` with `{action:"issue", issue}` to read an issue by UUID or identifier through your connected Linear account. Use `{action:"select-team", team}` with a Linear team UUID to accept delegations from your Linear identity in that team. `{action:"clear-team"}` removes access. `GET` lists your selected team, recent design links and reply status. Reconnecting Linear requires selecting a team again.
+
+Configure an approved Linear app to send agent session events to `POST /api/v1/integrations/linear/webhook` and set `INTEGRATION_LINEAR_WEBHOOK_SECRET`. DesignDesk checks the raw `Linear-Signature`, timestamp and OAuth app ID. A `created` event must come from the connected user's identity, and a current issue read must confirm the selected team. The organization and agent session ID identify a single result, even when Linear sends the event again. Work queues on a private canvas. To run it, issue a canvas-scoped task key and start the local worker.
+
+To post queued and terminal activities to Linear, configure `INTEGRATION_LINEAR_APP_TOKEN` with an app-actor token for the intended Linear workspace. The token must be able to read its agent sessions and create activities. Rotate this operator-provided token before it expires. Every reply rechecks the connected user's issue access and verifies that the app token belongs to that session. DesignDesk gives each message a stable activity ID and checks it after an ambiguous provider response. The status remains `unconfirmed` if the provider cannot confirm delivery. Keep canvas sharing private unless the owner explicitly grants access.
+
 ## Repository screen import
 
 An authenticated canvas editor can use `GET /api/v1/canvas/:id/repository-import` to list their repository grants and recent sketch cards. Use `POST` with `action:"connect"`, an exact `owner/repository` name and a read-only GitHub fine-grained token. Grant the token repository metadata and Contents read access only for intended repositories. DesignDesk encrypts it with `INTEGRATION_KEY`.

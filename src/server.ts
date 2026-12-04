@@ -5,6 +5,7 @@ import { createDesignTasks } from './design-tasks.js'
 import { agentConnectionsPage, agentConsentPage, automationsPage, captureConnectionsPage, designSkillsPage, designTasksPage, integrationsPage, modelAccountsPage, repositoryImportPage, storybookPage, websiteCapturePage, webhooksPage } from './ui.js'
 import { createAutomations } from './automations.js'
 import { createIntegrations } from './integrations.js'
+import { createLinearDelegation, linearWebhookBodyLimit } from './linear-delegation.js'
 import { createRepositoryImport } from './repository-import.js'
 import { createCaptureSync } from './capture-sync.js'
 import { createWebhooks } from './webhooks.js'
@@ -240,6 +241,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const modelApi = createModelProvider(options.fetchModelProvider)
   const taskQueue = createDesignTasks(database, canvases, options.now, modelAccounts)
   const repositories = createRepositoryImport(database, canvases, taskQueue, config.integrations.key, options.fetchRepository)
+  const linear = createLinearDelegation(database, config.integrations, integrations, canvases, taskQueue, () => config.origin, options.now)
   const automations = createAutomations(database, canvases, taskQueue, options.now)
   const hostedWorker = createHostedDesignWorker(database, taskQueue, modelAccounts, modelApi, options.now, options.shutdown)
   let activeModelChecks = 0
@@ -269,6 +271,12 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const post = method === 'POST'
     const nativePublic = path === '/api/v1/native/challenges' || path === '/api/v1/native/exchange'
     const nativeLogout = path === '/api/v1/native/logout'
+
+    if (path === '/api/v1/integrations/linear/webhook' && post) {
+      const signature = request.headers['linear-signature']
+      return json(response, 200, await linear.accept(await readBytes(request, linearWebhookBodyLimit),
+        typeof signature === 'string' ? signature : undefined))
+    }
 
     if (path === '/api/v1/capture-sync' && post) {
       const origin = request.headers.origin
@@ -488,7 +496,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (!account || !token) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage integrations.')
       if (!post) {
         const connections = integrations.list(account.id)
-        return api ? json(response, 200, { connections }) : html(response, integrationsPage(account.name, connections))
+        return api ? json(response, 200, { connections }) : html(response, integrationsPage(account.name, connections, linear.list(account.id)))
       }
       const fields = await readBody(request)
       if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in again to manage integrations.')
@@ -510,6 +518,18 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (!account || !token) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access the provider.')
       return json(response, 200, { profile: await integrations.profile(account.id, integrationProfile[1],
         () => accounts.find(token)?.id === account.id) })
+    }
+
+    if ((path === '/api/v1/integrations/linear' || path === '/account/integrations/linear') && (method === 'GET' || post)) {
+      if (!account || !token) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage Linear access.')
+      if (!post) return api ? json(response, 200, linear.list(account.id)) : redirect(response, '/account/integrations')
+      const fields = await readBody(request)
+      const current = () => accounts.find(token)?.id === account.id
+      if (!current()) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in again to manage Linear access.')
+      const result = await linear.action(account.id, fields, current)
+      if (api) return json(response, 200, result)
+      if ('issue' in result) return html(response, integrationsPage(account.name, integrations.list(account.id), linear.list(account.id), result.issue))
+      return redirect(response, '/account/integrations')
     }
 
     if ((path === '/account/models' || path === '/api/v1/model-accounts') && (post || method === 'GET')) {
@@ -1913,6 +1933,14 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       clearInterval(timer)
       hostedWorker.stop()
     })
+  }
+  if (config.integrations.linearAppToken) {
+    const timer = setInterval(() => {
+      if (options.shutdown?.aborted) return
+      void linear.tick().catch(() => console.error(JSON.stringify({ event: 'linear_activity_tick_failed' })))
+    }, 1_000)
+    timer.unref()
+    server.once('close', () => clearInterval(timer))
   }
   if (webhooks.enabled) {
     const timer = setInterval(() => void webhooks.tick().catch(() => {
