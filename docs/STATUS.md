@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 scoped specialist context
+
+- **AI-02 #42** adds a specialist choice and optional current canvas guidance for a page task. A task key now grants only task operations. The worker can save its leased drafts and read its selected attachments.
+- **Verification** the task fixture checks the selected specialist, accepted-context filtering, omission when guidance is disabled and rejection of an ordinary frame write by a task credential.
+- **Resume** add reusable skills and pipelines under #42, hosted routing under #44, and the isolated renderer under #49. #45 is closed after the scoped-tool and OAuth PRs merged.
+
 ## 4 December 2026 · M5 design task image references
 
 - **AI-01 #41 and IO-01 #46** let editors attach existing canvas PNGs to a design brief. Only the requesting account's worker with the active task lease can fetch the bytes. Queued or running tasks protect their attached images from deletion.

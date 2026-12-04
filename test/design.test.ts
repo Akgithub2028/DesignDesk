@@ -1082,8 +1082,8 @@ test('design task workers cannot double-claim or commit drafts after the request
   const taskPath = path + '/design-tasks'
   const management = path + '/agent-connections'
 
-  async function queue(drafts: number, attachments: string[] = []) {
-    const response = await send(taskPath, owner, { action: 'queue', brief: 'Design an empty library', drafts, page, attachments })
+  async function queue(drafts: number, attachments: string[] = [], context = {}) {
+    const response = await send(taskPath, owner, { action: 'queue', brief: 'Design an empty library', drafts, page, attachments, ...context })
     assert.equal(response.status, 201)
     const { id } = await response.json()
     return String(id)
@@ -1121,13 +1121,20 @@ test('design task workers cannot double-claim or commit drafts after the request
   const { canvas: unrelated } = await (await send('/api/v1/canvas', owner, { title: 'Unrelated' })).json()
   const otherAsset = await uploadImage('/api/v1/canvas/' + unrelated.id, 'Unrelated reference')
   assert.equal((await send(taskPath, owner, { action: 'queue', page, drafts: 1, brief: 'Out of scope', attachments: [otherAsset] })).status, 422)
-  const first = await queue(1, [attachment])
+  const guidance = path + '/guidance'
+  const guide = await send(guidance, owner, { operation: 'guide', revision: 0, title: 'Canvas rules', guide: 'Preserve a visible focus ring.' })
+  assert.equal(guide.status, 200)
+  const pendingGuide = await send(guidance, owner, { operation: 'propose', revision: 1, text: 'Unreviewed private proposal' })
+  assert.equal(pendingGuide.status, 200)
+  assert.equal((await send(taskPath, owner, { action: 'queue', page, drafts: 1, brief: 'Invalid specialist', specialist: 'unknown' })).status, 422)
+  const first = await queue(1, [attachment], { specialist: 'accessibility', includeGuidance: true })
   assert.equal((await send(path + '/media', owner, { operation: 'remove', id: attachment })).status, 409)
   const workers = [await agent(owner, 'Worker A', true), await agent(owner, 'Worker B', true)]
   const ordinaryKey = await agent(owner, 'Frame only', false)
   const otherAccount = await agent(collaborator, 'Other account', true)
   assert.equal((await call(ordinaryKey, tool.claim)).code, 'AGENT_TASK_REQUIRED')
   assert.equal((await call(otherAccount, tool.claim)).task, null)
+  assert.equal((await call(workers[0]!, 'replace_frame_source', { frame: unrelated.id, source: 'Unrelated', revision: 0 })).code, 'AGENT_TASK_ONLY')
   assert.deepEqual((await (await send(taskPath, collaborator)).json()).tasks, [])
 
   const attempts = await Promise.all(workers.map(token => call(token, tool.claim)))
@@ -1136,6 +1143,10 @@ test('design task workers cannot double-claim or commit drafts after the request
   const { task: claimed } = attempts[winner]
   assert.equal(claimed.id, first)
   assert.deepEqual(claimed.attachments, [attachment])
+  assert.equal(claimed.specialist, 'accessibility')
+  assert.equal(claimed.guidance.guide, 'Preserve a visible focus ring.')
+  assert.equal(claimed.guidance.revision, 2)
+  assert.doesNotMatch(JSON.stringify(claimed.guidance), /Unreviewed private proposal/)
   const reference = { task: first, lease: claimed.lease, asset: attachment }
   const image = await invokeTaskTool(workers[winner]!, 'read_task_attachment', reference)
   assert.equal(image.content[0].mimeType, 'image/png')
@@ -1169,6 +1180,8 @@ test('design task workers cannot double-claim or commit drafts after the request
   assert.equal((await send(taskPath, owner, { action: 'retry', task: stopped })).status, 200)
   const reopened = (await call(workers[0]!, tool.claim)).task
   assert.equal(reopened.id, stopped)
+  assert.equal(reopened.specialist, 'general')
+  assert.equal(reopened.guidance, undefined)
   now += 5 * 60_000
   assert.equal((await call(workers[0]!, tool.complete, { task: stopped, lease: reopened.lease, designs: [design] })).code, 'DESIGN_TASK_STALE')
   const expired = (await (await send(taskPath, owner)).json()).tasks
