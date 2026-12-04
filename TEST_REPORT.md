@@ -87,3 +87,7 @@ The HTTP fixture verifies preservation of another editor’s page background and
 ## COL-02 realtime snapshot
 
 The paused realtime branch passed lint, type checking, build, 17 Node tests and the focused Chromium test `collaborators see committed revisions and reconnect without duplicating a lost acknowledgment`. The test aborted an HTTP response after the server committed, confirmed a single stored frame after retry, and verified missed-state recovery and viewport following in an authorized second session. The viewer could not post a design change or publish editor presence. Full browser regression and fast page-switch reconnect remain open.
+
+## Single-host production package
+
+Local verification for #8 and OPS-01 passed lint, type checking, build, 18 Node tests and 15 Chromium journeys. The added Node fixture holds an authorized event stream open during shutdown and confirms clean stream completion and refusal of new streams. In Docker Compose, Caddy served trusted HTTPS with a test CA, redirected HTTP, protected the secure sign-in cookie and rejected a cross-origin write. A committed canvas was still readable after an application restart and after switching to a backup restored into a different database file. Public DNS, ACME, off-host recovery and production capacity were outside this test.

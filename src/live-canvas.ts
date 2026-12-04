@@ -8,9 +8,10 @@ export function designRevision(page: string | undefined, revision: number, frame
   return JSON.stringify([page ?? '', revision, ...frames.map(frame => [frame.id, frame.revision])])
 }
 
-export function createLiveCanvases() {
+export function createLiveCanvases(shutdown?: AbortSignal) {
   let connected = 0
   return (response: ServerResponse, read: () => (Canvas & { revision?: string, presence?: CanvasPresence[] }) | { location: string } | undefined) => {
+    if (shutdown?.aborted) throw new RequestError(503, 'SHUTTING_DOWN', 'DesignDesk is restarting.')
     if (connected >= 64) throw new RequestError(503, 'LIVE_CAPACITY', 'Live canvas capacity is temporarily full.')
     response.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8',
@@ -43,7 +44,10 @@ export function createLiveCanvases() {
     }
     const timer = setInterval(update, 1000)
     timer.unref()
+    const endStream = () => response.end()
+    shutdown?.addEventListener('abort', endStream, { once: true })
     response.once('close', () => {
+      shutdown?.removeEventListener('abort', endStream)
       clearInterval(timer)
       connected--
     })

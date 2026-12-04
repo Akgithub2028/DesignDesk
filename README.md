@@ -24,4 +24,6 @@ npm run test:browser
 
 With a compatible system Chromium, set `CHROMIUM_PATH` for the browser check.
 
+The [deployment guide](DEPLOYMENT.md) covers the single-host HTTPS package and the checks required for the free production pilot. Hosted AI is planned as BYOK, with manual editing available independently.
+
 See [AGENTS.md](AGENTS.md), [roadmap](docs/ROADMAP.md), [status](docs/STATUS.md), [architecture](ARCHITECTURE.md), [deployment](DEPLOYMENT.md) and [license audit](LICENSE_AUDIT.md). Apache-2.0 is the intended release license, pending final review.

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { isIP } from 'node:net'
 import type { DatabaseSync } from 'node:sqlite'
 import { createAccounts } from './accounts.js'
 import { createComments } from './comments.js'
@@ -77,6 +78,7 @@ function html(response: ServerResponse, text: string, status = 200) {
 
 export function createApp(database: DatabaseSync, config: Config, options: {
   sendVerification?: SendVerificationMail, sendPasswordReset?: SendVerificationMail, sendEmailChange?: SendVerificationMail, now?: () => number, fetchIdentityProvider?: CustomFetch,
+  shutdown?: AbortSignal,
 } = {}) {
   const nativeAuth = createNativeAuth(database, options.now)
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
@@ -142,7 +144,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const canvases = createCanvases(database)
   const comments = createComments(database)
   const gallery = createGallery(database)
-  const streamCanvas = createLiveCanvases()
+  const streamCanvas = createLiveCanvases(options.shutdown)
   const presence = createPresence()
   const workspaces = createWorkspaces(database)
 
@@ -177,7 +179,10 @@ export function createApp(database: DatabaseSync, config: Config, options: {
 
     const token = accounts.token(request.headers.cookie)
     const account = accounts.find(token)
-    const address = request.socket.remoteAddress ?? 'unknown'
+    const proxiedAddress = config.trustProxy ? request.headers['x-designdesk-client-ip'] : undefined
+    const address = typeof proxiedAddress === 'string' && isIP(proxiedAddress)
+      ? proxiedAddress
+      : request.socket.remoteAddress ?? 'unknown'
     async function confirmPassword(password: unknown) {
       if (!account || !token) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage your account.')
       const confirmed = await accounts.signIn({ email: account.email, password }, address)

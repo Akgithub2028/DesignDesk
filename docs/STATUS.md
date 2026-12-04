@@ -7,6 +7,14 @@
 - **Snapshot verification** lint, type checking, build, all 17 Node tests and the focused Chromium collaboration journey passed. That journey saw a single commit after a dropped response, recovered a missed change after reconnect, followed the editor’s zoom and verified that a viewer could neither edit nor broadcast presence. The other Chromium journeys last passed on the merged undo slice.
 - **Next when resumed** complete frame stream ownership for CAN-04 #21 and COL-02 #26, and verify fast page changes during reconnect and the full browser suite. Remaining M3 scope includes anchored threads, notification delivery, replay, approval handoff, prototype authoring and playback, and remapping prototype references on canvas copy. GitHub Projects board writes remain unavailable.
 
+## 4 December 2026 · Free production architecture
+
+- **#8 / OPS-01 #10, OPS-02 #49 and OPS-03 #74** select a single Linux host with persistent SQLite and Caddy HTTPS. Oracle Always Free is a candidate pending region, capacity and current terms verification. The release requires measured recovery from independent encrypted backups. A digest-pinned Docker Compose package now serves the Node backend and Caddy front end with a private persistent volume. The public host, DNS and relay are pending.
+- **COL-02 #26** retains the HTTP and SSE revision design. Draft PR #96 already carries revision snapshots, receipts and presence. Keep that implementation on its existing branch and qualify the deployment transport against it before public release.
+- **AI-01 #41 through AI-07 #45** adopt user-owned API credentials for free-tier hosted AI, with scoped tools and explicit bounded runs. The runner, credential storage and provider integration are planned. Paid entitlements (WSP-03 #71) and the subscription worker pilot (AI-06 #72) are deferred.
+- **Verification** lint, type check, build, 18 Node tests and 15 Chromium journeys passed. The local Compose smoke verified trusted TLS with an isolated CA, secure sign-in, cross-origin rejection, authenticated SSE and clean shutdown with a stream open, volume persistence, and reopening a known canvas after restoring a backup. Public DNS, certificate issuance, off-host replacement recovery and capacity remain release checks.
+- **Next** verify a free host and continue COL-02 on PR #96. GitHub Projects returned a permission error, so repository issues and tracker files carry the current evidence.
+
 ## 4 December 2026 · Revision-aware undo
 
 - **M3 merges** typography and selection [PR #94](https://github.com/Akgithub2028/DesignDesk/pull/94), including [PR #93](https://github.com/Akgithub2028/DesignDesk/pull/93), reached `main` and passed the [main checks](https://github.com/Akgithub2028/DesignDesk/actions/runs/47243423182). CAN-06 #23 and CAN-07 #24 closed.

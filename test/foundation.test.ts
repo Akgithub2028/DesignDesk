@@ -63,6 +63,46 @@ test('HTTP readiness checks storage and returns degraded status independently of
   assert.equal((await fetch(`${origin}/missing`)).status, 404)
 })
 
+test('shutdown closes an open canvas event stream and refuses new streams', { timeout: 8000 }, async t => {
+  const database = openDatabase(':memory:')
+  const shutdown = new AbortController()
+  const server = createApp(database, readConfig({}), { shutdown: shutdown.signal })
+  server.listen(0, '127.0.0.1')
+  t.after(async () => {
+    server.close()
+    server.closeAllConnections()
+    await once(server, 'close')
+    database.close()
+  })
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  function post(path: string, fields: object, cookie = '') {
+    return fetch(origin + path, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { origin: 'http://localhost:3000', cookie, 'content-type': 'application/json' },
+      body: JSON.stringify(fields),
+      signal: AbortSignal.timeout(4000),
+    })
+  }
+  const registered = await post('/register', {
+    name: 'Stream tester', email: 'stream@example.test', password: 'synthetic stream passphrase',
+  })
+  assert.equal(registered.status, 303)
+  const cookie = registered.headers.get('set-cookie')!.split(';')[0]!
+  const created = await post('/api/v1/canvas', { title: 'Stream test' }, cookie)
+  assert.equal(created.status, 201)
+  const { canvas } = await created.json()
+  const events = origin + '/canvas/' + canvas.id + '/events'
+  const options = { headers: { cookie }, signal: AbortSignal.timeout(4000) }
+  const stream = await fetch(events, options)
+  assert.equal(stream.status, 200)
+  assert.match(stream.headers.get('content-type') ?? '', /^text\/event-stream/)
+  shutdown.abort()
+  assert.match(await stream.text(), /event: canvas/)
+  assert.equal((await fetch(events, options)).status, 503)
+})
+
 test('storage CLI backs up live committed edits and restores a verified private copy', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'designdesk-backup-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))

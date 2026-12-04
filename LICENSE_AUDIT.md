@@ -25,3 +25,7 @@ openid-client, oauth4webapi and jose declare MIT licenses. The locked versions r
 ## Frame source parsing
 
 parse5 8.1.1 declares MIT and its resolved entities 9.0.0 dependency declares BSD-2-Clause. The server uses parse5 for allowlisted, inert HTML preview rendering. Include the applicable notices in the distribution review.
+
+## Production packaging
+
+Caddy v2.11.9 declares Apache-2.0. The production stack uses digest-pinned official Caddy and Node base images and builds the application with its locked production dependencies. Docker Engine and Compose are operator tooling. Review image packages and notices before redistributing built images.
