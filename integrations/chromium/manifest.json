@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "DesignDesk Tab Capture",
+  "version": "0.1.0",
+  "description": "Preview and send the visible content of an authorized tab to a DesignDesk canvas page.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
+  "action": { "default_popup": "popup.html", "default_title": "DesignDesk Tab Capture" }
+}

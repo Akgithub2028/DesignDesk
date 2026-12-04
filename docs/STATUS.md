@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 browser capture and MCP client package
+
+- **CLI-03 #56** adds an unpacked Chromium extension that previews an explicitly chosen tab and sends its visible static content to a page-scoped capture connection. An MCP stdio bridge connects client tools to the same canvas-scoped HTTP endpoint as native HTTP clients.
+- **Verification** lint, type check and all 35 Node tests passed. The extension fixtures prove denied destination permission, expired tab access and a changed active tab suppress transmission. The MCP fixture verifies bridge negotiation and an actual write refusal for a view key. The managed Cloud Chromium denied unpacked extension loading, so the browser loading check runs in GitHub CI.
+- **Resume** IO-04 #64 merged in PR #125 after both GitHub CI jobs passed. CLI-01 #54 remains open for device authorization and the remaining shell commands. Live provider onboarding and signed native releases still have separate prerequisites.
+
 ## 4 December 2026 · M5 live app screen sync
 
 - **IO-04 #64** adds owner-issued capture keys bound to a page, scoped route synchronization, and prototype navigation built from explicit route pairs. An unchanged capture keeps the same frame revision. Later submissions skip frames changed by an editor and preserve prototype hotspots an editor changed or removed.

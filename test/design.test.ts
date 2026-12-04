@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import { readConfig } from '../src/config.js'
 import { isPublicAssetAddress } from '../src/asset-import.js'
 import { openDatabase } from '../src/database.js'
@@ -900,6 +901,25 @@ test('canvas agent credentials enforce scope, current membership, rotation and r
   assert.equal((await invoke(read.token, 'tools/list', {}, 'https://outside.example.test')).status, 403)
   const listing = (await (await invoke(read.token, 'tools/list')).json()).result.tools
   assert.deepEqual(listing.map((tool: { name: string }) => tool.name), ['read_frame', 'preview_frame'])
+  const bridgePath = new URL('../../integrations/mcp-stdio.mjs', import.meta.url)
+  const bridge = spawn(process.execPath, [fileURLToPath(bridgePath)], { env: {
+    ...process.env, DESIGNDESK_URL: config.origin.origin, DESIGNDESK_AGENT_KEY: read.token,
+  }, timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'] })
+  let bridgeOutput = ''
+  bridge.stdout.setEncoding('utf8').on('data', chunk => { bridgeOutput += chunk })
+  const bridgeDone = once(bridge, 'close')
+  bridge.stdin.end([
+    { id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
+    { method: 'notifications/initialized' },
+    { id: 2, method: 'tools/list' },
+    { id: 3, method: 'tools/call', params: { name: 'replace_frame_source', arguments: { frame, revision: 0, source: 'Denied' } } },
+  ].map(message => JSON.stringify({ jsonrpc: '2.0', ...message })).join('\n') + '\n')
+  assert.deepEqual(await bridgeDone, [0, null])
+  const bridgeReplies = bridgeOutput.trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(bridgeReplies.length, 3)
+  assert.equal(bridgeReplies[0].result.protocolVersion, '2025-11-25')
+  assert.deepEqual(bridgeReplies[1].result.tools, listing)
+  assert.equal(bridgeReplies[2].result.structuredContent.code, 'AGENT_EDIT_REQUIRED')
   assert.equal((await call(read.token, 'read_frame', { frame })).structuredContent.frame.source, '<main>Original</main>')
   assert.equal((await call(ownerRead.token, 'read_frame', { frame: other.frame })).structuredContent.code, 'FRAME_UNAVAILABLE')
   assert.equal((await call(ownerRead.token, 'preview_frame', { frame: other.frame, includeImage: true })).structuredContent.code, 'FRAME_UNAVAILABLE')

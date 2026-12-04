@@ -26,4 +26,6 @@ With a compatible system Chromium, set `CHROMIUM_PATH` for the browser check.
 
 The [deployment guide](DEPLOYMENT.md) covers the single-host HTTPS package and the checks required for the free production pilot. Hosted design tasks can use an explicitly selected bring-your-own-key provider account when configured. Manual editing and local workers are available independently.
 
+See [client integrations](integrations/README.md) to install browser tab capture or connect an MCP client over HTTP or stdio.
+
 See [AGENTS.md](AGENTS.md), [roadmap](docs/ROADMAP.md), [status](docs/STATUS.md), [architecture](ARCHITECTURE.md), [deployment](DEPLOYMENT.md) and [license audit](LICENSE_AUDIT.md). Apache-2.0 is the intended release license, pending final review.

@@ -34,6 +34,10 @@ jobs:
             printf '::error title=Chromium test failure::%s\n' "$details"
             exit 1
           fi
+      - name: Verify the unpacked Chromium capture extension
+        run: |
+          npx --no-install playwright-core install --no-shell chromium
+          node --test test/extension.browser.mjs
   production-package:
     runs-on: ubuntu-latest
     timeout-minutes: 10
