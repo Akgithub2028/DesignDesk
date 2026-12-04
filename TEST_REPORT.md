@@ -61,3 +61,9 @@ Viewport verification adds a browser check for zoom anchoring, keyboard pan, sav
 ## Rulers, measurement and guide placement
 
 CAN-03 passed lint, type checking, compilation, 14 Node tests and 11 Chromium journeys. The extended HTTP design test verified that snapping can be disabled while a guide remains active. The added Chromium journey verified ruler drawing and a one-pixel frame at 400% zoom, pointer and keyboard distances in design units, Escape cancelling a guide drag without changing SQLite, fractional guide placement surviving reload, and personal undo. Existing browser evidence still covers zoom anchoring and keyboard pan.
+
+## Pointer-driven frames
+
+Lint, type checking, build, 14 Node tests and 12 Chromium journeys passed. The CAN-04 journey exercised drawing, moving, resizing, rotating, cancelling a local resize, fitting a fixed-size authored section and reloading. It verified that a newer saved revision rejects a stale gesture. API fixtures confirmed the measurement route retains canvas authorization, opaque sandboxing and a single nonce-bound script. Regular and historical previews remain script-free. Existing tests cover source limits and locking. Stream ownership still needs COL-02.
+
+The first combined browser run exposed a layout shift when the measurement instruction wrapped beside the new frame tools. Moving the readout into the viewport overlay kept the coordinate origin stable. Both the ruler and frame journeys passed on the full rerun.

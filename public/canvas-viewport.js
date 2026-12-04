@@ -313,7 +313,7 @@ for (const viewport of document.querySelectorAll('[data-viewport]')) {
   })
 
   board.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || guideDrag || measureDrag) return
+    if (event.defaultPrevented || event.button !== 0 || guideDrag || measureDrag) return
     if (tool === 'measure') {
       event.preventDefault()
       board.focus({ preventScroll: true })
