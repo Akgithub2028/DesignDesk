@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 agent-client frame previews
+
+- **CLI-04 #57** adds `preview_frame` for normal canvas-scoped connections. Clients can request an inline PNG and open the intended frame through an authenticated editor link. Text-only clients receive usable metadata and the same destination.
+- **Verification** `npm run lint`, `npm run typecheck` and `npm test` passed. The scoped-agent and export fixtures verify the signed-in editor destination, cross-canvas denial, text fallback, inline image and resource-link output, and suppression of the image when a grant is revoked during rendering.
+- **Resume** continue the renderer and website import work under OPS-02 #49 and IO-03 #63. AI-04 #44 remains open for authorized live-provider checks. GitHub Projects access is unavailable to this connection. The issue list and implementation tracker carry progress.
+
 ## 4 December 2026 · M5 task intake
 
 - **AI-01 #41** adds entry from the dashboard, selected editor content and comment threads. Intake-only integration keys submit local jobs for their own canvas. A seven-day receipt makes an identical retried submission return the original task.

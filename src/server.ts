@@ -184,6 +184,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const abort = () => cancelled.abort()
     response.once('close', abort)
     try {
+      if (response.destroyed) abort()
       return await renderer.png(snapshot.html, snapshot.width, snapshot.height, cancelled.signal)
     } finally {
       response.off('close', abort)
@@ -314,7 +315,19 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
       requireCredential()
       const message = await readBody(request, 160 * 1024)
-      const result = agentTools.message(requireCredential(), message)
+      const result = await agentTools.message(requireCredential(), message, {
+        origin: config.origin, version, reauthorize: requireCredential,
+        async render(canvas, design) {
+          const media = renderMedia(database, canvas, design.media_document)
+          const document = framePreview(design.source, design.fill, design.layer_document, undefined, media, true)
+          const bytes = await renderPng(response, { ...design, html: document })
+          if (bytes.length > 2 * 1024 * 1024) {
+            throw new RequestError(413, 'PREVIEW_SIZE', 'The preview image is too large to embed. Open the design to view it.')
+          }
+          return bytes
+        },
+      })
+      if (response.destroyed) return
       return result ? json(response, 200, result) : send(response, 202, 'text/plain', '')
     }
 
