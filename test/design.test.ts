@@ -1738,6 +1738,71 @@ test('PNG and PDF exports preserve selected revisions, isolate layers and rechec
   assert.equal((await send(freshLink)).status, 404)
 })
 
+test('Storybook sync updates tracked variants without changing a colliding local component or token', async t => {
+  const config = readConfig({})
+  const database = openDatabase(':memory:')
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  })
+  const request = (path: string, cookie: string, fields?: object) => fetch(origin + path, {
+    method: fields ? 'POST' : 'GET', redirect: 'manual', headers: { origin, cookie, 'content-type': 'application/json' },
+    body: fields ? JSON.stringify(fields) : undefined,
+  })
+  const account = await request('/register', '', { email: 'storybook@example.test', name: 'Story editor', password: 'Story fixture passphrase' })
+  assert.equal(account.status, 303)
+  const cookie = account.headers.getSetCookie()[0]!.split(';')[0]!
+  const { canvas } = await (await request('/api/v1/canvas', cookie, { title: 'Storybook synchronization' })).json()
+  const path = '/api/v1/canvas/' + canvas.id
+  const componentPath = path + '/design-system/components'
+  const storyPath = path + '/storybook'
+  const local = await request(componentPath, cookie, { operation: 'define', revision: 0, title: 'Card / Primary',
+    source: '<p>Original local component</p>', fill: '#ffffff' })
+  assert.equal(local.status, 200)
+  const localId = (await local.json()).definitions[0].id
+  assert.equal((await request(path + '/design-system', cookie, { operation: 'token', revision: 0,
+    name: 'brand', kind: 'color', value: '#aa0000' })).status, 200)
+  const font = readFileSync(new URL('../../test/fixtures/triangle.woff2', import.meta.url)).toString('base64')
+  const bundle = { version: 1, source: 'http://localhost:6006/', stories: [
+    { id: 'card--primary', title: 'Card / Primary', source: '<main><p>First variant</p><script>unsafe()</script></main>' },
+    { id: 'card--secondary', title: 'Card / Secondary', source: '<p>Unselected variant</p>' },
+  ], tokens: [{ name: 'brand', kind: 'color', value: '#0000aa' }], fonts: [{ name: 'Story font', bytes: font }] }
+  const preview = await request(storyPath, cookie, { operation: 'preview', package: bundle })
+  assert.equal(preview.status, 200)
+  assert.equal((await preview.json()).stories.length, 2)
+  assert.equal(database.prepare('SELECT count(*) AS n FROM storybook_components').get()?.n, 0)
+  const sync = async () => {
+    const response = await request(storyPath, cookie, { operation: 'sync', package: bundle, stories: ['card--primary'] })
+    assert.equal(response.status, 200, response.ok ? '' : await response.text())
+    return response.json()
+  }
+  const first = await sync()
+  assert.equal(first.stories[0].status, 'created')
+  assert.equal(first.stories[0].title, 'Card / Primary · Storybook')
+  assert.equal(first.tokens[0].status, 'conflict')
+  assert.equal(first.fonts[0].status, 'created')
+  const component = first.stories[0].component
+  bundle.stories[0]!.source = '<main><h2>New element tree</h2></main>'
+  const updated = await sync()
+  assert.equal(updated.stories[0].status, 'updated')
+  assert.equal(updated.stories[0].component, component)
+  assert.equal((await sync()).stories[0].status, 'unchanged')
+  const catalog = await (await request(componentPath, cookie)).json()
+  assert.equal(catalog.definitions.length, 2)
+  assert.equal(catalog.definitions.find((item: { id: string }) => item.id === localId).source, '<p>Original local component</p>')
+  assert.equal(catalog.definitions.find((item: { id: string }) => item.id === component).source, '<main><h2>New element tree</h2></main>')
+  assert.equal((await (await request(path + '/design-system', cookie)).json()).tokens[0].value, '#aa0000')
+  assert.equal((await request(componentPath, cookie, { operation: 'define', revision: catalog.revision, component,
+    title: 'Local Storybook edit', fill: '#ffffff', source: '<p>Edited by the user</p>' })).status, 200)
+  assert.equal((await sync()).stories[0].status, 'conflict')
+})
+
 test('signed webhook retries keep event identity and recheck scope, target and secret rotation', async t => {
   const config = readConfig({ WEBHOOK_HOSTS: 'hooks.example.test', WEBHOOK_KEY: 'f'.repeat(64) })
   const database = openDatabase(':memory:')

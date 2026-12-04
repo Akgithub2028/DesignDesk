@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 Storybook capture and resynchronization
+
+- **IO-06 #66** adds a local catalog capture package with selected Storybook variants. DesignDesk previews the package, tracks imported components by source and story ID, and reports creation, update, replay and local conflicts. Supported tokens and WOFF2 fonts use the existing canvas resource limits.
+- **Verification** lint, type check and all 37 Node tests passed. The HTTP fixture verifies a changed element tree updates the tracked component, replay preserves its revision, an edited source yields a conflict, and existing names and tokens survive collisions. A real Storybook 11 fixture and Chromium verified capture, browser upload, update and no-op replay.
+- **Resume** INT-05 #62 merged in PR #128 after both GitHub CI checks passed. IO-05 #65 and IO-09 #67 still need authorized repository connection and task context. AUT-01 #52 and AUT-02 #53 remain open.
+
 ## 4 December 2026 · M5 outbound signed subscriptions
 
 - **INT-05 #62** adds owner and scoped-agent subscriptions, encrypted signing secrets, transactional events and bounded delivery retries. Each attempt rechecks permission and the destination allowlist. Task events are scoped to the requester.

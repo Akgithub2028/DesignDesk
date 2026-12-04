@@ -4,6 +4,7 @@ import type { Canvas } from './canvases.js'
 import { changeFrame, getFrame } from './frames.js'
 import { RequestError } from './http.js'
 import { frameLayers, locateLayer } from './layers.js'
+import { writeTransaction } from './database.js'
 
 const kinds = ['color', 'size', 'number', 'text'] as const
 type Kind = typeof kinds[number]
@@ -84,8 +85,7 @@ function applyBindings(database: DatabaseSync, canvas: Canvas, actor: string, ca
 
 export function updateSystem(database: DatabaseSync, canvas: Canvas, actor: string, fields: Record<string, unknown>) {
   if (canvas.role !== 'owner' && canvas.role !== 'edit') throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot edit design tokens.')
-  database.exec('BEGIN IMMEDIATE')
-  try {
+  return writeTransaction(database, () => {
     const catalog = readSystem(database, canvas.id)
     if (fields.revision !== catalog.revision && fields.revision !== String(catalog.revision)) {
       throw new RequestError(409, 'STALE_DESIGN_SYSTEM', 'Design tokens changed. Reload before editing.')
@@ -172,12 +172,8 @@ export function updateSystem(database: DatabaseSync, canvas: Canvas, actor: stri
       INSERT INTO canvas_design_system (canvas_id, revision, document) VALUES (?, ?, ?)
       ON CONFLICT(canvas_id) DO UPDATE SET revision = excluded.revision, document = excluded.document
     `).run(canvas.id, catalog.revision, JSON.stringify(catalog))
-    database.exec('COMMIT')
     return catalog
-  } catch (error) {
-    database.exec('ROLLBACK')
-    throw error
-  }
+  })
 }
 
 export function exportSystem(catalog: Catalog, format: string, theme: string | null) {

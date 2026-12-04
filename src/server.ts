@@ -2,10 +2,11 @@ import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-m
 import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
 import { createAgentOAuth } from './agent-oauth.js'
 import { createDesignTasks } from './design-tasks.js'
-import { agentConnectionsPage, agentConsentPage, captureConnectionsPage, designSkillsPage, designTasksPage, modelAccountsPage, websiteCapturePage, webhooksPage } from './ui.js'
+import { agentConnectionsPage, agentConsentPage, captureConnectionsPage, designSkillsPage, designTasksPage, modelAccountsPage, storybookPage, websiteCapturePage, webhooksPage } from './ui.js'
 import { createCaptureSync } from './capture-sync.js'
 import { createWebhooks } from './webhooks.js'
 import type { WebhookSend } from './webhooks.js'
+import { previewStorybook, readStorybookPackage, storybookNotes, storybookPackageLimit, syncStorybook } from './storybook.js'
 import { editTaskSkill, taskSkills } from './task-context.js'
 import { createModelAccounts, modelProvider, providerKey } from './model-accounts.js'
 import { createModelProvider } from './model-provider.js'
@@ -20,7 +21,7 @@ import { componentDesign, editComponents, readComponents } from './components.js
 import { exportSystem, readSystem, updateSystem } from './design-system.js'
 import { applyLibrary, listLibraries, publishLibrary } from './libraries.js'
 import { appearanceContext, createExperience } from './experience.js'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -183,6 +184,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const canvases = createCanvases(database)
   const captureSync = createCaptureSync(database, canvases, options.now)
   const webhooks = createWebhooks(database, canvases, config, { send: options.sendWebhook, now: options.now, shutdown: options.shutdown })
+  const storyPreviews = new Map<string, { actor: string, canvas: string, bundle: ReturnType<typeof readStorybookPackage>, expires: number }>()
   const renderer = createRenderer(config.renderSpool, options.shutdown)
   const assetImporter = createAssetImporter(config.assetImportHosts, config.assetImportProxy, options.downloadAsset)
   const website = createWebsiteCapture(config.websiteCaptureHosts, options.downloadWebsite)
@@ -1178,6 +1180,58 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         if (api) return json(response, 200, { frame })
       } else throw new RequestError(422, 'INVALID_CANVAS_MEDIA', 'Choose a media action.')
       return api ? json(response, 200, { ok: true }) : redirect(response, '/canvas/' + id + '/media')
+    }
+
+    const storybook = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/storybook$/.exec(path)
+    if (storybook && (method === 'GET' || post)) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access Storybook imports.')
+      const id = storybook[1]!, actor = account.id
+      function editor() {
+        if (accounts.find(token)?.id !== actor) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const canvas = canvases.getSummary(actor, id)
+        if (canvas.role !== 'owner' && canvas.role !== 'edit') throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot import Storybook components.')
+        return canvas
+      }
+      const canvas = editor()
+      if (!post && !api) return html(response, storybookPage(account.name, canvas, storybookNotes))
+      if (!post) throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Submit a Storybook capture package using POST.')
+      const time = Date.now()
+      for (const [key, preview] of storyPreviews) if (preview.expires <= time) storyPreviews.delete(key)
+      const type = request.headers['content-type'] ?? ''
+      let fields: Record<string, unknown>
+      if (!api && type.startsWith('multipart/form-data;')) {
+        const bytes = await readBytes(request, storybookPackageLimit + 4096)
+        try {
+          const form = await new Response(new Uint8Array(bytes), { headers: { 'content-type': type } }).formData()
+          const file = form.get('package')
+          if (!(file instanceof File) || file.size > storybookPackageLimit || form.getAll('package').length !== 1) throw new Error('Invalid upload')
+          fields = { operation: 'preview', package: JSON.parse(await file.text()) }
+        } catch {
+          throw new RequestError(422, 'INVALID_STORYBOOK_PACKAGE', 'Upload one JSON capture package no larger than 2 MiB.')
+        }
+      } else fields = await readBody(request, api ? storybookPackageLimit : 8192)
+      editor()
+      if (fields.operation === 'preview') {
+        const bundle = readStorybookPackage(fields.package)
+        const stories = previewStorybook(database, canvas, bundle)
+        if (api) return json(response, 200, { source: bundle.source, stories, notes: storybookNotes })
+        for (const [key, preview] of storyPreviews) if (preview.actor === actor && preview.canvas === id) storyPreviews.delete(key)
+        if (storyPreviews.size >= 8) throw new RequestError(503, 'STORYBOOK_BUSY', 'There are too many active previews. Try again shortly.')
+        const preview = randomUUID()
+        storyPreviews.set(preview, { actor, canvas: id, bundle, expires: time + 300_000 })
+        return html(response, storybookPage(account.name, canvas, storybookNotes, { preview, stories, source: bundle.source }))
+      }
+      if (fields.operation === 'sync') {
+        if (api) return json(response, 200, syncStorybook(database, canvas, actor, readStorybookPackage(fields.package), fields.stories))
+        const preview = typeof fields.preview === 'string' ? storyPreviews.get(fields.preview) : undefined
+        if (!preview || preview.actor !== actor || preview.canvas !== id) {
+          throw new RequestError(409, 'STORYBOOK_PREVIEW_EXPIRED', 'The preview expired. Upload the package again.')
+        }
+        const selection = Object.entries(fields).filter(([key]) => key.startsWith('story:')).map(([, value]) => value)
+        const result = syncStorybook(database, canvas, actor, preview.bundle, selection)
+        return html(response, storybookPage(account.name, canvas, storybookNotes, { ...result, source: preview.bundle.source }))
+      }
+      throw new RequestError(422, 'INVALID_STORYBOOK_PACKAGE', 'Choose preview or synchronization.')
     }
 
     const design = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/design-system(?:\/(components|library|export|preview))?$/.exec(path)
