@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 asset upload tickets
+
+- **M4 #5** is closed on GitHub with all eight feature issues closed and PRs #103–#105 merged. The final M4 revision passed the verification and production-package CI jobs. Full independent accessibility and release validation remain under later milestones.
+- **IO-01 #46** adds expiring upload tickets for the existing canvas PNG and WOFF2 formats. The ticket and asset commit together, and private downloads check live canvas access. The HTTP fixture covers concurrent use, changed file size, corrupt PNG data, expiration, wrong actor or canvas and revoked download access.
+- **Next** keep #46 open for broader ingestion and task attachments. Proceed with scoped MCP tools (AI-07 #45) and renderer-backed export (OPS-02 #49 and IO-07 #48). GitHub Projects access returned an integration permission error.
+
 ## 4 December 2026 · M4 design media and guidance
 
 - **LIB-04 #36 and LIB-05 #40** add canvas-scoped WOFF2 and transparent PNG uploads and clipboard paste, image crops, historical media rendering and authenticated self-contained HTML export. Editors can pin examples, review proposals, inspect guideline history and export accepted memory. A removed exemplar leaves review context without an active design link.

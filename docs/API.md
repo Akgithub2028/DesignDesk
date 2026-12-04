@@ -118,4 +118,8 @@ The `/design-system/components` resource manages definitions and linked instance
 
 The authenticated `/api/v1/canvas/:id/media` resource accepts multipart uploads with `kind`, `name`, and `file`. The `apply` operation accepts a frame revision, optional font and image IDs, and crop bounds in percentages. A frame preview with `export=1` returns a self-contained HTML attachment with scoped media.
 
+For a single-use upload, post JSON `{kind, size}` to `/api/v1/canvas/:id/media/tickets` as a canvas editor. Set `kind` to `image` for PNG or `font` for WOFF2, and give the exact file size in bytes. The response contains a `ticket` and its `expiresAt` timestamp in milliseconds. Include the ticket in the multipart upload to the same canvas while signed in as the account that requested it. It expires after five minutes. A successful upload consumes the ticket and returns an asset `id`. Account and canvas mismatches, replay and expiry return 409. A size or kind mismatch returns 422. An invalid upload does not consume the ticket. The ordinary editor upload form can still submit directly with its signed-in session.
+
+Use `GET /api/v1/canvas/:id/media/:assetId` to download the original bytes. The request requires a signed-in account with current access to that canvas. The attachment uses the detected media type and private, noncacheable delivery.
+
 Use `/api/v1/canvas/:id/guidance` for the active guide, pinned examples, and reviewed memory. Editors can propose and review suggestions with the current guide revision. Markdown export with `?format=markdown` includes accepted guidance.

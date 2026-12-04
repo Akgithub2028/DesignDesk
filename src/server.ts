@@ -1,5 +1,5 @@
 import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-memory.js'
-import { listMedia, mediaUploadLimit, removeMedia, renderMedia, saveMedia, setFrameMedia } from './frame-media.js'
+import { getMedia, issueMediaTicket, listMedia, mediaUploadLimit, removeMedia, renderMedia, saveMedia, setFrameMedia } from './frame-media.js'
 import { componentDesign, editComponents, readComponents } from './components.js'
 import { exportSystem, readSystem, updateSystem } from './design-system.js'
 import { applyLibrary, listLibraries, publishLibrary } from './libraries.js'
@@ -600,6 +600,33 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return html(response, designMemoryPage(account.name, canvas, memory, history, frames))
     }
 
+    const mediaTicketRoute = /^\/api\/v1\/canvas\/([a-f0-9-]{36})\/media\/tickets$/.exec(path)
+    if (mediaTicketRoute && post) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to upload canvas media.')
+      const fields = await readBody(request)
+      if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+      const canvas = canvases.getSummary(account.id, mediaTicketRoute[1]!)
+      const ticket = issueMediaTicket(database, canvas, account.id, fields.kind, fields.size, (options.now ?? Date.now)())
+      return json(response, 201, ticket)
+    }
+
+    const mediaDownload = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/media\/([a-f0-9-]{36})$/.exec(path)
+    if (mediaDownload && method === 'GET') {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access canvas media.')
+      const canvas = canvases.getSummary(account.id, mediaDownload[1]!)
+      const asset = getMedia(database, canvas.id, mediaDownload[2]!)
+      const font = asset.kind === 'font'
+      response.writeHead(200, {
+        'cache-control': 'private, no-store',
+        'content-type': font ? 'font/woff2' : 'image/png',
+        'content-length': asset.bytes.length,
+        'content-disposition': `attachment; filename="${asset.id}.${font ? 'woff2' : 'png'}"`,
+        'x-content-type-options': 'nosniff',
+        'cross-origin-resource-policy': 'same-origin',
+      })
+      return response.end(asset.bytes)
+    }
+
     const mediaRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/media$/.exec(path)
     if (mediaRoute && (post || method === 'GET')) {
       if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access canvas media.')
@@ -624,11 +651,18 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           throw new RequestError(400, 'INVALID_UPLOAD', 'Choose a media file.')
         }
         const file = form.get('file')
-        if (!(file instanceof File)) throw new RequestError(422, 'INVALID_UPLOAD', 'Choose a media file.')
+        if (!(file instanceof File) || form.getAll('file').length !== 1) {
+          throw new RequestError(422, 'INVALID_UPLOAD', 'Choose a single media file.')
+        }
+        const ticket = form.get('ticket')
+        if (ticket !== null && (typeof ticket !== 'string' || !/^[a-f0-9-]{36}$/.test(ticket) || form.getAll('ticket').length !== 1)) {
+          throw new RequestError(422, 'INVALID_UPLOAD', 'Choose a valid upload ticket.')
+        }
         const image = Buffer.from(await file.arrayBuffer())
         if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
         const asset = saveMedia(database, canvases.getSummary(account.id, id),
-          { kind: form.get('kind'), name: form.get('name'), type: file.type, bytes: image })
+          { kind: form.get('kind'), name: form.get('name'), type: file.type, bytes: image },
+          ticket === null ? undefined : { id: ticket, account: account.id, now: (options.now ?? Date.now)() })
         return api ? json(response, 201, { id: asset }) : redirect(response, '/canvas/' + id + '/media')
       }
       const fields = await readBody(request)

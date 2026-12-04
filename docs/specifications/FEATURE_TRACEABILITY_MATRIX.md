@@ -167,3 +167,5 @@ M4 adds Chromium acceptance for ACC-04, APP-02 and COL-06, covering persisted ap
 LIB-01 through LIB-03 HTTP evidence covers stable token aliases and theme bindings, component override propagation with nested archival and detach, and scoped workspace releases with retained consumer overrides.
 
 LIB-04 and LIB-05 Chromium evidence covers authenticated WOFF2 and cropped PNG rendering after reload, private self-contained frame export, and current guidance after review with a stale exemplar. Design-system HTTP coverage also verifies that nested component artwork survives release linkage.
+
+AC-IO-01 has HTTP evidence in `asset tickets bind file size, canvas and editor; one concurrent upload commits`. The fixture verifies that two uploads sharing a ticket produce one asset and one rejection. A malformed image and a declared file-size mismatch leave the canvas unchanged. Expired tickets, use by another editor or on another canvas, and private download access after membership revocation are rejected. URL/vector ingestion and task attachments remain under #46.

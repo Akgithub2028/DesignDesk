@@ -345,6 +345,16 @@ const migrations = [
     guide TEXT NOT NULL,
     PRIMARY KEY(canvas_id, revision)
   ) STRICT;`,
+  `CREATE TABLE canvas_media_tickets (
+    id TEXT PRIMARY KEY,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('font', 'image')),
+    size INTEGER NOT NULL CHECK(size > 0),
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX canvas_media_tickets_expiry ON canvas_media_tickets(expires_at);
+  CREATE INDEX canvas_media_tickets_account ON canvas_media_tickets(account_id);`,
 ]
 
 export function openDatabase(path: string) {

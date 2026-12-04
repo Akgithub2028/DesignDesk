@@ -50,7 +50,7 @@ The free production launch design is tracked in [#8](https://github.com/Akgithub
 | INT-03 | [#60](https://github.com/Akgithub2028/DesignDesk/issues/60) | M5 | P2 | INT-01, AI-01, AUT-02. | Pending | Unrun. |
 | INT-04 | [#61](https://github.com/Akgithub2028/DesignDesk/issues/61) | M5 | P2 | INT-01, AUT-02, IO-01. | Pending | Unrun. |
 | INT-05 | [#62](https://github.com/Akgithub2028/DesignDesk/issues/62) | M5 | P2 | COL-03, COL-04, AI-01, AI-07. | Pending | Unrun. |
-| IO-01 | [#46](https://github.com/Akgithub2028/DesignDesk/issues/46) | M5 | P1 | LIB-04, OPS-02. | Pending | Unrun. |
+| IO-01 | [#46](https://github.com/Akgithub2028/DesignDesk/issues/46) | M5 | P1 | LIB-04, OPS-02. | Single-use PNG/WOFF2 tickets and authenticated original-byte downloads. Vector and URL ingestion, task attachments and filesystem storage remain open. | HTTP verified one successful concurrent upload, rejection of replay, expiry, size mismatch and corrupt PNG, and download denial after access revocation. |
 | IO-02 | [#47](https://github.com/Akgithub2028/DesignDesk/issues/47) | M5 | P1 | CAN-04, CAN-05, IO-01. | Pending | Unrun. |
 | IO-03 | [#63](https://github.com/Akgithub2028/DesignDesk/issues/63) | M5 | P2 | IO-01, OPS-02, CLI-03. | Pending | Unrun. |
 | IO-04 | [#64](https://github.com/Akgithub2028/DesignDesk/issues/64) | M5 | P2 | CAN-04, PRT-01, IO-01. | Pending | Unrun. |
