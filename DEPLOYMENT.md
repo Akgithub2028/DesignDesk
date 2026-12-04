@@ -68,7 +68,7 @@ Set `DESIGNDESK_DATABASE_FILE=recovered.sqlite` in the private environment file,
 
 ### Canvas fonts and media
 
-The pilot accepts WOFF2 files up to 512 KiB and PNG files up to 5 MiB. Canvas limits are two uploaded font families, 24 total assets and 16 MiB total. SQLite snapshots include these assets. Monitor database growth and leave room for live WAL files and backup staging. Frame previews and self-contained HTML exports embed canvas-scoped assets after access checks. Larger asset ingestion and worker-based export formats are tracked under IO-01 and IO-07.
+The pilot accepts WOFF2 files up to 512 KiB and PNG files up to 5 MiB. Canvas limits are two uploaded font families, 24 total assets and 16 MiB total. SQLite stores private media objects alongside their canvas references, so an online backup contains both. A copied canvas receives independent asset IDs and references the same immutable bytes. Deleting the final reference removes the object. Before migrating a database that contains assets, leave room for a second copy of the media bytes and WAL and backup staging. Frame previews and self-contained HTML exports embed canvas-scoped assets after access checks.
 
 ### Pilot release gates
 
@@ -119,7 +119,7 @@ PNG export becomes available in the selected frame's review panel. Use **Export 
 
 Rebuild the renderer image after upgrading to enable PDF import. **Fonts and media → Import as frames** supports static SVG without the worker. With the worker, an editor can place up to four pages from an unencrypted PDF of at most 5 MiB and 100 pages. The worker uses the Debian Poppler tools offline and caps each page at 1536 pixels along its long edge. The frames retain static page images. Interactive PDF content and editable PDF text are unavailable.
 
-Canvas owners can separately share a live frame image using an expiring URL. Keep `/frame-image/*` out of access logs that retain request paths and avoid intermediate caches for these URLs. The bundled Caddy configuration discards request fields from its logs.
+Canvas owners can separately share a live frame image using an expiring URL. The app caches up to eight live images for 60 seconds within a 16 MiB memory budget. Each fetch rechecks the grant and uses a key based on the saved revision, viewport and rendered dependencies. Keep `/frame-image/*` out of access logs that retain request paths and avoid intermediate caches for these URLs. The bundled Caddy configuration discards request fields from its logs.
 
 ### Optional website capture
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +12,8 @@ import { promisify } from 'node:util'
 import { readConfig } from '../src/config.js'
 import { openDatabase } from '../src/database.js'
 import { createApp } from '../src/server.js'
+import { copyMedia, getMedia, saveMedia } from '../src/frame-media.js'
+import { createCanvases } from '../src/canvases.js'
 
 test('production configuration requires HTTPS and persistent storage', () => {
   assert.throws(() => readConfig({ NODE_ENV: 'production' }), /requires/)
@@ -114,6 +116,15 @@ test('storage CLI backs up live committed edits and restores a verified private 
   db.prepare('INSERT INTO accounts (id, email, name, salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)').run('owner', 'owner@example.test', 'Owner', 'fixture', 'fixture', 1)
   db.prepare('INSERT INTO canvases (id, owner_id, title, updated_at) VALUES (?, ?, ?, ?)').run('canvas', 'owner', 'Committed title', 1)
   db.prepare('INSERT INTO pages (id, canvas_id, title, position) VALUES (?, ?, ?, ?)').run('page', 'canvas', 'Page 1', 0)
+  db.prepare('INSERT INTO canvases (id, owner_id, title, updated_at) VALUES (?, ?, ?, ?)').run('copy', 'owner', 'Canvas copy', 1)
+  const image = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
+  const canvas = createCanvases(db).getSummary('owner', 'canvas')
+  const asset = saveMedia(db, canvas, { kind: 'image', name: 'Fixture image', type: 'image/png', bytes: image })
+  copyMedia(db, 'canvas', 'copy', new Map())
+  const copiedAsset = String(db.prepare('SELECT id FROM canvas_media WHERE canvas_id = ?').get('copy')?.id)
+  assert.notEqual(asset, copiedAsset)
+  assert.throws(() => getMedia(db, 'copy', asset), /unavailable/)
+  assert.equal(db.prepare('SELECT count(*) AS count FROM media_objects').get()?.count, 1)
 
   const cli = fileURLToPath(new URL('../src/storage-cli.js', import.meta.url))
   const run = (operation: string, input: string, output: string) =>
@@ -129,6 +140,12 @@ test('storage CLI backs up live committed edits and restores a verified private 
   try {
     assert.equal(restoredDb.prepare('SELECT title FROM canvases WHERE id = ?').get('canvas')?.title, 'Committed title')
     assert.equal(restoredDb.prepare('SELECT title FROM pages WHERE id = ?').get('page')?.title, 'Page 1')
+    assert.deepEqual(Buffer.from(getMedia(restoredDb, 'canvas', asset).bytes), image)
+    restoredDb.prepare('DELETE FROM canvases WHERE id = ?').run('canvas')
+    assert.deepEqual(Buffer.from(getMedia(restoredDb, 'copy', copiedAsset).bytes), image)
+    assert.equal(restoredDb.prepare('SELECT count(*) AS count FROM media_objects').get()?.count, 1)
+    restoredDb.prepare('DELETE FROM canvases WHERE id = ?').run('copy')
+    assert.equal(restoredDb.prepare('SELECT count(*) AS count FROM media_objects').get()?.count, 0)
   } finally {
     restoredDb.close()
   }

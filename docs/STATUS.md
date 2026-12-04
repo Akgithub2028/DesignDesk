@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 renderer cache and local media storage
+
+- **OPS-02 #49** delivers the local-storage option for rendering and media. A short, bounded live image cache uses the saved revision, dimensions and rendered dependencies. The app checks the image grant before lookup and again after renderer output arrives. Canvas asset IDs remain scoped and point to private immutable objects in SQLite. Copies share bytes and backups include both objects and references.
+- **Verification** lint, type check and all 31 Node tests passed. The HTTP fixture covers queue saturation, available metadata after render failure, cache expiry, revision refresh and revoked links. The offline Docker worker produced different PNG bytes after a saved edit and a revoked grant blocked delivery. Backup and restore tests check scoped IDs and final-reference cleanup. A pre-change database migrated and retained exact PNG and WOFF2 bytes, IDs and MIME types.
+- **Resume** IO-03 #63 merged in PR #123 after both GitHub CI jobs passed. CLI-03 #56 still tracks browser-tab capture. Live model verification under AI-04 #44 requires authorized accounts and provider egress.
+
 ## 4 December 2026 · M5 website capture
 
 - **IO-03 #63** discovers pages from approved public HTTPS sites. Editors can preview a viewport and import selected pages atomically. Supported static source remains editable. The offline renderer produces private PNG assets for larger snapshots. Scoped MCP edit connections can inspect a page without placing it.
