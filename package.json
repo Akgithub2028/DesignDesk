@@ -14,7 +14,8 @@
     "start": "node --env-file-if-exists=.env dist/src/index.js",
     "dev": "node --watch --env-file-if-exists=.env dist/src/index.js",
     "test:browser": "npm run build && node --test dist/test/browser.test.js",
-    "storage": "node dist/src/storage-cli.js"
+    "storage": "node dist/src/storage-cli.js",
+    "cli": "node dist/src/cli.js"
   },
   "devDependencies": {
     "@types/node": "24.10.0",

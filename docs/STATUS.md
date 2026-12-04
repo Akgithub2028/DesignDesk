@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 conditional frame CLI
+
+- **CLI-01 #54** adds scoped frame status, pull, diff and revision-checked push. Pull creates a new local file, while push targets the stable frame ID and preserves independently edited metadata.
+- **Verification** a CLI process fixture covers a local rename racing a remote rename, stale revision rejection, preservation of the local file, successful push using the current revision and distinct exits for credential failure and timeout.
+- **Resume** add device login, linked project state, waits and renderer-backed export under #54, #55 and #48.
+
 ## 4 December 2026 · M5 scoped specialist context
 
 - **AI-02 #42** adds a specialist choice and optional current canvas guidance for a page task. A task key now grants only task operations. The worker can save its leased drafts and read its selected attachments.

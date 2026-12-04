@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { execFile } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -1199,4 +1201,80 @@ test('design task workers cannot double-claim or commit drafts after the request
   assert.equal(failed.state, 'failed')
   const afterFailure = (await (await send(taskPath, owner)).json()).tasks
   assert.equal(afterFailure.find((task: { id: string }) => task.id === batch).failure, 'The local provider was unavailable.')
+})
+
+test('frame CLI preserves both sides of a rename conflict and reports auth and timeout separately', async t => {
+  const config = readConfig({})
+  const database = openDatabase(':memory:')
+  const server = createApp(database, config)
+  const hanging = createServer(() => {})
+  const folder = mkdtempSync(join(tmpdir(), 'designdesk-cli-'))
+  server.listen(0, '127.0.0.1')
+  hanging.listen(0, '127.0.0.1')
+  await Promise.all([once(server, 'listening'), once(hanging, 'listening')])
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    hanging.closeAllConnections()
+    await Promise.all([server, hanging].map(listener =>
+      new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()))))
+    database.close()
+    rmSync(folder, { force: true, recursive: true })
+  })
+
+  const send = (route: string, body: object, cookie = '') => fetch(origin + route, {
+    method: 'POST', redirect: 'manual',
+    headers: { origin, cookie, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  })
+  const registered = await send('/register', { email: 'cli-owner@example.test', name: 'CLI fixture', password: 'frame CLI passphrase' })
+  assert.equal(registered.status, 303)
+  const session = registered.headers.getSetCookie()[0]?.split(';')[0]
+  assert.ok(session)
+  const { canvas } = await (await send('/api/v1/canvas', { title: 'CLI canvas' }, session)).json()
+  const path = '/api/v1/canvas/' + canvas.id
+  const original = '<main>Original content</main>'
+  const initial = await send(path + '/frames', { action: 'create', page: canvas.pages[0].id, title: 'Initial title', source: original }, session)
+  assert.equal(initial.status, 201)
+  const { frame } = await initial.json()
+  const issued = await send(path + '/agent-connections', { action: 'issue', label: 'CLI', scope: 'edit' }, session)
+  assert.equal(issued.status, 201)
+  const { token } = await issued.json()
+  const executable = new URL('../src/cli.js', import.meta.url).pathname
+  function cli(args: string[], settings: Record<string, string> = {}) {
+    return new Promise<{ exit: number, body: Record<string, unknown> }>((resolve, reject) => {
+      execFile(process.execPath, [executable, ...args, '--frame', frame.id], {
+        env: { DESIGNDESK_URL: origin, DESIGNDESK_AGENT_KEY: token, ...settings },
+      }, (failure, stdout, stderr) => {
+        if (failure && typeof failure.code !== 'number') return reject(failure)
+        try {
+          resolve({ exit: Number(failure?.code ?? 0), body: JSON.parse(failure ? stderr : stdout) })
+        } catch (error) {
+          reject(error)
+        }
+      })
+    })
+  }
+
+  const pulledFile = join(folder, 'initial.html')
+  const localFile = join(folder, 'renamed.html')
+  assert.equal((await cli(['pull', '--file', pulledFile])).body.revision, 0)
+  assert.equal(readFileSync(pulledFile, 'utf8'), original)
+  assert.equal((await cli(['pull', '--file', pulledFile])).exit, 2)
+  assert.equal((await cli(['diff', '--file', pulledFile])).body.changed, false)
+  renameSync(pulledFile, localFile)
+  writeFileSync(localFile, '<main>Local changes</main>')
+  const rename = await send(path + '/frames', { action: 'edit', frame: frame.id, revision: 0, title: 'Remote rename' }, session)
+  assert.equal(rename.status, 200)
+  const conflict = await cli(['push', '--file', localFile, '--revision', '0'])
+  assert.deepEqual(conflict, { exit: 5, body: { error: { code: 'STALE_FRAME', message: 'The frame changed in another session. Reload and try again.' } } })
+  assert.equal(readFileSync(localFile, 'utf8'), '<main>Local changes</main>')
+  const current = await cli(['status'])
+  assert.equal(current.body.title, 'Remote rename')
+  assert.equal(current.body.revision, 1)
+  assert.equal((await cli(['push', '--file', localFile, '--revision', '1'])).body.revision, 2)
+  assert.equal((await cli(['diff', '--file', localFile])).body.changed, false)
+  const badKey = await cli(['status'], { DESIGNDESK_AGENT_KEY: 'dd_agent_' + '0'.repeat(64) })
+  assert.equal(badKey.exit, 3)
+  const slow = await cli(['status', '--timeout', '25'], { DESIGNDESK_URL: 'http://127.0.0.1:' + (hanging.address() as AddressInfo).port })
+  assert.equal(slow.exit, 6)
 })
