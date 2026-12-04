@@ -594,15 +594,31 @@ function layerPanel(canvasId: string, document: string, scope: 'frame' | 'page',
   </section><script src="/assets/layer-tools.js" defer></script>`
 }
 
+export function frameReplayPage(canvas: string, frame: Frame, revision: number, step: number, steps: number) {
+  const path = `/canvas/${canvas}/frames/${frame.id}`
+  const href = (part: number) => `${path}/replay?revision=${revision}&amp;step=${part}`
+  return html('Frame replay', `<header class="topbar">${brand}
+    <a href="/canvas/${canvas}?page=${frame.page_id}&amp;frame=${frame.id}">Back to frame</a></header>
+    <main id="main" class="canvas"><h1>${escape(frame.title)} replay</h1>
+      <p>Revision ${revision} · Step ${step} of ${steps}</p>
+      <nav aria-label="Replay controls">
+        ${step > 1 ? `<a href="${href(step - 1)}">Previous step</a>` : ''}
+        ${step < steps ? `<a href="${href(step + 1)}">Next step</a>` : ''}
+      </nav>
+      <div class="prototype-screen"><iframe sandbox title="Recorded frame step"
+        src="${path}/preview?revision=${revision}&amp;step=${step}"></iframe></div>
+    </main>`)
+}
+
 function frameReview(canvasId: string, frame: Frame, history: { revision: number, timestamp: number,
-  operation: string, author: string | null }[], editable: boolean, reversals?: { undo: boolean, redo: boolean }) {
+  operation: string, author: string | null, steps: number }[], editable: boolean, reversals?: { undo: boolean, redo: boolean }) {
   const path = `/canvas/${canvasId}/frames`
   const action = `<input type="hidden" name="frame" value="${frame.id}">
     <input type="hidden" name="revision" value="${frame.revision}">`
   const label = { draft: 'Draft', approved: 'Approved', 'needs-review': 'Needs review' }
   return `<section class="canvas-access"><h2>Frame review</h2>
     <p>${label[frame.approval]}${frame.approval === 'approved' ? ` · Revision ${frame.approved_revision}` : ''}</p>
-    ${editable ? `<form method="post" action="${path}">${action}
+    ${editable && !frame.locked ? `<form method="post" action="${path}">${action}
       <button name="action" value="${frame.approval === 'approved' ? 'revoke-approval' : 'approve'}">
         ${frame.approval === 'approved' ? 'Revoke approval' : 'Approve current frame'}
       </button></form>
@@ -613,7 +629,8 @@ function frameReview(canvasId: string, frame: Frame, history: { revision: number
     <details><summary>Version history</summary>
       <ul>${history.map(version => `<li>Revision ${version.revision}${version.timestamp ? ' · ' + date.format(version.timestamp) : ''}
         ${version.author ? ' · ' + escape(version.author) : ''} · ${escape(version.operation)}
-        <a href="${path}/${frame.id}/preview?revision=${version.revision}" target="_blank" rel="noreferrer">Preview revision ${version.revision}</a></li>`).join('')}</ul>
+        <a href="${path}/${frame.id}/preview?revision=${version.revision}" target="_blank" rel="noreferrer">Preview revision ${version.revision}</a>
+        ${version.steps ? `<a href="${path}/${frame.id}/replay?revision=${version.revision}">Replay revision ${version.revision}</a>` : ''}</li>`).join('')}</ul>
       ${editable && !frame.locked && history.some(version => version.revision < frame.revision) ? `<form method="post" action="${path}">
         ${action}<label>Restore revision<select name="version">${history.filter(version => version.revision < frame.revision).map(version =>
           `<option value="${version.revision}">Revision ${version.revision}</option>`).join('')}</select></label>
@@ -751,6 +768,14 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
       options.selectedFrame.page_id, options.element, options.selectedFrame.source)
       : active && typeof options.pageRevision === 'number'
         ? layerPanel(canvas.id, pageLayers, 'page', active.id, options.pageRevision, editable, active.id, options.element) : ''}
+    ${editable && active && frames.filter(frame => !frame.locked && !frame.hidden).length > 1 ? `<details class="canvas-access">
+      <summary>Review multiple frames</summary><form action="/canvas/${canvas.id}/approvals" method="post">
+        <input type="hidden" name="page" value="${active.id}">
+        ${frames.filter(frame => !frame.locked && !frame.hidden).map(frame =>
+          `<label><input type="checkbox" name="frame:${frame.id}" value="${frame.revision}"> ${escape(frame.title)}</label>`).join('')}
+        <button name="action" value="approve">Approve selected frames</button>
+        <button name="action" value="revoke-approval">Revoke selected approvals</button>
+      </form></details>` : ''}
     ${options.selectedFrame ? frameReview(canvas.id, options.selectedFrame, options.history ?? [], editable, options.reversals) : ''}
     ${typeof options.pageRevision === 'number' && editable
       ? pageTools(canvas.id, canvas.pages, active, options.pageRevision) : ''}

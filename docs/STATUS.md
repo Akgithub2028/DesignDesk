@@ -1,5 +1,10 @@
 # Development status
 
+## 4 December 2026 · Frame replay and batched approvals
+
+- **CAN-09 #28 and COL-05 #30** retain bounded stream checkpoints in saved frame history, provide a sandboxed step-by-step replay, and allow editors to approve or revoke up to 25 frames atomically. The handoff API rechecks that the exact requested revision is currently approved and settled. The external automation that consumes approvals remains under AUT-01 #52 and AUT-02 #53.
+- **Verification** the HTTP fixture checks partial replay, out-of-range denials, rollback of a stale batch, a valid revision handoff and rejection after a content edit. Existing browser journeys cover frame review and restoration.
+
 ## 4 December 2026 · Comment activity digests
 
 - **COL-04 #29** adds timestamped discussion activity and opt-in email digests via the configured relay. A SQLite queue groups unread replies and rechecks verified email, preference and durable access at delivery. Uncertain relay outcomes are logged without automatically sending duplicates.

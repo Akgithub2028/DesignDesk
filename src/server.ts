@@ -28,7 +28,7 @@ import type { SendDigest } from './notifications.js'
 import { createMailer } from './mail.js'
 import { canManageWorkspace, createWorkspaces } from './workspaces.js'
 import type { SendVerificationMail } from './mail.js'
-import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, prototypePage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
+import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, frameReplayPage, prototypePage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const viewportScript = readFileSync(new URL('../../public/canvas-viewport.js', import.meta.url), 'utf8')
@@ -41,7 +41,8 @@ const eventsRoute = /^\/(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/events$/
 const presenceRoute = /^\/api\/v1\/canvas\/([a-f0-9-]{36})\/presence$/
 const prototypeRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/prototype$/
 const publicationRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/publication$/
-const frameRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/frames(?:\/([a-f0-9-]{36})(?:\/(preview|history))?)?$/
+const approvalsRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/approvals$/
+const frameRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/frames(?:\/([a-f0-9-]{36})(?:\/(preview|history|replay|handoff))?)?$/
 const lifecycleRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/(duplicate|delete|pages)$/
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
 const accessRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/access$/
@@ -679,6 +680,20 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         editable, url.searchParams.get('hotspot')))
     }
 
+    const approvals = approvalsRoute.exec(path)
+    if (post && approvals) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to review frames.')
+      const fields = await readBody(request)
+      if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+      const id = approvals[2]!
+      const frames = approvals[1] ? fields.frames : Object.entries(fields)
+        .filter(([key]) => key.startsWith('frame:')).map(([key, revision]) => ({ frame: key.slice(6), revision }))
+      const reviewed = canvases.reviewFrames(account.id, id, fields.action, frames)
+      if (approvals[1]) return json(response, 200, { frames: reviewed })
+      const page = typeof fields.page === 'string' && canvasIdPattern.test(fields.page) ? '?page=' + fields.page : ''
+      return redirect(response, '/canvas/' + id + page)
+    }
+
     const frameMatch = frameRoute.exec(path)
     if (frameMatch && (method === 'GET' || post)) {
       if (!account) {
@@ -695,11 +710,32 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           if (operation === 'history' && api) {
             return json(response, 200, { history: canvases.history(account.id, canvasId!, frameId) })
           }
+          if (operation === 'handoff' && api) {
+            return json(response, 200, { frame: canvases.approvedVersion(account.id, canvasId!, frameId, url.searchParams.get('revision') ?? '') })
+          }
+          if (operation === 'replay' && !api) {
+            const version = canvases.version(account.id, canvasId!, frameId, url.searchParams.get('revision'))
+            const steps = (JSON.parse(version.stream_offsets) as number[]).length
+            const step = Number(url.searchParams.get('step') ?? '1')
+            if (!Number.isInteger(step) || step < 1 || step > steps) {
+              throw new RequestError(404, 'REPLAY_STEP_UNAVAILABLE', 'This replay step is unavailable.')
+            }
+            return html(response, frameReplayPage(canvasId!, frame, version.revision, step, steps))
+          }
           if (operation === 'preview' && !api) {
             const revision = url.searchParams.get('revision')
-            const design = revision === null ? frame : canvases.version(account.id, canvasId!, frameId, revision)
+            const step = url.searchParams.get('step')
+            const saved = revision === null ? undefined : canvases.version(account.id, canvasId!, frameId, revision)
+            const design = saved ?? frame
+            let source = design.source
+            if (step !== null) {
+              const offsets = saved ? JSON.parse(saved.stream_offsets) as number[] : []
+              const offset = /^\d+$/.test(step) ? offsets[Number(step) - 1] : undefined
+              if (!offset) throw new RequestError(404, 'REPLAY_STEP_UNAVAILABLE', 'This replay step is unavailable.')
+              source = source.slice(0, offset)
+            }
             const nonce = url.searchParams.get('measure') === '1' ? randomBytes(18).toString('base64') : undefined
-            const document = framePreview(design.source, design.fill, design.layer_document, nonce)
+            const document = framePreview(source, design.fill, design.layer_document, nonce)
             const sandbox = nonce ? `sandbox allow-scripts; script-src 'nonce-${nonce}'` : 'sandbox'
             response.writeHead(200, {
               'content-type': 'text/html; charset=utf-8',
