@@ -500,6 +500,19 @@ const migrations = [
     PRIMARY KEY(task_id, attempt, step)
   ) STRICT;
   CREATE INDEX model_usage_owner ON model_usage(account_id, created_at);`,
+  `ALTER TABLE agent_grants ADD COLUMN allow_intake INTEGER NOT NULL DEFAULT 0 CHECK(allow_intake IN (0, 1));
+  ALTER TABLE design_tasks ADD COLUMN intake TEXT NOT NULL DEFAULT 'manual' CHECK(intake IN ('manual', 'comment', 'integration'));
+  ALTER TABLE design_tasks ADD COLUMN source_thread INTEGER;
+  CREATE TABLE design_task_receipts (
+    requester_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    signature TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY(requester_id, canvas_id, request_id)
+  ) STRICT;
+  CREATE INDEX design_task_receipt_expiry ON design_task_receipts(expires_at);`,
 ]
 
 export function openDatabase(path: string) {

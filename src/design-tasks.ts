@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Canvas, createCanvases } from './canvases.js'
 import { editMemory, readMemory } from './design-memory.js'
@@ -8,6 +8,7 @@ import { RequestError } from './http.js'
 import { selectTaskContext, taskContext, taskSpecialists } from './task-context.js'
 import type { TaskContext } from './task-context.js'
 import type { createModelAccounts } from './model-accounts.js'
+import { taskComment } from './comments.js'
 
 type Worker = { id: string, label: string, account_id: string, canvas_id: string, hostedTask?: string }
 type Task = {
@@ -16,6 +17,8 @@ type Task = {
   share_progress: number,
   pipeline_step: number,
   model_id: string | null,
+  intake: 'manual' | 'comment' | 'integration',
+  source_thread: number | null,
 }
 type ActiveTask = Pick<Task, 'page_id' | 'drafts' | 'attachments' | 'attempt' | 'specialist' | 'pipeline_step'> & {
   context: string, handoffs: string,
@@ -29,6 +32,7 @@ const attachmentBudget = 3 * 1024 * 1024
 const designFields = ['title', 'source', 'width', 'height', 'fill', 'x', 'y'] as const
 const stages = new Set(['designing', 'refining', 'reviewing'])
 const feedbackIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
+const receiptAge = 7 * 24 * 60 * 60_000
 
 function invalid(message: string) {
   return new RequestError(422, 'INVALID_DESIGN_TASK', message)
@@ -87,7 +91,7 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
     expire(now())
     const tasks = database.prepare(`
       SELECT id, page_id, brief, drafts, state, attempt, updated_at, output, failure, attachments, specialist,
-        share_progress, pipeline_step, model_id, json_extract(context, '$.pipeline') AS pipeline
+        share_progress, pipeline_step, model_id, intake, source_thread, json_extract(context, '$.pipeline') AS pipeline
       FROM design_tasks
       WHERE requester_id = ? AND canvas_id = ? ORDER BY updated_at DESC, id LIMIT 50
     `).all(requester, canvas) as (Task & { pipeline: string | null })[]
@@ -190,7 +194,7 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
     return input as string[]
   }
 
-  function change(requester: string, canvas: string, fields: Record<string, unknown>) {
+  function change(requester: string, canvas: string, fields: Record<string, unknown>, integration = false) {
     const time = now()
     expire(time)
     return transaction(() => {
@@ -205,6 +209,23 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
       const design = canvases.get(requester, canvas)
       if (!canEdit(design)) throw denied()
       if (fields.action === 'queue') {
+        const requestId = fields.requestId
+        let signature = ''
+        if (integration || requestId !== undefined) {
+          if (typeof requestId !== 'string' || !feedbackIdPattern.test(requestId)) throw invalid('Provide a valid submission UUID.')
+          signature = createHash('sha256').update(JSON.stringify([integration, Object.keys(fields).sort()
+            .filter(key => key !== 'requestId').map(key => [key, fields[key]])])).digest('hex')
+          database.prepare('DELETE FROM design_task_receipts WHERE expires_at <= ?').run(time)
+          const receipt = database.prepare(`
+            SELECT r.signature, r.task_id, d.state FROM design_task_receipts r
+            LEFT JOIN design_tasks d ON d.id = r.task_id WHERE r.requester_id = ? AND r.canvas_id = ? AND r.request_id = ?
+          `).get(requester, canvas, requestId)
+          if (receipt) {
+            if (receipt.signature !== signature) throw new RequestError(409, 'TASK_SUBMISSION_CONFLICT', 'This submission ID was already used for another brief.')
+            return { id: String(receipt.task_id), state: receipt.state ?? 'received', repeated: true }
+          }
+        }
+        const comment = !integration && fields.comment !== undefined && fields.comment !== '' ? taskComment(database, design, fields.comment) : undefined
         const brief = typeof fields.brief === 'string' ? fields.brief.trim() : ''
         const drafts = typeof fields.drafts === 'string' && /^[1-3]$/.test(fields.drafts) ? Number(fields.drafts) : fields.drafts
         if (!brief || brief.length > 8000 || (drafts !== 1 && drafts !== 2 && drafts !== 3) ||
@@ -230,14 +251,24 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
         const id = randomUUID()
         const queued = database.prepare(`
           INSERT INTO design_tasks (id, canvas_id, page_id, requester_id, brief, drafts, state, created_at, updated_at,
-            attachments, specialist, include_guidance, share_progress, context, model_connection, model_id, model_revision)
-          SELECT ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (
+            attachments, specialist, include_guidance, share_progress, context, model_connection, model_id, model_revision, intake, source_thread)
+          SELECT ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (
             SELECT count(*) FROM design_tasks WHERE requester_id = ? AND state IN ('queued', 'running')
           ) < 10
         `).run(id, canvas, String(fields.page), requester, brief, drafts, time, time, JSON.stringify(attachments),
           specialist, Number(includeGuidance), Number(fields.shareProgress === true || fields.shareProgress === 'on'),
-          JSON.stringify(context), route?.connection ?? null, route?.model ?? null, route?.revision ?? null, requester)
+          JSON.stringify(context), route?.connection ?? null, route?.model ?? null, route?.revision ?? null,
+          integration ? 'integration' : comment ? 'comment' : 'manual', comment?.thread ?? null, requester)
         if (!queued.changes) throw new RequestError(429, 'DESIGN_TASK_LIMIT', 'Finish or stop a queued task before creating another.')
+        if (typeof requestId === 'string') {
+          const recorded = database.prepare(`
+            INSERT INTO design_task_receipts (requester_id, canvas_id, request_id, signature, task_id, expires_at)
+            SELECT ?, ?, ?, ?, ?, ? WHERE (
+              SELECT count(*) FROM design_task_receipts WHERE requester_id = ? AND canvas_id = ?
+            ) < 300
+          `).run(requester, canvas, requestId, signature, id, time + receiptAge, requester, canvas)
+          if (!recorded.changes) throw new RequestError(429, 'TASK_SUBMISSION_LIMIT', 'Wait for older task submissions to expire before queuing another.')
+        }
         database.prepare(`
           DELETE FROM design_tasks WHERE id IN (
             SELECT id FROM design_tasks WHERE requester_id = ? AND canvas_id = ? AND state IN ('completed', 'failed', 'stopped')

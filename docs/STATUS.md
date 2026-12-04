@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 task intake
+
+- **AI-01 #41** adds entry from the dashboard, selected editor content and comment threads. Intake-only integration keys submit local jobs for their own canvas. A seven-day receipt makes an identical retried submission return the original task.
+- **Verification** the HTTP fixture confirms anchored comment context, cross-canvas denial, concurrent submission deduplication, rejection of changed retries, separate worker and intake capabilities, and delivery of one integration draft on the intended page. Chromium opened the dashboard and frame entry points and queued a brief from its comment thread.
+- **Resume** provider-specific integrations remain in INT-01 through INT-04. AI-04 #44 still needs authorized live provider verification.
+
 ## 4 December 2026 · M5 BYOK model routing
 
 - **AI-04 #44** adds protected provider accounts for OpenAI and Anthropic, independent account defaults, explicit hosted task dispatch, provider-reported usage and local retry. Tasks pin a model and credential revision and never fall back to another billing account.
