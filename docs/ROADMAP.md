@@ -29,6 +29,10 @@ M4 adds appearance and language preferences, starter onboarding and feedback, sc
 
 Automated design-memory distillation belongs to AI-02. Larger asset ingestion and renderer-backed document exports remain under IO-01, IO-07 and OPS-02. The free pilot uses bounded local assets and self-contained HTML frame export.
 
+## M5 import and renderer sequence
+
+Validated SVG and approved image URLs are available as private canvas media through IO-01. IO-02 places SVG and selected PDF pages as frames. The isolated renderer also handles revision-bound PNG and PDF exports under IO-07. OPS-02 and IO-03 track remaining preview, storage and website capture work. Check each issue and the tracker for verification and provider or platform dependencies.
+
 ## Free production sequence
 
 1. The #8 package uses the OPS-01 storage and startup foundation. Local HTTPS, SSE, durable restart and backup/restore passed in Compose. Confirm free hosting eligibility, public TLS and replacement-host recovery before launch.

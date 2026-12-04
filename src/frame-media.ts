@@ -125,14 +125,14 @@ export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind
   } else {
     throw invalid('Choose a WOFF2 font or PNG image.')
   }
-  database.exec('BEGIN IMMEDIATE')
+  database.exec('SAVEPOINT save_media')
   try {
     if (ticket) consumeTicket(database, canvas.id, ticket, kind, fields.bytes.length)
     const hash = createHash('sha256').update(bytes).digest('hex')
     const existing = database.prepare('SELECT id FROM canvas_media WHERE canvas_id = ? AND kind = ? AND checksum = ?')
       .get(canvas.id, kind, hash)
     if (existing) {
-      database.exec('COMMIT')
+      database.exec('RELEASE save_media')
       return String(existing.id)
     }
     const media = listMedia(database, canvas.id)
@@ -144,10 +144,10 @@ export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind
     const id = randomUUID()
     database.prepare('INSERT INTO canvas_media (id, canvas_id, name, kind, width, height, bytes, checksum, mime) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, canvas.id, name, kind, width, height, bytes, hash, mime)
-    database.exec('COMMIT')
+    database.exec('RELEASE save_media')
     return id
   } catch (error) {
-    database.exec('ROLLBACK')
+    database.exec('ROLLBACK TO save_media; RELEASE save_media')
     throw error
   }
 }
@@ -181,7 +181,7 @@ export function setFrameMedia(database: DatabaseSync, canvas: Canvas, actor: str
   }
   if (!media.image) Object.assign(media, { x: 0, y: 0, w: 1, h: 1 })
   const encoded = JSON.stringify(media)
-  database.exec('BEGIN IMMEDIATE')
+  database.exec('SAVEPOINT apply_media')
   try {
     database.prepare(`
       UPDATE frames SET media_document = ?, revision = revision + 1,
@@ -189,9 +189,9 @@ export function setFrameMedia(database: DatabaseSync, canvas: Canvas, actor: str
       WHERE id = ?
     `).run(encoded, frame.id)
     recordFrameVersion(database, frame.id, actor, 'media')
-    database.exec('COMMIT')
+    database.exec('RELEASE apply_media')
   } catch (error) {
-    database.exec('ROLLBACK')
+    database.exec('ROLLBACK TO apply_media; RELEASE apply_media')
     throw error
   }
   return getFrame(database, canvas.id, frame.id)

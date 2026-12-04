@@ -1584,3 +1584,127 @@ test('asset ingestion sanitizes ticketed vectors and gates URL imports by host a
   assert.equal((await inFlight).status, 404)
   assert.equal((await (await send(media, owner)).json()).media.length, 2)
 })
+
+test('file import places editable SVG and ordered PDF pages and rolls back a failed batch', async t => {
+  const spool = mkdtempSync(join(tmpdir(), 'designdesk-import-test-'))
+  const config = readConfig({ RENDER_SPOOL: spool })
+  const database = openDatabase(':memory:')
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+    rmSync(spool, { force: true, recursive: true })
+  })
+
+  const send = (route: string, cookie = '', body?: FormData | object) => fetch(origin + route, {
+    method: body ? 'POST' : 'GET', redirect: 'manual',
+    headers: { origin, cookie, ...(body instanceof FormData ? {} : { 'content-type': 'application/json' }) },
+    body: body instanceof FormData ? body : body && JSON.stringify(body),
+  })
+  async function register(email: string) {
+    const response = await send('/register', '', { email, name: 'File import fixture', password: 'File import fixture passphrase' })
+    assert.equal(response.status, 303)
+    const cookie = response.headers.getSetCookie()[0]?.split(';')[0]
+    assert.ok(cookie)
+    return cookie
+  }
+  const owner = await register('import-owner@example.test')
+  const editor = await register('import-editor@example.test')
+  const { canvas } = await (await send('/api/v1/canvas', owner, { title: 'Import fixture' })).json()
+  const path = '/api/v1/canvas/' + canvas.id
+  const destination = canvas.pages[0].id
+  const { members } = await (await send(path + '/access', owner, {
+    action: 'grant', email: 'import-editor@example.test', role: 'edit',
+  })).json()
+
+  function upload(name: string, input: string, options: { pages?: string, cookie?: string, page?: string } = {}) {
+    const body = new FormData()
+    body.set('file', new Blob([input]), name)
+    body.set('page', options.page ?? destination)
+    body.set('pages', options.pages ?? '2,1')
+    return send(path + '/import', options.cookie ?? owner, body)
+  }
+  async function job() {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const name = readdirSync(spool)[0]
+      if (name) {
+        const directory = join(spool, name)
+        try {
+          const request = JSON.parse(readFileSync(join(directory, 'request.json'), 'utf8'))
+          assert.deepEqual(request, { format: 'pdf-import', pages: [2, 1] })
+          return directory
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        }
+      }
+      await delay(10)
+    }
+    throw new Error('PDF import did not reach the worker')
+  }
+  const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
+  function finish(directory: string, ...images: Buffer[]) {
+    const encoded = images.flatMap(image => {
+      const length = Buffer.alloc(4)
+      length.writeUInt32BE(image.length)
+      return [length, image]
+    })
+    writeFileSync(join(directory, 'new.pdf-import'), Buffer.concat(encoded))
+    renameSync(join(directory, 'new.pdf-import'), join(directory, 'result.pdf-import'))
+  }
+  const counts = () => ['frames', 'canvas_media'].map(table =>
+    database.prepare('SELECT count(*) AS count FROM ' + table + ' WHERE canvas_id = ?').get(canvas.id)?.count)
+  const svg = '<svg viewBox="0 0 20 30"><rect width="20" height="30" fill="#137ac0"/></svg>'
+  assert.equal((await upload('shape.svg', svg, { cookie: '' })).status, 401)
+  assert.equal((await upload('shape.svg', svg, { page: 'unavailable' })).status, 404)
+  const vector = await upload('shape.svg', svg)
+  assert.equal(vector.status, 201)
+  const { frames: [shape] } = await vector.json()
+  assert.deepEqual([shape.width, shape.height], [20, 30])
+  const framePath = '/canvas/' + canvas.id + '/frames/' + shape.id
+  assert.match(await (await send(framePath + '/preview', owner)).text(), /<rect[^>]+#137ac0/)
+  assert.equal((await send(path + '/frames', owner, { action: 'edit', frame: shape.id, revision: shape.revision,
+    source: svg.replace('#137ac0', '#e54321') })).status, 200)
+  assert.match(await (await send(framePath + '/preview', owner)).text(), /<rect[^>]+#e54321/)
+  assert.equal((await upload('invalid.svg', '<svg viewBox="0 0 2 2"><image href="external.png"/></svg>')).status, 422)
+  assert.equal((await upload('bad.pdf', 'not a PDF')).status, 422)
+  assert.equal((await upload('book.pdf', '%PDF-1.7', { pages: '1,2,3,4,5' })).status, 422)
+  assert.equal((await upload('book.pdf', '%PDF-1.7', { pages: '2,2' })).status, 422)
+  assert.deepEqual(counts(), [1, 0])
+
+  const corrupt = upload('book.pdf', '%PDF-1.7 corrupt')
+  writeFileSync(join(await job(), 'failed'), Buffer.from([1]))
+  assert.equal((await corrupt).status, 422)
+  assert.deepEqual(counts(), [1, 0])
+
+  const rollback = upload('book.pdf', '%PDF-1.7')
+  const corruptedPng = Buffer.from(png)
+  corruptedPng[corruptedPng.length - 1] = corruptedPng.at(-1)! ^ 1
+  finish(await job(), png, corruptedPng)
+  assert.equal((await rollback).status, 422)
+  assert.deepEqual(counts(), [1, 0])
+
+  const revoked = upload('book.pdf', '%PDF-1.7', { cookie: editor })
+  const revokedJob = await job()
+  assert.equal((await send(path + '/access', owner, { action: 'revoke', member: members[0].id })).status, 200)
+  finish(revokedJob, png, png)
+  assert.equal((await revoked).status, 404)
+  assert.deepEqual(counts(), [1, 0])
+
+  const pdf = upload('book.pdf', '%PDF-1.7')
+  finish(await job(), png, png)
+  const imported = await pdf
+  assert.equal(imported.status, 201)
+  const { frames } = await imported.json()
+  assert.deepEqual(frames.map((frame: { title: string }) => frame.title), ['book · Page 2', 'book · Page 1'])
+  assert.deepEqual(counts(), [3, 1])
+  for (const frame of frames) {
+    const preview = await send('/canvas/' + canvas.id + '/frames/' + frame.id + '/preview', owner)
+    assert.match(await preview.text(), /data:image\/png;base64,/)
+  }
+  assert.deepEqual(readdirSync(spool), [])
+})

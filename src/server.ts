@@ -6,6 +6,7 @@ import { agentConnectionsPage, agentConsentPage, designTasksPage } from './ui.js
 import { getMedia, issueMediaTicket, listMedia, mediaExtension, mediaUploadLimit, removeMedia, renderMedia, saveMedia, setFrameMedia } from './frame-media.js'
 import { createAssetImporter } from './asset-import.js'
 import type { DownloadAsset } from './asset-import.js'
+import { editableSvg, placeImportedDesigns, selectedPdfPages } from './file-import.js'
 import { componentDesign, editComponents, readComponents } from './components.js'
 import { exportSystem, readSystem, updateSystem } from './design-system.js'
 import { applyLibrary, listLibraries, publishLibrary } from './libraries.js'
@@ -775,6 +776,67 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return json(response, 201, ticket)
     }
 
+    const fileImport = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/import$/.exec(path)
+    if (fileImport && post) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to import a design.')
+      const id = fileImport[1]!
+      const canvas = canvases.get(account.id, id)
+      if (canvas.role !== 'owner' && canvas.role !== 'edit') {
+        throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot import designs.')
+      }
+      const contentType = request.headers['content-type'] ?? ''
+      if (!contentType.startsWith('multipart/form-data;')) {
+        throw new RequestError(415, 'UNSUPPORTED_BODY', 'Upload a PDF or SVG file using a multipart form.')
+      }
+      const body = await readBytes(request, mediaUploadLimit + 32 * 1024)
+      let form: FormData
+      try {
+        form = await new Response(new Uint8Array(body), { headers: { 'content-type': contentType } }).formData()
+      } catch {
+        throw new RequestError(400, 'INVALID_UPLOAD', 'Choose one PDF or SVG file.')
+      }
+      const file = form.get('file')
+      const page = form.get('page')
+      if (!(file instanceof File) || form.getAll('file').length !== 1 || file.size > mediaUploadLimit) {
+        throw new RequestError(422, 'INVALID_UPLOAD', 'Choose one PDF or SVG file under 5 MiB.')
+      }
+      if (typeof page !== 'string' || !canvas.pages.some(item => item.id === page)) {
+        throw new RequestError(404, 'PAGE_UNAVAILABLE', 'This page is unavailable.')
+      }
+      const input = Buffer.from(await file.arrayBuffer())
+      const title = file.name.replace(/\.(pdf|svg)$/i, '').trim().slice(0, 105) || 'Imported design'
+      const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+      let designs
+      if (isPdf) {
+        if (input.toString('ascii', 0, 5) !== '%PDF-') {
+          throw new RequestError(422, 'INVALID_PDF', 'Choose a valid PDF file.')
+        }
+        const pages = selectedPdfPages(form.get('pages'))
+        const cancel = new AbortController()
+        const abort = () => cancel.abort()
+        response.once('close', abort)
+        try {
+          if (response.destroyed) cancel.abort()
+          const images = await renderer.importPdf(input, pages, cancel.signal)
+          if (cancel.signal.aborted) return
+          designs = images.map(({ bytes, width, height }, index) => ({
+            title: title + ' · Page ' + pages[index], width, height, image: bytes,
+          }))
+        } finally {
+          response.off('close', abort)
+        }
+      } else {
+        if (file.type !== 'image/svg+xml' && !/\.svg$/i.test(file.name)) {
+          throw new RequestError(422, 'INVALID_UPLOAD', 'Choose a PDF or SVG file.')
+        }
+        designs = [editableSvg(title, input)]
+      }
+      if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+      const frames = placeImportedDesigns(database, canvases.getSummary(account.id, id), page, account.id,
+        designs, isPdf ? 'image/png' : 'image/svg+xml')
+      return api ? json(response, 201, { frames }) : redirect(response, '/canvas/' + id + '?page=' + page + '&frame=' + frames[0]!.id)
+    }
+
     const mediaDownload = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/media\/([a-f0-9-]{36})$/.exec(path)
     if (mediaDownload && method === 'GET') {
       if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access canvas media.')
@@ -801,7 +863,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         const entries = listMedia(database, id)
         if (api) return json(response, 200, { media: entries })
         const frames = canvas.pages.flatMap(page => canvases.frames(account.id, id, page.id))
-        return html(response, mediaPage(account.name, canvas, entries, frames.map(frame => canvases.frame(account.id, id, frame.id)), assetImporter.enabled))
+        return html(response, mediaPage(account.name, canvas, entries, frames.map(frame => canvases.frame(account.id, id, frame.id)),
+          assetImporter.enabled, renderer.enabled))
       }
       const contentType = request.headers['content-type'] ?? ''
       if (contentType.startsWith('multipart/form-data;')) {

@@ -1,10 +1,16 @@
 # Development status
 
+## 4 December 2026 · M5 file import
+
+- **IO-02 #47** places supported SVG as editable frame source or as a static asset above the source limit. Editors select up to four PDF pages, which the isolated worker rasterizes in selection order. Failed or unauthorized imports leave the page and asset library intact.
+- **Verification** the HTTP fixture edits imported SVG source, rejects unsupported resources and invalid selections, rolls back a batch with a damaged second page, and rechecks editor access before placement. An offline Docker smoke imported a real two-page PDF in reverse order, verified aspect ratios and alpha channels, and rejected corrupt and out-of-range input.
+- **Resume** use the renderer and import boundaries for OPS-02 #49 and IO-03 #63. GitHub Projects remains inaccessible. The issue list and tracker carry current M5 progress.
+
 ## 4 December 2026 · M5 vector and URL ingestion
 
 - **IO-01 #46** adds static SVG upload and paste, approved HTTPS image imports, and typed asset references for frame fills, downloads and task attachments. Existing single-use tickets, canvas quotas and private delivery guard the expanded formats. SVG assets are normalized to static geometry.
 - **Verification** HTTP fixtures check ticket replay and size mismatches, rejected active SVG, denied and allowed URL origins, private delivery and access revocation while downloading. The real HTTPS importer fetched the repository PNG fixture through the trusted Cloud proxy and matched its bytes.
-- **Resume** use the vector sanitizer for editable file import under #47. The larger filesystem or object-storage adapter and website capture remain with #49 and #63.
+- **Resume** use the vector sanitizer for editable file import under #47. PR #116 merged and closed #46. The larger filesystem or object-storage adapter and website capture remain with #49 and #63.
 
 ## 4 December 2026 · M5 selected layers and live frame images
 
