@@ -1,5 +1,20 @@
 # Development status
 
+## 5 December 2026 · M5 verification status
+
+[M5 #6](https://github.com/Akgithub2028/DesignDesk/issues/6) has 20 closed feature issues and 12 open. AI-05 #50, INT-01 #58, IO-05 #65 and IO-09 #67 merged in PRs #131–134 after the verification and production-package jobs passed. The repository work-card suite passed all 42 local tests. The GitHub Project board was unavailable to the integration. The issues, PRs and this file carry the handoff state.
+
+| Open issues | Current state | Dependency or verification gate |
+| --- | --- | --- |
+| AI-04 #44 | BYOK account and hosted routing fixtures pass. | Approved OpenAI and Anthropic test credentials and outbound access for live consent, usage and revocation. |
+| AI-08 #51 | Image catalog, generation, descriptions and lease scoping in [draft PR #136](https://github.com/Akgithub2028/DesignDesk/pull/136). | Approved BYOK billing, model entitlements and outbound provider access for live vision and generation. |
+| INT-02 #59 | Signed Linear intake, task handling and reconciled replies in [draft PR #135](https://github.com/Akgithub2028/DesignDesk/pull/135). Both CI jobs and all 43 local tests passed for its revision. | Approved Linear app, test workspace, signing secret, app-actor credentials and provider access. |
+| AUT-02 #53, INT-03 #60 and INT-04 #61 | Local queue, wait and handoff are merged. Slack and Meta flows and provider automation remain open. | Authorized test installations, selected Slack channel and Meta ad account, and provider access for end-to-end runs. |
+| CLI-02 #55 and MOB-01–03 #68–70 | Device login and the local runner are available. Desktop shell packaging, native editors and background status remain open. | Supported desktop and mobile build and signing environments and the specified emulator or device checks. Swift, Xcode, Java, Gradle and `adb` are unavailable in this Cloud instance. |
+| WSP-03 #71 and AI-06 #72 | Billing and isolated subscription pilots remain open. | Owner authorization for the paid pilot, provider test accounts and verified enrollment and billing terms. |
+
+Read-only connection probes from Cloud returned proxy `403` for OpenAI, Anthropic, Linear, Slack, Meta and Stripe on 5 December. Live acceptance evidence remains pending for the affected provider work.
+
 ## 5 December 2026 · M5 repository work cards
 
 - **IO-05 #65** merged in PR #133 after both GitHub CI jobs passed. GitHub closed the issue.
