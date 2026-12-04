@@ -44,6 +44,12 @@ const taskTools = [{
   description: 'End the active task without creating frames and show an actionable failure to the requester.',
   inputSchema: { type: 'object', additionalProperties: false, required: ['task', 'lease', 'message'],
     properties: { ...taskLease, message: { type: 'string', maxLength: 500 } } },
+}, {
+  name: 'read_task_attachment',
+  description: 'Read an image attached to the task currently leased by this connection.',
+  inputSchema: { type: 'object', additionalProperties: false, required: ['task', 'lease', 'asset'],
+    properties: { ...taskLease, asset: frameProperty } },
+  annotations: { readOnlyHint: true, openWorldHint: false },
 }]
 
 function object(value: unknown) {
@@ -155,10 +161,13 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     const content = (payload: object, isError = false) => result({
       content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload, isError,
     })
-    if (taskAction) {
+    if (taskAction || name === 'read_task_attachment') {
       if (!canRun) return content({ code: 'AGENT_TASK_REQUIRED', message: 'This key cannot run design tasks.' }, true)
       try {
-        return content(designTasks.work(credential, taskAction, object(params?.arguments) ?? {}))
+        const input = object(params?.arguments) ?? {}
+        if (taskAction) return content(designTasks.work(credential, taskAction, input))
+        const asset = designTasks.readAttachment(credential, input)
+        return result({ content: [{ type: 'image', mimeType: 'image/png', data: Buffer.from(asset.bytes).toString('base64') }] })
       } catch (failure) {
         if (failure instanceof RequestError) return content({ code: failure.code, message: failure.message }, true)
         throw failure

@@ -1049,9 +1049,11 @@ export function agentConnectionsPage(name: string, canvas: Canvas,
   </main>`)
 }
 
-export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }, tasks: ReturnType<ReturnType<typeof createDesignTasks>['list']>) {
+export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] },
+  tasks: ReturnType<ReturnType<typeof createDesignTasks>['list']>, media: ReturnType<typeof listMedia>) {
   const path = '/canvas/' + canvas.id + '/design-tasks'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
+  const images = media.filter(item => item.kind === 'image')
   const statuses: Record<string, string> = { queued: 'Queued', running: 'Running', completed: 'Completed', failed: 'Failed', stopped: 'Stopped' }
   return shell('Design tasks', name, `<main id="main" class="gallery">
     <h1>Design tasks</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
@@ -1061,13 +1063,17 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
           `<option value="${page.id}">${escape(page.title)}</option>`).join('')}</select></label>
         <label>Design brief<textarea name="brief" required maxlength="8000"></textarea></label>
         <label>Drafts<input name="drafts" type="number" required value="1" min="1" max="3"></label>
+        ${images.length ? `<fieldset><legend>Reference images</legend><p>Select up to three images totaling 3 MiB.</p>
+          ${images.map(image => `<label><input type="checkbox" name="image:${image.id}"> ${escape(image.name)}</label>`).join('')}</fieldset>` : ''}
         <button name="action" value="queue">Queue task</button>
       </form>` : ''}
     ${tasks.length ? `<ul>${tasks.map(task => {
       const pending = task.state === 'queued' || task.state === 'running'
       const retryable = task.state === 'failed' || task.state === 'stopped'
       const frames = task.output ? JSON.parse(task.output) as string[] : []
+      const attachments = JSON.parse(task.attachments) as string[]
       return `<li><p>${escape(task.brief)}</p><p>${statuses[task.state]}${task.failure ? ' · ' + escape(task.failure) : ''}</p>
+        ${attachments.length ? `<p>References: ${attachments.map(id => escape(images.find(image => image.id === id)?.name ?? 'Unavailable image')).join(', ')}</p>` : ''}
         ${frames.map((id, index) => `<a href="/canvas/${canvas.id}?page=${task.page_id}&amp;frame=${id}">Open draft ${index + 1}</a>`).join(' ')}
         ${editable && (pending || retryable) ? `<form method="post" action="${path}">
           <input type="hidden" name="task" value="${task.id}"><button name="action" value="${pending ? 'stop' : 'retry'}">${pending ? 'Stop task' : 'Retry task'}</button>

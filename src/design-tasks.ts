@@ -1,15 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Canvas, createCanvases } from './canvases.js'
+import { getMedia, listMedia } from './frame-media.js'
 import { changeFrame } from './frames.js'
 import { RequestError } from './http.js'
 
 type Worker = { id: string, label: string, account_id: string, canvas_id: string }
 type Task = {
   id: string, page_id: string, brief: string, drafts: number, state: string, attempt: number, updated_at: number,
-  output: string | null, failure: string | null,
+  output: string | null, failure: string | null, attachments: string,
 }
+type ActiveTask = Pick<Task, 'page_id' | 'drafts' | 'attachments'>
 const leaseAge = 5 * 60_000
+const attachmentBudget = 3 * 1024 * 1024
 const designFields = ['title', 'source', 'width', 'height', 'fill', 'x', 'y'] as const
 
 function invalid(message: string) {
@@ -60,9 +63,23 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
     canvases.getSummary(requester, canvas)
     expire(now())
     return database.prepare(`
-      SELECT id, page_id, brief, drafts, state, attempt, updated_at, output, failure FROM design_tasks
+      SELECT id, page_id, brief, drafts, state, attempt, updated_at, output, failure, attachments FROM design_tasks
       WHERE requester_id = ? AND canvas_id = ? ORDER BY updated_at DESC, id LIMIT 50
     `).all(requester, canvas) as Task[]
+  }
+
+  function selectedImages(canvas: string, input: unknown) {
+    if (!Array.isArray(input) || input.length > 3 || input.some(id => typeof id !== 'string') || new Set(input).size !== input.length) {
+      throw invalid('Choose up to three distinct image attachments.')
+    }
+    if (!input.length) return []
+    const available = listMedia(database, canvas)
+    const images = input.map(id => available.find(item => item.id === id && item.kind === 'image'))
+    if (images.some(image => !image)) throw invalid('Choose existing images from this canvas.')
+    if (images.reduce((sum, image) => sum + (image?.size ?? 0), 0) > attachmentBudget) {
+      throw invalid('Keep the combined attachments within 3 MiB.')
+    }
+    return input as string[]
   }
 
   function change(requester: string, canvas: string, fields: Record<string, unknown>) {
@@ -86,13 +103,14 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
             !design.pages.some(page => page.id === fields.page)) {
           throw invalid('Select an available page, one to three drafts and a brief up to 8,000 characters.')
         }
+        const attachments = selectedImages(canvas, fields.attachments ?? [])
         const id = randomUUID()
         const queued = database.prepare(`
-          INSERT INTO design_tasks (id, canvas_id, page_id, requester_id, brief, drafts, state, created_at, updated_at)
-          SELECT ?, ?, ?, ?, ?, ?, 'queued', ?, ? WHERE (
+          INSERT INTO design_tasks (id, canvas_id, page_id, requester_id, brief, drafts, state, created_at, updated_at, attachments)
+          SELECT ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ? WHERE (
             SELECT count(*) FROM design_tasks WHERE requester_id = ? AND state IN ('queued', 'running')
           ) < 10
-        `).run(id, canvas, String(fields.page), requester, brief, drafts, time, time, requester)
+        `).run(id, canvas, String(fields.page), requester, brief, drafts, time, time, JSON.stringify(attachments), requester)
         if (!queued.changes) throw new RequestError(429, 'DESIGN_TASK_LIMIT', 'Finish or stop a queued task before creating another.')
         database.prepare(`
           DELETE FROM design_tasks WHERE id IN (
@@ -104,6 +122,11 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
       }
       if (typeof fields.task !== 'string') throw invalid('Select a design task.')
       if (fields.action === 'retry') {
+        const previous = database.prepare(`
+          SELECT attachments FROM design_tasks WHERE id = ? AND canvas_id = ? AND requester_id = ? AND state IN ('stopped', 'failed')
+        `).get(fields.task, canvas, requester)
+        if (!previous) throw stale()
+        selectedImages(canvas, JSON.parse(String(previous.attachments)))
         const queued = database.prepare(`
           UPDATE design_tasks SET state = 'queued', updated_at = ?, failure = NULL
           WHERE id = ? AND canvas_id = ? AND requester_id = ? AND state IN ('stopped', 'failed')
@@ -115,6 +138,26 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
       }
       throw invalid('Choose a design task action.')
     })
+  }
+
+  function activeLease(worker: Worker, input: Record<string, unknown>, time: number) {
+    const { task, lease } = input
+    if (typeof task !== 'string' || typeof lease !== 'string') throw invalid('Provide the task and its active worker lease.')
+    const running = database.prepare(`
+      SELECT page_id, drafts, attachments FROM design_tasks WHERE id = ? AND requester_id = ? AND canvas_id = ?
+        AND state = 'running' AND lease = ? AND lease_agent = ? AND lease_until > ?
+    `).get(task, worker.account_id, worker.canvas_id, lease, worker.id, time) as ActiveTask | undefined
+    if (!running) throw stale()
+    return { task, running }
+  }
+
+  function readAttachment(worker: Worker, input: Record<string, unknown>) {
+    const { running } = activeLease(worker, input, now())
+    const { asset } = input
+    if (typeof asset !== 'string' || !(JSON.parse(running.attachments) as string[]).includes(asset)) {
+      throw new RequestError(404, 'TASK_ATTACHMENT_UNAVAILABLE', 'Choose an attachment from the active task.')
+    }
+    return getMedia(database, worker.canvas_id, asset)
   }
 
   function work(worker: Worker, action: 'claim' | 'complete' | 'fail', input: Record<string, unknown>) {
@@ -133,18 +176,12 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
               AND EXISTS (SELECT 1 FROM pages p WHERE p.id = d.page_id AND p.canvas_id = d.canvas_id AND p.archived = 0)
             ORDER BY created_at, id LIMIT 1
           ) AND NOT EXISTS (SELECT 1 FROM design_tasks WHERE state = 'running')
-          RETURNING id, page_id, brief, drafts, attempt
+          RETURNING id, page_id, brief, drafts, attempt, attachments
         `).get(time, lease, worker.id, time + leaseAge, worker.account_id, canvas.id)
-        return { task: claimed ? { ...claimed, lease, expiresAt: time + leaseAge } : null }
+        return { task: claimed ? { ...claimed, attachments: JSON.parse(String(claimed.attachments)), lease, expiresAt: time + leaseAge } : null }
       }
 
-      const { task, lease } = input
-      if (typeof task !== 'string' || typeof lease !== 'string') throw invalid('Provide the task and its active worker lease.')
-      const running = database.prepare(`
-        SELECT page_id, drafts FROM design_tasks WHERE id = ? AND requester_id = ? AND canvas_id = ?
-          AND state = 'running' AND lease = ? AND lease_agent = ? AND lease_until > ?
-      `).get(task, worker.account_id, canvas.id, lease, worker.id, time) as { page_id: string, drafts: number } | undefined
-      if (!running) throw stale()
+      const { task, running } = activeLease(worker, input, time)
       if (action === 'fail') {
         const failure = typeof input.message === 'string' ? input.message.trim() : ''
         if (!failure || failure.length > 500) throw invalid('Provide a failure reason up to 500 characters.')
@@ -179,5 +216,5 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
     `).run(status, time, output, failure, task)
   }
 
-  return { change, list, work }
+  return { change, list, readAttachment, work }
 }
