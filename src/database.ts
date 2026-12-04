@@ -298,6 +298,25 @@ const migrations = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY(account_id, request_id)
   ) STRICT;`,
+  `CREATE TABLE canvas_design_system (
+    canvas_id TEXT PRIMARY KEY REFERENCES canvases(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    document TEXT NOT NULL
+  ) STRICT;`,
+  `CREATE TABLE canvas_components (
+    canvas_id TEXT PRIMARY KEY REFERENCES canvases(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    document TEXT NOT NULL
+  ) STRICT;`,
+  `CREATE TABLE workspace_library_releases (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    source_canvas_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    components TEXT NOT NULL,
+    active INTEGER NOT NULL CHECK(active IN (0, 1)),
+    PRIMARY KEY(workspace_id, source_canvas_id, version)
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {
