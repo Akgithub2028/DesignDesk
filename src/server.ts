@@ -2,7 +2,8 @@ import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-m
 import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
 import { createAgentOAuth } from './agent-oauth.js'
 import { createDesignTasks } from './design-tasks.js'
-import { agentConnectionsPage, agentConsentPage, captureConnectionsPage, designSkillsPage, designTasksPage, modelAccountsPage, storybookPage, websiteCapturePage, webhooksPage } from './ui.js'
+import { agentConnectionsPage, agentConsentPage, automationsPage, captureConnectionsPage, designSkillsPage, designTasksPage, modelAccountsPage, storybookPage, websiteCapturePage, webhooksPage } from './ui.js'
+import { createAutomations } from './automations.js'
 import { createCaptureSync } from './capture-sync.js'
 import { createWebhooks } from './webhooks.js'
 import type { WebhookSend } from './webhooks.js'
@@ -233,6 +234,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const modelAccounts = createModelAccounts(database, config.modelKeyring)
   const modelApi = createModelProvider(options.fetchModelProvider)
   const taskQueue = createDesignTasks(database, canvases, options.now, modelAccounts)
+  const automations = createAutomations(database, canvases, taskQueue, options.now)
   const hostedWorker = createHostedDesignWorker(database, taskQueue, modelAccounts, modelApi, options.now, options.shutdown)
   let activeModelChecks = 0
   const agentTools = createAgentTools(database, canvases, taskQueue, options.now)
@@ -997,6 +999,22 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const frames = placeImportedDesigns(database, canvases.getSummary(account.id, id), page, account.id,
         designs, isPdf ? 'image/png' : 'image/svg+xml')
       return api ? json(response, 201, { frames }) : redirect(response, '/canvas/' + id + '?page=' + page + '&frame=' + frames[0]!.id)
+    }
+
+    const automationRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/automations$/.exec(path)
+    if (automationRoute && (method === 'GET' || post)) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage automations.')
+      const id = automationRoute[1]!
+      if (post) {
+        const fields = await readBody(request, 24 * 1024)
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const result = automations.manage(account.id, id, fields)
+        if (api) return json(response, fields.action === 'create' ? 201 : 200, result)
+        return redirect(response, `/canvas/${id}/automations`)
+      }
+      const workflows = automations.list(account.id, id)
+      if (api) return json(response, 200, { workflows })
+      return html(response, automationsPage(account.name, canvases.get(account.id, id), workflows))
     }
 
     const webhookRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/webhooks$/.exec(path)
@@ -1838,5 +1856,11 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       webhooks.stop()
     })
   }
+  const automationTimer = setInterval(() => {
+    if (options.shutdown?.aborted) return
+    try { automations.tick() } catch { console.error(JSON.stringify({ event: 'automation_tick_failed' })) }
+  }, 1000)
+  automationTimer.unref()
+  server.once('close', () => clearInterval(automationTimer))
   return server
 }

@@ -26,6 +26,7 @@ import type { Workspace, WorkspaceInvite, WorkspaceMember } from './workspaces.j
 import { webhookEvents } from './webhooks.js'
 import type { createWebhooks } from './webhooks.js'
 import type { previewStorybook, syncStorybook } from './storybook.js'
+import type { createAutomations } from './automations.js'
 
 function escape(value: string) {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
@@ -828,6 +829,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     <a href="/canvas/${canvas.id}/design-system">${t('Design system')}</a>
     <a href="/canvas/${canvas.id}/media">${t('Fonts and media')}</a>
     ${canvas.role === 'owner' ? `<a href="/canvas/${canvas.id}/capture-connections">App capture keys</a>` : ''}
+    ${canvas.role === 'owner' ? `<a href="/canvas/${canvas.id}/automations">Automations</a>` : ''}
     ${canvas.role === 'owner' && options.webhooks ? `<a href="/canvas/${canvas.id}/webhooks">Webhooks</a>` : ''}
     <a href="/canvas/${canvas.id}/guidance">${t('Design guidelines')}</a>
     <a href="/canvas/${canvas.id}/agent-connections">Agent connections</a>
@@ -1310,6 +1312,46 @@ export function mediaPage(name: string, canvas: Canvas & { pages: Page[] }, medi
       <a href="/canvas/${canvas.id}/frames/${frame.id}/preview">Preview</a>
       <a href="/canvas/${canvas.id}/frames/${frame.id}/preview?export=1">Export HTML</a>
     </details>`}).join('') : ''}
+  </main>`)
+}
+
+export function automationsPage(name: string, canvas: Canvas & { pages: Page[] }, workflows: ReturnType<ReturnType<typeof createAutomations>['list']>) {
+  type Workflow = typeof workflows[number]
+  const path = `/canvas/${canvas.id}/automations`
+  const fields = (flow?: Workflow) => {
+    const schedule = flow?.definition.schedule
+    const options = (list: string[], current?: string) => list.map(value =>
+      `<option${current === value ? ' selected' : ''}>${escape(value)}</option>`).join('')
+    return `<label>Name<input name="name" required maxlength="80" value="${escape(flow?.name ?? '')}"></label>
+      <label>Trigger<select name="trigger">${options(['manual', 'approval', 'schedule'], flow?.trigger)}</select></label>
+      <label>State<select name="enabled"><option value="off">Disabled</option><option value="on"${flow?.enabled ? ' selected' : ''}>Enabled</option></select></label>
+      <label>Preset<select name="preset"><option value="record">Record handoff</option><option value="design-handoff">Queue design and record handoff</option></select></label>
+      ${flow ? `<label>Steps, separated by commas<input name="steps" value="${flow.definition.steps.join(', ')}"></label>` : ''}
+      <label>Design destination<select name="page"><option value="">No design task</option>${canvas.pages.map(page =>
+        `<option value="${page.id}"${flow?.definition.page === page.id ? ' selected' : ''}>${escape(page.title)}</option>`).join('')}</select></label>
+      <label>Design brief<textarea name="brief" maxlength="6000">${escape(flow?.definition.brief ?? '')}</textarea></label>
+      <fieldset><legend>Schedule</legend>
+        <label>Local time<input name="time" type="time" value="${escape(schedule?.time ?? '09:00')}"></label>
+        <label>IANA time zone<input name="zone" maxlength="80" value="${escape(schedule?.zone ?? 'UTC')}"></label>
+        <label>Frequency<select name="frequency">${options(['daily', 'weekdays', 'weekly'], schedule?.frequency)}</select></label>
+        <label>Weekly day<select name="weekday">${options(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], schedule?.weekday)}</select></label>
+      </fieldset>`
+  }
+  return shell('Automations', name, `<main id="main" class="gallery">
+    <h1>Automations</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
+    <form class="canvas-access" method="post" action="${path}">${fields()}<button name="action" value="create">Create automation</button></form>
+    ${workflows.map(flow => `<section class="canvas-access"><h2>${escape(flow.name)}</h2>
+      <form method="post" action="${path}"><input type="hidden" name="id" value="${flow.id}"><input type="hidden" name="revision" value="${flow.revision}">
+        ${fields(flow)}<button name="action" value="update">Save automation</button>
+        <button name="action" value="run" formnovalidate>Run now</button><button name="action" value="stop" formnovalidate>Stop run</button>
+        <button name="action" value="delete" formnovalidate>Delete automation</button></form>
+      ${flow.history.length ? `<ul>${flow.history.map(run => `<li>${escape(run.trigger)} · ${escape(run.state)} · step ${run.step}
+        ${run.message ? `· ${escape(run.message)}` : ''}
+        ${run.task ? `<a href="/canvas/${canvas.id}/design-tasks">Design task</a>` : ''}
+        ${(run.handoff?.frames ?? []).map(frame =>
+          `<a href="/canvas/${canvas.id}?frame=${frame}">Open generated frame</a>`).join(' ')}
+        ${(run.handoff?.approvals ?? []).map(({ frame, revision }) =>
+          `<a href="/canvas/${canvas.id}/frames/${frame}/preview?revision=${revision}">Open approved revision</a>`).join(' ')}</li>`).join('')}</ul>` : '<p>No runs yet.</p>'}</section>`).join('')}
   </main>`)
 }
 

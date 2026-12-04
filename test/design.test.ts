@@ -18,6 +18,7 @@ import { createNotifications } from '../src/notifications.js'
 import { changeLayerDocument, frameLayers, layerBounds, layerOverlay } from '../src/layers.js'
 import { createApp } from '../src/server.js'
 import { RequestError } from '../src/http.js'
+import { localOccurrence } from '../src/automations.js'
 
 test('typography preserves styled runs, graphemes and safe links across range and content edits', () => {
   let document = changeLayerDocument('[]', { operation: 'add', kind: 'text', text: 'ABCDEF😀' })
@@ -1736,6 +1737,122 @@ test('PNG and PDF exports preserve selected revisions, isolate layers and rechec
   const freshLink = (await expiring.json()).path
   clock += 7 * 24 * 60 * 60 * 1000
   assert.equal((await send(freshLink)).status, 404)
+})
+
+test('automation schedules use one civil-day occurrence across daylight-saving changes', () => {
+  const schedule = { zone: 'America/New_York', time: '02:30', frequency: 'daily' } as const
+  assert.equal(localOccurrence(schedule, Date.parse('2026-03-08T06:59:00Z')), undefined)
+  assert.equal(localOccurrence(schedule, Date.parse('2026-03-08T07:00:00Z')), '2026-03-08')
+  const repeated = { ...schedule, time: '01:30' }
+  assert.equal(localOccurrence(repeated, Date.parse('2026-11-01T05:30:00Z')), '2026-11-01')
+  assert.equal(localOccurrence(repeated, Date.parse('2026-11-01T06:30:00Z')), '2026-11-01')
+})
+
+test('approval automations group revisions once across restart and stop a dependent step when approval changes', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'designdesk-automations-'))
+  const databasePath = join(directory, 'fixture.sqlite')
+  const config = readConfig({})
+  let database = openDatabase(databasePath)
+  let server = createApp(database, config)
+  let origin = ''
+  async function listen() {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    config.origin = new URL(origin)
+  }
+  async function stopServer() {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  }
+  await listen()
+  t.after(async () => { await stopServer(); rmSync(directory, { force: true, recursive: true }) })
+  const send = (route: string, cookie: string, fields?: object) => fetch(origin + route, {
+    method: fields ? 'POST' : 'GET', redirect: 'manual', headers: { origin, cookie, 'content-type': 'application/json' },
+    body: fields ? JSON.stringify(fields) : undefined,
+  })
+  const account = await send('/register', '', { email: 'automation@example.test', name: 'Automation owner', password: 'Automation fixture passphrase' })
+  assert.equal(account.status, 303)
+  const cookie = account.headers.getSetCookie()[0]!.split(';')[0]!
+  const { canvas } = await (await send('/api/v1/canvas', cookie, { title: 'Automation fixture' })).json()
+  const path = '/api/v1/canvas/' + canvas.id
+  const page = canvas.pages[0].id
+  const route = path + '/automations'
+  async function createFrame(title: string) {
+    const response = await send(path + '/frames', cookie, { action: 'create', page, title, source: `<main>${title}</main>` })
+    assert.equal(response.status, 201)
+    return (await response.json()).frame.id as string
+  }
+  const first = await createFrame('First approved')
+  const second = await createFrame('Second approved')
+  const approve = await send(path + '/approvals', cookie, { action: 'approve', frames: [first, second].map(frame => ({ frame, revision: 0 })) })
+  assert.equal(approve.status, 200)
+  const list = async () => (await (await send(route, cookie)).json()).workflows
+  const workflow = { action: 'create', name: 'Approved handoff', trigger: 'approval', preset: 'record', enabled: false }
+  const created = await send(route, cookie, workflow)
+  assert.equal(created.status, 201)
+  const { id } = await created.json()
+  const manual = await (await send(route, cookie, { id, action: 'run' })).json()
+  assert.ok(manual.run)
+  assert.equal((await send(route, cookie, { id, action: 'run' })).status, 409)
+  async function until(id: string, condition: (state: string, step: number) => boolean) {
+    for (let tries = 0; tries < 100; tries++) {
+      const flow = (await list()).find((item: { id: string }) => item.id === id)
+      if (flow?.history[0] && condition(flow.history[0].state, flow.history[0].step)) return flow.history[0]
+      await delay(50)
+    }
+    throw new Error('The workflow did not reach the expected run state')
+  }
+  const done = await until(id, state => state === 'completed')
+  assert.deepEqual(done.handoff.approvals.map((item: { frame: string }) => item.frame).sort(), [first, second].sort())
+  assert.equal((await (await send(route, cookie, { id, action: 'run' })).json()).run, null)
+  assert.equal((await send(route, cookie, { id, action: 'toggle', revision: 0, enabled: true })).status, 200)
+  await stopServer()
+  database = openDatabase(databasePath)
+  server = createApp(database, config)
+  await listen()
+  assert.equal((await (await send(route, cookie, { id, action: 'run' })).json()).run, null)
+  assert.equal((await list())[0].history.length, 1)
+
+  const deferred = await send(route, cookie, { ...workflow, name: 'Wait for draft', preset: 'design-handoff', page, brief: 'Create a local draft' })
+  assert.equal(deferred.status, 201)
+  const secondWorkflow = (await deferred.json()).id
+  assert.ok((await (await send(route, cookie, { id: secondWorkflow, action: 'run' })).json()).run)
+  const waiting = await until(secondWorkflow, (state, step) => state === 'running' && step === 1)
+  await delay(1100)
+  const stillWaiting = (await list()).find((item: { id: string }) => item.id === secondWorkflow).history[0]
+  assert.equal(stillWaiting.step, 1)
+  assert.equal(stillWaiting.handoff, undefined)
+  const edit = await send(path + '/frames', cookie, { action: 'edit', frame: first, revision: 1, source: '<main>Superseded</main>' })
+  assert.equal(edit.status, 200)
+  const stopped = await until(secondWorkflow, state => state === 'stopped')
+  assert.match(stopped.message, /no longer current/)
+  assert.equal(database.prepare('SELECT state FROM design_tasks WHERE id = ?').get(waiting.task)?.state, 'stopped')
+
+  const localRun = await send(route, cookie, { ...workflow, name: 'Completed handoff', trigger: 'manual', preset: 'design-handoff',
+    page, brief: 'Create an approved workflow fixture draft' })
+  assert.equal(localRun.status, 201)
+  const localWorkflow = (await localRun.json()).id
+  assert.ok((await (await send(route, cookie, { id: localWorkflow, action: 'run' })).json()).run)
+  const localWaiting = await until(localWorkflow, (state, step) => state === 'running' && step === 1)
+  const issued = await send(path + '/agent-connections', cookie, { action: 'issue', label: 'Local worker', scope: 'edit', allowTasks: true })
+  assert.equal(issued.status, 201)
+  const { token } = await issued.json()
+  async function call(name: string, arguments_: object) {
+    const response = await fetch(origin + '/api/v1/mcp', { method: 'POST', headers: {
+      authorization: 'Bearer ' + token, 'content-type': 'application/json',
+    }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: arguments_ } }) })
+    const { result } = await response.json()
+    assert.equal(result.isError, false)
+    return result.structuredContent
+  }
+  const { task } = await call('claim_design_task', {})
+  assert.equal(task.id, localWaiting.task)
+  const output = await call('complete_design_task', { task: task.id, lease: task.lease,
+    designs: [{ title: 'Workflow draft', source: '<main>Generated outcome</main>' }] })
+  const finished = await until(localWorkflow, state => state === 'completed')
+  assert.deepEqual(finished.handoff.frames, output.frames)
 })
 
 test('Storybook sync updates tracked variants without changing a colliding local component or token', async t => {
