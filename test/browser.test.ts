@@ -1009,3 +1009,88 @@ test('frame-local path drawing is cancellable, clipped, editable and undoable', 
     await browser.close()
   }
 })
+
+test('text range formatting and group layout survive reload and a removed layer rejects stale edits', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(8000)
+    const headers = { origin }
+    await page.request.post(origin + '/register', {
+      headers, form: { name: 'Typography fixture', email: 'type@example.test', password: 'typography layout fixture' },
+    })
+    const created = await page.request.post(origin + '/api/v1/canvas', { headers, data: { title: 'Type design' } })
+    const { canvas } = await created.json()
+    const api = `${origin}/api/v1/canvas/${canvas.id}/frames`
+    const pageId = canvas.pages[0].id
+    const createdFrame = await page.request.post(api, {
+      headers, data: { action: 'create', page: pageId, title: 'Type study', width: 460, height: 340 },
+    })
+    const { frame } = await createdFrame.json()
+    async function layerAction(revision: number, fields: object) {
+      const response = await page.request.post(api, { headers, data: { action: 'layer', frame: frame.id, revision, ...fields } })
+      assert.equal(response.status(), 200)
+      return JSON.parse((await response.json()).frame.layer_document)
+    }
+    const [text] = await layerAction(0, { operation: 'add', kind: 'text', name: 'Heading', text: 'ABCDEF', x: 60, y: 40 })
+    const [, box] = await layerAction(1, { operation: 'add', kind: 'rect', name: 'Accent', x: 140, y: 10, width: 40, height: 30 })
+    await layerAction(2, { operation: 'format', layer: text.id, start: 0, end: 3, bold: 'on' })
+    await layerAction(3, { operation: 'format', layer: text.id, start: 3, end: 6, italic: 'on' })
+    const url = `${origin}/canvas/${canvas.id}?page=${pageId}&frame=${frame.id}`
+    await page.goto(url)
+    const heading = page.getByText('Heading · text', { exact: true })
+    await heading.click()
+    await page.getByLabel('Choose text').evaluate((element: HTMLTextAreaElement) => {
+      element.focus()
+      element.setSelectionRange(1, 5)
+    })
+    await page.getByLabel('Underline').selectOption('on')
+    await page.getByRole('button', { name: 'Apply formatting' }).click()
+    await page.locator('[data-frame-revision="5"]').waitFor()
+    const preview = page.locator('iframe[title="Type study preview"]').contentFrame()
+    assert.deepEqual(await preview.locator('text tspan[font-weight="700"]').allTextContents(), ['A', 'BC'])
+    assert.deepEqual(await preview.locator('text tspan[font-style="italic"]').allTextContents(), ['DE', 'F'])
+    assert.deepEqual(await preview.locator('text tspan[text-decoration="underline"]').allTextContents(), ['BC', 'DE'])
+    await layerAction(5, { operation: 'group', layers: [text.id, box.id] })
+    await page.reload()
+    await page.getByText('Group · group', { exact: true }).click()
+    await page.getByLabel('Group layout').selectOption('column')
+    await page.getByLabel('Group gap').fill('18')
+    await page.getByRole('button', { name: 'Save layer' }).click()
+    await page.locator('[data-frame-revision="7"]').waitFor()
+    const placement = preview.locator('svg g[transform^="translate"]').last()
+    const moved = await placement.getAttribute('transform')
+    assert.notEqual(moved, 'translate(0 0)')
+    await page.reload()
+    assert.equal(await placement.getAttribute('transform'), moved)
+    await page.getByRole('button', { name: 'Undo my frame edit' }).click()
+    await page.locator('[data-frame-revision="8"]').waitFor()
+    assert.equal(await placement.getAttribute('transform'), 'translate(0 0)')
+
+    await page.getByText('Group · group', { exact: true }).click()
+    await heading.click()
+    await page.getByLabel('Layer text').fill('Stale draft')
+    await layerAction(8, { operation: 'delete', layer: text.id })
+    await page.getByRole('button', { name: 'Save layer' }).last().click()
+    await page.getByText('The frame changed in another session. Reload and try again.', { exact: true }).waitFor()
+    const rejected = await page.request.post(api, {
+      headers, data: { action: 'layer', frame: frame.id, revision: 9, operation: 'format', layer: text.id, start: 0, end: 1, bold: 'on' },
+    })
+    assert.equal(rejected.status(), 404)
+    await page.goto(url)
+    assert.equal(await heading.count(), 0)
+  } finally {
+    await browser.close()
+  }
+})
