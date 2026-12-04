@@ -16,6 +16,18 @@ For clients that use local stdio, configure a server entry that runs the Node 24
 
 Use `npm test` for permission and protocol fixtures. On a Chromium installation that permits unpacked extensions, install the Playwright browser with `npx --no-install playwright-core install --no-shell chromium` and run `node --test test/extension.browser.mjs` to verify loading and the disabled send action on an ineligible tab.
 
+## Local design runner
+
+Issue a scoped edit key with **Run design tasks** enabled on the intended canvas. Set `DESIGNDESK_URL` and supply `DESIGNDESK_AGENT_KEY` through the desktop environment. Use one key per runner. Start the runner with Node 24 and an explicitly chosen worker executable.
+
+```sh
+node integrations/local-runner.mjs --command /path/to/worker --model local-model --effort medium
+```
+
+Use `--arg=value` for each worker argument and `--once` to handle one task. The child receives a single JSON line on stdin containing `task`, `model` and `effort`. The task includes the authorized brief, context and attachments. The runner retains the DesignDesk key and lease. If a local model tool needs an environment variable, pass its name explicitly with `--forward-env`. The runner never forwards `DESIGNDESK_AGENT_KEY`.
+
+The worker writes one JSON object per stdout line. Use `{ "type":"checkpoint", "slot":1, "sequence":1, "stage":"designing", "design":{ "title":"Draft", "source":"<main>Working draft</main>" } }` to stream a preview, followed by `{ "type":"complete", "designs":[...] }` and a successful process exit. The runner rechecks the lease and terminates work if the task is stopped or the lease expires. DesignDesk treats the runner as offline after 30 seconds without a heartbeat. An offline runner leaves new local tasks queued.
+
 ## Storybook capture
 
 Run a Storybook build you are permitted to capture. Use `node integrations/storybook-capture.mjs --url http://127.0.0.1:6006 --list` to list stories from its index. Select the stories and save a local package with the same command, using one or more `--story STORY_ID` flags and `--out capture.json` instead of `--list`. Set `CHROMIUM_PATH` to a compatible browser executable or install Playwright Chromium first.

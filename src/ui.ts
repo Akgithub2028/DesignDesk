@@ -1155,7 +1155,7 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
   shared: ReturnType<ReturnType<typeof createDesignTasks>['sharedProgress']>, media: ReturnType<typeof listMedia>,
   skills: ReturnType<typeof taskSkills>, references: FrameSummary[],
   models: ReturnType<ReturnType<typeof createModelAccounts>['list']> | undefined,
-  intake: { comment?: ReturnType<typeof taskComment>, page?: string, frame?: string }) {
+  intake: { comment?: ReturnType<typeof taskComment>, page?: string, frame?: string, localRunners?: number }) {
   const path = '/canvas/' + canvas.id + '/design-tasks'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const images = media.filter(item => item.kind === 'image')
@@ -1168,7 +1168,8 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
       src="${path}/${id}/preview?attempt=${saved.attempt}&amp;slot=${saved.slot}&amp;sequence=${saved.sequence}"></iframe>`
   return shell('Design tasks', name, `<main id="main" class="gallery">
     <h1>Design tasks</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
-    ${editable ? `<p>Queued tasks run when an authorized agent claims them. <a href="/canvas/${canvas.id}/agent-connections">Manage agent access</a>.</p>
+    ${editable ? `<p>${intake.localRunners ? `${intake.localRunners} local runner${intake.localRunners === 1 ? ' is' : 's are'} online.`
+      : 'No local runner has checked in. Local tasks stay queued until a worker claims them.'} <a href="/canvas/${canvas.id}/agent-connections">Manage agent access</a>.</p>
       <form class="canvas-access" method="post" action="${path}">
         <input type="hidden" name="requestId" value="${randomUUID()}">
         ${intake.comment ? `<input type="hidden" name="comment" value="${intake.comment.id}">
