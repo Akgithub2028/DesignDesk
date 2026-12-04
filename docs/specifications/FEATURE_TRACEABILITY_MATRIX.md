@@ -132,4 +132,4 @@ CAN-09 saved-frame history and COL-05 revision-bound approval have HTTP and Chro
 
 The frame portion of CAN-08 has HTTP and Chromium evidence for personal undo and redo, stale and cross-author denial, and independence of another collaborator frame. Page, layer and guide reversal remain open.
 
-CAN-03 has independent HTTP and Chromium evidence for local zoom and pan, persistent guide snapping and personal guide undo. Rulers, measurement and guide drag cancellation remain open.
+AC-CAN-03 has independent HTTP and Chromium evidence for local zoom and pan, optional snapping, ruler and measurement coordinates at 400%, discarded guide drags, persisted fractional guides and personal guide undo. See the implementation tracker and test report.

@@ -1,5 +1,12 @@
 # Development status
 
+## 4 December 2026 · CAN-03 ruler and measurement acceptance
+
+- **CAN-03 [#20](https://github.com/Akgithub2028/DesignDesk/issues/20)** added coordinate rulers that follow the viewport, pointer and keyboard distance measurement, and guide placement by dragging either ruler. Escape discards the preview. Alt keeps fractional coordinates. Released guides use the existing revision-checked save and undo path.
+- **Verification** lint, type checking, compile, 14 Node tests and 11 Chromium journeys passed. AC-CAN-03 covers pan and zoom anchoring, guide snapping and opt-out, a one-pixel frame at 400%, measurement, cancellation with no database write, saved fractional placement and undo.
+- **GitHub** the implementation is in [PR #90](https://github.com/Akgithub2028/DesignDesk/pull/90). M3 still has open acceptance gates. The Projects board was readable with 90 cards. Updating #20 returned a GitHub integration permission error.
+- **Next** CAN-04 [#21](https://github.com/Akgithub2028/DesignDesk/issues/21) pointer-driven frame geometry and fit-to-content, then structured objects and grouping for CAN-05 [#22](https://github.com/Akgithub2028/DesignDesk/issues/22).
+
 ## 4 December 2026 · Viewport and page guides
 
 - **CAN-03 #20** adds local pan, keyboard navigation, zoom around the pointer or viewport center, touch pinch, and fitting the page or selected frame. View changes leave the saved design unchanged.

@@ -81,3 +81,5 @@ Use `action: approve` or `action: revoke-approval` with the frame's current revi
 Use `action: undo` or `action: redo` with the frame's current revision to reverse or reapply the caller's latest eligible frame edit. These operations create new revisions. A different actor's current frame revision, an expired history entry or a stale expected revision returns 409.
 
 Page guides use `add-guide`, `delete-guide`, or `undo-guide` on the revision-checked page endpoint. Supply the current `page` and `revision`. To add, choose axis `x` or `y` and a numeric `position`. To delete, supply the guide ID in `guide`. A frame edit with `snap: true` aligns supplied position coordinates to the nearest guide within eight design units.
+
+The editor rulers and measurement tool use the same design coordinates as the page and frame APIs. Drag the top ruler for a vertical guide or the left ruler for a horizontal guide. Hold Alt for fractional positions. Release inside the viewport to submit the current page revision, or press Escape to cancel. The Guides form remains available for keyboard entry. Measurement and ruler rendering are local viewport state.

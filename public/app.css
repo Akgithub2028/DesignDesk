@@ -129,3 +129,26 @@ aside h2 { padding: 1.5rem .65rem .35rem; font-size: .9rem; }
 .guide-x { height: 100%; top: 0; border-left-width: 1px; }
 .guide-y { width: 100%; left: 0; border-top-width: 1px; }
 .frame-controls .snap-toggle { display: flex; align-items: center; gap: .45rem; margin-block: .6rem; }
+.viewport-layout { display: grid; grid-template: 24px auto / 38px minmax(0, 1fr); }
+.ruler-corner, .viewport-ruler { background: #f7f5ef; border-color: var(--line); border-style: solid; border-width: 0 1px 1px 0; }
+.viewport-ruler { display: block; width: 100%; height: 100%; touch-action: none; }
+.ruler-y { border-bottom-width: 0; }
+.ruler-x.can-guide { cursor: ew-resize; }
+.ruler-y.can-guide { cursor: ns-resize; }
+.viewport-ruler.can-guide:active { cursor: grabbing; }
+.frame-stage > .blank-frame { position: absolute; top: 24px; left: 24px; }
+.frame-board.is-measuring { cursor: crosshair; }
+.frame-board.is-measuring .stage-frame a { pointer-events: none; }
+.canvas-guide.guide-preview { border-color: #9a3412; }
+.canvas-measure-line { position: absolute; height: 0; border-top: 1px solid #9a3412; transform-origin: 0 50%; z-index: 3; pointer-events: none; }
+.viewport-controls .measure-readout { padding-inline: .45rem; color: #7c2d12; }
+.viewport-ruler { min-width: 0; min-height: 0; }
+.viewport-layout.keyboard-measure::after {
+  content: '+';
+  grid-area: 2 / 2;
+  place-self: center;
+  z-index: 4;
+  pointer-events: none;
+  color: #9a3412;
+  font: bold 22px/1 system-ui, sans-serif;
+}

@@ -711,3 +711,101 @@ test('frame source and geometry render in an isolated preview after reload', { t
     await browser.close()
   }
 })
+
+test('rulers and measurements use design coordinates at maximum zoom and cancelled guides stay unsaved', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
+    page.setDefaultTimeout(8000)
+    const headers = { origin }
+    const registration = await page.request.post(origin + '/register', {
+      headers, form: { name: 'Ruler fixture', email: 'ruler@example.test', password: 'ruler fixture password' },
+    })
+    assert.equal(registration.status(), 200)
+    const created = await page.request.post(origin + '/api/v1/canvas', { headers, data: { title: 'Ruler checks' } })
+    assert.equal(created.status(), 201)
+    const { canvas } = await created.json()
+    const frame = await page.request.post(origin + '/api/v1/canvas/' + canvas.id + '/frames', {
+      headers, data: { action: 'create', page: canvas.pages[0].id, title: 'One pixel', x: 30, y: 26, width: 1, height: 1 },
+    })
+    assert.equal(frame.status(), 201)
+    const canvasUrl = origin + '/canvas/' + canvas.id
+    await page.goto(canvasUrl)
+    for (let count = 0; count < 8; count++) {
+      await page.getByRole('button', { name: 'Zoom in' }).click()
+    }
+    assert.equal(await page.locator('[data-zoom-level]').textContent(), '400%')
+    assert.equal((await page.locator('.stage-frame').boundingBox())?.width, 4)
+
+    const board = page.locator('.frame-board')
+    await page.locator('.stage-frame').scrollIntoViewIfNeeded()
+    const ruler = page.locator('[data-ruler="x"]')
+    await ruler.scrollIntoViewIfNeeded()
+    const box = await board.boundingBox()
+    const rulerBox = await ruler.boundingBox()
+    assert.ok(box && rulerBox)
+    await page.waitForFunction(() => {
+      const surface = document.querySelector<HTMLCanvasElement>('[data-ruler="x"]')!
+      return surface.getContext('2d')!.getImageData(0, 0, surface.width, surface.height).data.some(channel => channel !== 0)
+    })
+    const scrollLeft = await board.evaluate(element => element.scrollLeft)
+    const stageOrigin = await page.locator('.frame-stage').evaluate(stage =>
+      stage.getBoundingClientRect().left + Number((stage as HTMLElement).dataset.originX) * 4)
+    let x = Math.round(box.x + 220)
+    if (Number.isInteger((x - stageOrigin) / 4)) x++
+    const position = Math.round((x - stageOrigin) * 25) / 100
+    assert.equal(Number.isInteger(position), false)
+    const guide = page.locator(`[data-guide="x,${position}"]`)
+    const y = box.y + 72
+
+    await page.mouse.move(x, rulerBox.y + 8)
+    await page.mouse.down()
+    await page.mouse.move(x, y)
+    await page.locator('.guide-preview').waitFor()
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await page.locator('.guide-preview').waitFor({ state: 'hidden' })
+    assert.equal(page.url(), canvasUrl)
+    assert.equal(await page.locator('[data-guide]').count(), 0)
+    assert.equal(database.prepare('SELECT count(*) AS count FROM page_guides').get()?.count, 0)
+
+    await page.getByRole('button', { name: 'Measure', exact: true }).click()
+    await page.mouse.move(box.x + 95, box.y + 75)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 215, box.y + 235)
+    await page.mouse.up()
+    const distance = page.getByLabel('Distance in canvas pixels')
+    assert.equal(await distance.textContent(), '50 px')
+    await board.press('Enter')
+    await board.press('ArrowRight')
+    await board.press('Enter')
+    assert.equal(await distance.textContent(), '12 px')
+    await board.evaluate((element, left) => { element.scrollLeft = left }, scrollLeft)
+
+    await page.keyboard.down('Alt')
+    await page.mouse.move(x, rulerBox.y + 8)
+    await page.mouse.down()
+    await page.mouse.move(x, y)
+    await page.mouse.up()
+    await page.keyboard.up('Alt')
+    await guide.waitFor()
+    await page.reload()
+    await guide.waitFor()
+    await page.getByText('Guides', { exact: true }).click()
+    await page.getByRole('button', { name: 'Undo my last guide' }).click()
+    assert.equal(await page.locator('[data-guide]').count(), 0)
+  } finally {
+    await browser.close()
+  }
+})

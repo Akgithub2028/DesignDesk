@@ -57,3 +57,7 @@ Independent Chromium journeys cover invited discovery, removed-workspace fallbac
 Frame history tests verify authorization, missing revision handling, recovery of the previously current source, and preservation of placement on restore. Approval tests verify stale-write denial and status after moves or design changes. Local verification covered 14 Node tests and ten Chromium journeys.
 
 Viewport verification adds a browser check for zoom anchoring, keyboard pan, saved guides, snapping and undo. The HTTP design fixture checks stale guide reversal and confirms snapping stops after the guide is removed.
+
+## Rulers, measurement and guide placement
+
+CAN-03 passed lint, type checking, compilation, 14 Node tests and 11 Chromium journeys. The extended HTTP design test verified that snapping can be disabled while a guide remains active. The added Chromium journey verified ruler drawing and a one-pixel frame at 400% zoom, pointer and keyboard distances in design units, Escape cancelling a guide drag without changing SQLite, fractional guide placement surviving reload, and personal undo. Existing browser evidence still covers zoom anchoring and keyboard pan.

@@ -197,10 +197,14 @@ test('page writes are revision checked and canvas copies remain independent afte
     action: 'edit', frame: copiedFrame.frame.id, revision: 0, x: 176, snap: true,
   })
   assert.equal((await snapped.json()).frame.x, 180)
+  const freePlacement = await request(copyPath + '/frames', editor, {
+    action: 'edit', frame: copiedFrame.frame.id, revision: 1, x: 176, snap: false,
+  })
+  assert.equal((await freePlacement.json()).frame.x, 176)
   assert.equal((await request(guidePath, editor, { action: 'undo-guide', page: copiedPage, revision: 2 })).status, 200)
   assert.equal((await request(guidePath, editor, { action: 'undo-guide', page: copiedPage, revision: 3 })).status, 409)
   const unsnapped = await request(copyPath + '/frames', editor, {
-    action: 'edit', frame: copiedFrame.frame.id, revision: 1, x: 176, snap: true,
+    action: 'edit', frame: copiedFrame.frame.id, revision: 2, x: 176, snap: true,
   })
   assert.equal((await unsnapped.json()).frame.x, 176)
 })

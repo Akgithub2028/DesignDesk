@@ -412,9 +412,8 @@ function frameReview(canvasId: string, frame: Frame, history: { revision: number
 
 function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummary[], guides: Guide[], selected?: Frame) {
   const background = page?.background ? ` data-page-background="${escape(page.background)}"` : ''
-  if (!guides.length && !frames.some(frame => !frame.hidden)) {
-    return `<div class="board"${background}><div class="blank-frame">${escape(page?.title ?? 'Canvas')}</div></div>`
-  }
+  if (!page) return '<div class="board"><div class="blank-frame">Canvas</div></div>'
+  const visible = frames.filter(frame => !frame.hidden)
   return `<div data-viewport>
     <div class="viewport-controls" aria-label="Canvas view" role="group">
       <button type="button" data-zoom="out">Zoom out</button>
@@ -424,26 +423,34 @@ function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummar
       <button type="button" data-zoom="fit">Fit page</button>
       ${selected && !selected.hidden ? '<button type="button" data-zoom="selection">Fit frame</button>' : ''}
       <button type="button" data-pan aria-pressed="false">Pan</button>
+      <button type="button" data-measure aria-pressed="false">Measure</button>
+      <output class="measure-readout" data-measurement aria-label="Distance in canvas pixels" hidden></output>
     </div>
-    <div class="board frame-board" tabindex="0" aria-label="Canvas viewport"${background}><div class="frame-stage">
+    <div class="viewport-layout">
+      <div class="ruler-corner" aria-hidden="true"></div>
+      <canvas class="viewport-ruler ruler-x" data-ruler="x" aria-hidden="true"></canvas>
+      <canvas class="viewport-ruler ruler-y" data-ruler="y" aria-hidden="true"></canvas>
+      <div class="board frame-board" tabindex="0" aria-label="Canvas viewport"${background}><div class="frame-stage">
+    ${visible.length ? '' : `<div class="blank-frame">${escape(page.title)}</div>`}
     ${guides.map(guide => `<div class="canvas-guide guide-${guide.axis}" data-guide="${guide.axis},${guide.position}" aria-hidden="true"></div>`).join('')}
-    ${frames.filter(frame => !frame.hidden).map(frame =>
+    ${visible.map(frame =>
       `<figure class="stage-frame${selected?.id === frame.id ? ' selected-frame' : ''}"
         data-frame-position="${[frame.x, frame.y, frame.width, frame.height, frame.rotation].join(',')}">
         <figcaption><a href="/canvas/${canvasId}?page=${frame.page_id}&amp;frame=${frame.id}">${escape(frame.title)}</a></figcaption>
         <iframe sandbox title="${escape(frame.title)} preview" width="${frame.width}" height="${frame.height}"
           src="/canvas/${canvasId}/frames/${frame.id}/preview" loading="lazy"></iframe>
       </figure>`).join('')}
-  </div></div></div><script src="/assets/canvas-viewport.js" defer></script>`
+  </div></div></div></div><script src="/assets/canvas-viewport.js" defer></script>`
 }
 
 function guideTools(canvasId: string, page: Page, revision: number, guides: Guide[]) {
-  const form = (content: string) => `<form action="/canvas/${canvasId}/pages" method="post">
+  const form = (content: string, add = false) => `<form action="/canvas/${canvasId}/pages" method="post"${add ? ' data-add-guide' : ''}>
     <input type="hidden" name="page" value="${page.id}"><input type="hidden" name="revision" value="${revision}">${content}</form>`
   return `<details class="canvas-access page-tools"><summary>Guides</summary>
+    <p>Drag a ruler into the canvas or enter a position. Hold Alt while dragging for fractional placement. Press Escape to cancel.</p>
     ${form(`<label>Guide axis<select name="axis"><option value="x">Vertical</option><option value="y">Horizontal</option></select></label>
       <label>Guide position<input name="position" type="number" step="any" min="-8192" max="8192" required></label>
-      <button name="action" value="add-guide">Add guide</button>`)}
+      <button name="action" value="add-guide">Add guide</button>`, true)}
     ${guides.length ? `<ul class="pages">${guides.map(guide => `<li>
       ${form(`<input type="hidden" name="guide" value="${guide.id}">
         <button name="action" value="delete-guide">Remove ${guide.axis === 'x' ? 'vertical' : 'horizontal'} guide at ${guide.position}</button>`)}</li>`).join('')}</ul>
