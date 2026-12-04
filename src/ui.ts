@@ -758,8 +758,14 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
   const frameList = frames.length ? `<h2>${t('Frames')}</h2><ul class="pages">${frames.map(frame =>
     `<li><a href="/canvas/${canvas.id}?page=${frame.page_id}&amp;frame=${frame.id}"${frame.id === options.selectedFrame?.id ? ' aria-current="true"' : ''}>
       ${escape(frame.title)}${frame.hidden ? ' (hidden)' : ''}</a></li>`).join('')}</ul>` : ''
+  const pdfExport = options.renderPng && frames.length ? `<details class="canvas-access"><summary>Export frames as PDF</summary>
+    <form method="get" action="/canvas/${canvas.id}/exports/pdf">
+      <fieldset><legend>Select up to 40 frames in page order</legend>${frames.map(frame =>
+        `<label><input type="checkbox" name="frame" value="${frame.id}:${frame.revision}"> ${escape(frame.title)}</label>`).join('')}
+      </fieldset><button type="submit">Export PDF</button>
+    </form></details>` : ''
   const sidebar = `<h2>${t('Pages')}</h2><ul class="pages">${canvas.pages.map(page =>
-    `<li><a href="/canvas/${canvas.id}?page=${page.id}"${page.id === active?.id ? ' aria-current="page"' : ''}>${escape(page.title)}</a></li>`).join('')}</ul>${frameList}`
+    `<li><a href="/canvas/${canvas.id}?page=${page.id}"${page.id === active?.id ? ' aria-current="page"' : ''}>${escape(page.title)}</a></li>`).join('')}</ul>${frameList}${pdfExport}`
   const liveRevision = designRevision(active?.id, options.pageRevision ?? 0, frames, options.commentsRevision)
   return shell(canvas.title, name, `<main id="main" class="canvas" data-live-canvas="${canvas.role}"
     data-design-revision="${escape(liveRevision)}" data-live-page="${active?.id ?? ''}" aria-label="${escape(canvas.title)}">

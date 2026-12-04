@@ -1,5 +1,10 @@
 # Development status
 
+## 4 December 2026 · M5 ordered frame PDFs
+
+- **IO-07 #48** adds private PDF export for up to 40 selected frame revisions. Each page uses its frame's saved dimensions. The offline worker renders the exact selected order.
+- **Verification** the HTTP fixture checks PDF selection order, historical source isolation, no anonymous access and spool cleanup. A Docker smoke produced an ordered two-page PDF with distinct saved dimensions and confirmed the second page contained historical source. Selected-layer exports and derivative links remain open under #48.
+
 ## 4 December 2026 · M5 private PNG rendering
 
 - **OPS-02 #49 and IO-07 #48** add an optional, network-isolated Chromium worker and a revision-scoped PNG export. The worker receives a private, self-contained snapshot through a bounded spool. The web app checks frame access again before sending the result.

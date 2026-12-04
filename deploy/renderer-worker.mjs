@@ -34,25 +34,29 @@ async function render(job) {
   }
   let work
   try {
-    const { width, height } = JSON.parse(await readInput(claimed, 256))
-    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width > 2048 || height > 2048) {
+    const { format = 'png', width, height } = JSON.parse(await readInput(claimed, 256))
+    if (format !== 'png' && format !== 'pdf') throw new Error('Invalid render format')
+    if (format === 'png' && (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
+        width < 1 || height < 1 || width > 2048 || height > 2048)) {
       throw new Error('Invalid frame dimensions')
     }
     work = await mkdtemp(join(tmpdir(), 'render-'))
     const page = join(work, 'frame.html')
-    const output = join(work, 'image.png')
+    const output = join(work, 'output.' + format)
+    const outputArgs = format === 'png' ? ['--screenshot=' + output, '--window-size=' + width + ',' + height]
+      : ['--print-to-pdf=' + output, '--no-pdf-header-footer']
     await writeFile(page, await readInput(join(job, 'frame.html'), 8 * 1024 * 1024))
     await run('/usr/bin/chromium', [
       '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--disable-background-networking', '--hide-scrollbars',
       '--no-first-run', '--disable-gpu', '--force-device-scale-factor=1', '--virtual-time-budget=1500',
-      '--user-data-dir=' + join(work, 'profile'), '--screenshot=' + output, '--window-size=' + width + ',' + height,
+      '--user-data-dir=' + join(work, 'profile'), ...outputArgs,
       pathToFileURL(page).href,
     ], { timeout: 8000, killSignal: 'SIGKILL', maxBuffer: 128 * 1024, cwd: work, env: {
       PATH: '/usr/bin:/bin', HOME: work, XDG_CONFIG_HOME: work, LANG: 'C.UTF-8',
     } })
     const result = await readInput(output, maxImageBytes)
-    await writeFile(join(job, 'new.png'), result, { flag: 'wx', mode: 0o600 })
-    await rename(join(job, 'new.png'), join(job, 'result.png'))
+    await writeFile(join(job, 'new.' + format), result, { flag: 'wx', mode: 0o600 })
+    await rename(join(job, 'new.' + format), join(job, 'result.' + format))
   } catch {
     // The client may already have disconnected and removed its job.
     await writeFile(join(job, 'failed'), '', { flag: 'wx', mode: 0o600 }).catch(() => undefined)

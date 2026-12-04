@@ -26,7 +26,7 @@ import { json, readBody, readBytes, RequestError, send } from './http.js'
 import { createNativeAuth } from './native-auth.js'
 import type { Frame } from './frames.js'
 import { framePreview } from './frame-preview.js'
-import { createRenderer } from './renderer.js'
+import { createRenderer, pdfDocument } from './renderer.js'
 import { frameLayers, locateLayer } from './layers.js'
 import { pageLayerDocument } from './pages.js'
 import { createGallery } from './gallery.js'
@@ -1038,6 +1038,43 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (approvals[1]) return json(response, 200, { frames: reviewed })
       const page = typeof fields.page === 'string' && canvasIdPattern.test(fields.page) ? '?page=' + fields.page : ''
       return redirect(response, '/canvas/' + id + page)
+    }
+
+    const pdfRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/exports\/pdf$/.exec(path)
+    if (pdfRoute && method === 'GET') {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to export these frames.')
+      const canvasId = pdfRoute[1]!
+      const actor = account.id
+      canvases.getSummary(actor, canvasId)
+      const picks = url.searchParams.getAll('frame')
+      if (!picks.length || picks.length > 40 || new Set(picks).size !== picks.length ||
+          picks.some(pick => !/^[a-f0-9-]{36}:\d+$/.test(pick))) {
+        throw new RequestError(422, 'INVALID_PDF_SELECTION', 'Select one to 40 distinct frame revisions.')
+      }
+      function* snapshots() {
+        for (const pick of picks) {
+          const [id, revision] = pick.split(':') as [string, string]
+          const saved = canvases.version(actor, canvasId, id, revision)
+          yield { width: saved.width, height: saved.height, html: framePreview(saved.source, saved.fill, saved.layer_document,
+            undefined, renderMedia(database, canvasId, saved.media_document), true) }
+        }
+      }
+      const cancelled = new AbortController()
+      const abort = () => cancelled.abort()
+      response.once('close', abort)
+      try {
+        const bytes = await renderer.pdf(pdfDocument(snapshots()), cancelled.signal)
+        if (accounts.find(token)?.id !== actor) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to download these frames.')
+        for (const pick of picks) canvases.frame(actor, canvasId, pick.slice(0, 36))
+        response.writeHead(200, {
+          'cache-control': 'private, no-store', 'content-disposition': 'attachment; filename="designdesk-frames.pdf"',
+          'content-type': 'application/pdf', 'content-length': bytes.length, 'x-content-type-options': 'nosniff',
+          'cross-origin-resource-policy': 'same-origin',
+        })
+        return response.end(bytes)
+      } finally {
+        response.off('close', abort)
+      }
     }
 
     const frameMatch = frameRoute.exec(path)
