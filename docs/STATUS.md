@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 shell client device sign-in and delivery
+
+- **CLI-01 #54** adds device login/logout, canvas and frame project links, metadata inspection, revision waits, generic scoped MCP calls, and PNG/source export. The project link excludes credentials and tracks the last successful source synchronization.
+- **Verification** lint, type check and all 35 Node tests passed. The shell fixture approves a device code through native sign-in, links an accessible canvas, revokes the session, exercises implicit revision-aware push, and distinguishes conflict, timeout and authorization errors. The isolated renderer produced a 360 × 240 PNG through the shell command, which refused to overwrite an existing file.
+- **Resume** CLI-03 #56 merged in PR #126 after both GitHub checks passed, including unpacked-extension loading and the ineligible-tab UI on the GitHub runner. Native desktop packaging remains with CLI-02 #55 and AI-05 #50. INT-05 #62 remains open for signed event delivery.
+
 ## 4 December 2026 · M5 browser capture and MCP client package
 
 - **CLI-03 #56** adds an unpacked Chromium extension that previews an explicitly chosen tab and sends its visible static content to a page-scoped capture connection. An MCP stdio bridge connects client tools to the same canvas-scoped HTTP endpoint as native HTTP clients.
