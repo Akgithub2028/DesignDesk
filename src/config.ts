@@ -117,6 +117,7 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     webhookHosts,
     webhookKey: webhookKey ? Buffer.from(webhookKey, 'hex') : undefined,
     modelKeyring: readModelKeyring(values.MODEL_KEYRING),
+    imageTools: values.IMAGE_TOOLS_ENABLED === 'true',
     renderSpool,
     passwordSignup,
     signupDomains: new Set((values.SIGNUP_DOMAINS ?? '').toLowerCase().split(',')

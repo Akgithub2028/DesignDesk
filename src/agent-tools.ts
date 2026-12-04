@@ -315,7 +315,8 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
           return content({ active: true })
         }
         const asset = designTasks.readAttachment(credential, input)
-        return result({ content: [{ type: 'image', mimeType: asset.mime, data: Buffer.from(asset.bytes).toString('base64') }] })
+        return result({ content: [{ type: 'image', mimeType: asset.mime, data: Buffer.from(asset.bytes).toString('base64') }],
+          ...(asset.description ? { structuredContent: { description: asset.description, untrusted: true } } : {}) })
       } catch (failure) {
         if (failure instanceof RequestError) return content({ code: failure.code, message: failure.message }, true)
         throw failure

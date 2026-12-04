@@ -5,6 +5,7 @@ import { createDesignTasks } from './design-tasks.js'
 import { agentConnectionsPage, agentConsentPage, automationsPage, captureConnectionsPage, designSkillsPage, designTasksPage, integrationsPage, modelAccountsPage, repositoryImportPage, storybookPage, websiteCapturePage, webhooksPage } from './ui.js'
 import { createAutomations } from './automations.js'
 import { createIntegrations } from './integrations.js'
+import { createImageTools } from './image-tools.js'
 import { createRepositoryImport } from './repository-import.js'
 import { createCaptureSync } from './capture-sync.js'
 import { createWebhooks } from './webhooks.js'
@@ -56,7 +57,7 @@ import type { SendDigest } from './notifications.js'
 import { createMailer } from './mail.js'
 import { canManageWorkspace, createWorkspaces } from './workspaces.js'
 import type { SendVerificationMail } from './mail.js'
-import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, frameReplayPage, prototypePage, designSystemPage, libraryPage, mediaPage, designMemoryPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
+import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, frameReplayPage, prototypePage, designSystemPage, libraryPage, mediaPage, imageToolsPage, designMemoryPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const mediaUploadScript = readFileSync(new URL('../../public/media-upload.js', import.meta.url), 'utf8')
 const taskStatusScript = readFileSync(new URL('../../public/design-tasks.js', import.meta.url), 'utf8')
@@ -238,6 +239,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   }
   const modelAccounts = createModelAccounts(database, config.modelKeyring)
   const modelApi = createModelProvider(options.fetchModelProvider)
+  const imageTools = createImageTools(database, canvases, modelAccounts, modelApi, config.imageTools, options.now)
   const taskQueue = createDesignTasks(database, canvases, options.now, modelAccounts)
   const repositories = createRepositoryImport(database, canvases, taskQueue, config.integrations.key, options.fetchRepository)
   const automations = createAutomations(database, canvases, taskQueue, options.now)
@@ -1208,6 +1210,37 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return response.end(asset.bytes)
     }
 
+    const imageToolsRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/image-tools$/.exec(path)
+    if (imageToolsRoute && (post || method === 'GET')) {
+      if (!account || !token) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access canvas image tools.')
+      const id = imageToolsRoute[1]!
+      const canvas = canvases.getSummary(account.id, id)
+      if (canvas.role !== 'owner' && canvas.role !== 'edit') {
+        throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot manage canvas images.')
+      }
+      const access = { account: account.id, canvas: id, current: () => accounts.find(token)?.id === account.id }
+      const page = (matches?: { id: string, name: string, tags: string }[], query?: string) =>
+        html(response, imageToolsPage(account.name, canvas, listMedia(database, id), imageTools.settings(access), matches, query))
+      if (!post) return api ? json(response, 200, imageTools.settings(access)) : page()
+      const input = await readBody(request)
+      if (!api && typeof input.selection === 'string') [input.connection, input.model] = input.selection.split(':', 2)
+      const abort = new AbortController()
+      const cancel = () => abort.abort()
+      response.once('close', cancel)
+      try {
+        const operationSignal = options.shutdown ? AbortSignal.any([abort.signal, options.shutdown]) : abort.signal
+        const outcome = await imageTools.action(access, input, operationSignal)
+        if (api) return json(response, 'state' in outcome && outcome.state === 'pending' ? 202 : 200, outcome)
+        if ('icons' in outcome) return page(outcome.icons, String(input.query))
+        if (input.action === 'import' || input.action === 'generate' && 'state' in outcome && outcome.state === 'available') {
+          return redirect(response, '/canvas/' + id + '/media')
+        }
+        return redirect(response, '/canvas/' + id + '/image-tools')
+      } finally {
+        response.off('close', cancel)
+      }
+    }
+
     const mediaRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/media$/.exec(path)
     if (mediaRoute && (post || method === 'GET')) {
       if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access canvas media.')
@@ -1218,7 +1251,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         if (api) return json(response, 200, { media: entries })
         const frames = canvas.pages.flatMap(page => canvases.frames(account.id, id, page.id))
         return html(response, mediaPage(account.name, canvas, entries, frames.map(frame => canvases.frame(account.id, id, frame.id)),
-          assetImporter.enabled, renderer.enabled, website.enabled && renderer.enabled))
+          assetImporter.enabled, renderer.enabled, website.enabled && renderer.enabled, config.imageTools))
       }
       const contentType = request.headers['content-type'] ?? ''
       if (contentType.startsWith('multipart/form-data;')) {

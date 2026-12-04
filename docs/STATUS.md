@@ -1,5 +1,10 @@
 # Development status
 
+## 5 December 2026 · M5 canvas image tools
+
+- **AI-08 #51** adds a bundled icon catalog, explicitly authorized BYOK generation and PNG descriptions. The canvas limits requests and records recoverable outcomes. Scoped task leases expose descriptions only for attached images.
+- **Verification** the HTTP and MCP fixture exercised icon import, disabled mode, provider consent, text and image capabilities, submission replay, the rolling quota and lease denial. Live generation and vision requests require approved provider credentials and outbound access.
+
 ## 5 December 2026 · M5 repository work cards
 
 - **IO-05 #65** merged in PR #133 after both GitHub CI jobs passed. GitHub closed the issue.

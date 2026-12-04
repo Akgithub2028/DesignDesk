@@ -3,8 +3,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import { RequestError } from './http.js'
 
 export const modelProviders = {
-  openai: { label: 'OpenAI', models: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini'] },
-  anthropic: { label: 'Anthropic', models: ['claude-sonnet-4-20250514', 'claude-haiku-4-5-20251001'] },
+  openai: { label: 'OpenAI', models: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini'], imageModels: ['gpt-image-1'] },
+  anthropic: { label: 'Anthropic', models: ['claude-sonnet-4-20250514', 'claude-haiku-4-5-20251001'], imageModels: [] },
 } as const
 export type ModelProvider = keyof typeof modelProviders
 export type ModelChoice = { connection: string, model: string }
@@ -56,8 +56,12 @@ export function createModelAccounts(database: DatabaseSync, keyring: Keyring | u
       SELECT provider, model, input_tokens, output_tokens, created_at FROM model_usage
       WHERE account_id = ? ORDER BY created_at DESC LIMIT 20
     `).all(account) as { provider: ModelProvider, model: string, input_tokens: number | null, output_tokens: number | null, created_at: number }[]
-    return { enabled: Boolean(keyring), default: defaultChoice(account), accounts: accounts.map(({ catalog, ...entry }) =>
-      ({ ...entry, models: JSON.parse(catalog) as string[] })), usage }
+    return { enabled: Boolean(keyring), default: defaultChoice(account), accounts: accounts.map(({ catalog, ...entry }) => {
+      const discovered = JSON.parse(catalog) as string[]
+      const provider = modelProviders[entry.provider]
+      return { ...entry, models: provider.models.filter(model => discovered.includes(model)),
+        imageModels: provider.imageModels.filter(model => discovered.includes(model)) }
+    }), usage }
   }
 
   function credential(account: string, choice: ModelChoice): ModelCredential {
@@ -86,7 +90,8 @@ export function createModelAccounts(database: DatabaseSync, keyring: Keyring | u
     const choice = typeof fields.connection === 'string' && typeof fields.model === 'string'
       ? { connection: fields.connection, model: fields.model } : defaultChoice(account)
     if (!choice) throw unavailable()
-    credential(account, choice)
+    const record = credential(account, choice)
+    if (!(modelProviders[record.provider].models as readonly string[]).includes(choice.model)) throw unavailable()
     return choice
   }
 

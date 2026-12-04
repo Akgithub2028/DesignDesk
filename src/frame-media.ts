@@ -17,7 +17,7 @@ type Attachment = { font: string | null, image: string | null, x: number, y: num
 type Kind = 'font' | 'image'
 type MediaType = 'image/png' | 'image/svg+xml' | 'font/woff2'
 export const mediaExtension = { 'image/png': 'png', 'image/svg+xml': 'svg', 'font/woff2': 'woff2' } as const
-type Asset = { id: string, name: string, kind: Kind, width: number, height: number, mime: MediaType, bytes: Uint8Array }
+type Asset = { id: string, name: string, kind: Kind, width: number, height: number, mime: MediaType, bytes: Uint8Array, description: string | null }
 type Ticket = { id: string, account: string, now: number }
 
 function invalid(message: string) {
@@ -34,8 +34,9 @@ export function listMedia(database: DatabaseSync, canvas: string) {
     .all(canvas) as { id: string, name: string, kind: Kind, width: number, height: number, mime: MediaType, size: number }[]
 }
 
-const readMedia = `SELECT m.id, m.name, m.kind, m.width, m.height, m.mime, o.bytes
-  FROM canvas_media m JOIN media_objects o ON o.id = m.object_id WHERE m.canvas_id = ? AND m.id = ?`
+const readMedia = `SELECT m.id, m.name, m.kind, m.width, m.height, m.mime, o.bytes, d.description
+  FROM canvas_media m JOIN media_objects o ON o.id = m.object_id LEFT JOIN canvas_image_descriptions d ON d.asset_id = m.id
+  WHERE m.canvas_id = ? AND m.id = ?`
 
 export function getMedia(database: DatabaseSync, canvas: string, id: string) {
   const asset = database.prepare(readMedia).get(canvas, id) as Asset | undefined
