@@ -7,7 +7,59 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { readConfig } from '../src/config.js'
 import { openDatabase } from '../src/database.js'
+import { changeLayerDocument, frameLayers, layerBounds, layerOverlay } from '../src/layers.js'
 import { createApp } from '../src/server.js'
+
+test('typography preserves styled runs, graphemes and safe links across range and content edits', () => {
+  let document = changeLayerDocument('[]', { operation: 'add', kind: 'text', text: 'ABCDEF😀' })
+  const id = frameLayers(document)[0]!.id
+  const format = (start: number, end: number, fields: object) => {
+    document = changeLayerDocument(document, { operation: 'format', layer: id, start, end, ...fields })
+  }
+  format(0, 3, { bold: 'on' })
+  format(3, 6, { italic: 'on', runFill: '#234567' })
+  format(1, 5, { underline: 'on', link: 'https://example.test/design' })
+  let layer = frameLayers(document)[0]!
+  assert.equal(layer.kind, 'text')
+  assert.deepEqual(layer.runs, [
+    { text: 'A', style: { bold: true } },
+    { text: 'BC', style: { bold: true, underline: true, link: 'https://example.test/design' } },
+    { text: 'DE', style: { italic: true, fill: '#234567', underline: true, link: 'https://example.test/design' } },
+    { text: 'F', style: { italic: true, fill: '#234567' } },
+    { text: '😀', style: {} },
+  ])
+  assert.throws(() => format(6, 7, { bold: 'on' }), /complete characters/)
+  assert.throws(() => format(1, 3, { link: 'javascript:alert(1)' }), /HTTPS/)
+  format(1, 5, { linkMode: 'clear' })
+  document = changeLayerDocument(document, { operation: 'edit', layer: id, text: 'ABC<DE\nF😀',
+    font: 'monospace', alignment: 'center', list: 'numbered', rotation: 15, opacity: 0.6 })
+  layer = frameLayers(document)[0]!
+  assert.equal(layer.kind, 'text')
+  assert.equal(layer.runs?.map(run => run.text).join(''), layer.text)
+  assert.equal(layer.runs?.[1]?.style.bold, true)
+  assert.equal(layer.runs?.[2]?.style.italic, true)
+  assert.match(layerOverlay(document), /font-family="monospace"/)
+  assert.match(layerOverlay(document), /rotate\(15 /)
+  assert.match(layerOverlay(document), /&lt;/)
+  assert.match(layerOverlay(document), /2\. /)
+  assert.doesNotMatch(layerOverlay(document), /example\.test|javascript:/)
+})
+
+test('group flow wraps at a fixed width and preserves placed geometry when ungrouped', () => {
+  let document = '[]'
+  for (const x of [20, 80, 160]) {
+    document = changeLayerDocument(document, { operation: 'add', kind: 'rect', x, y: 15, width: 30, height: 20 })
+  }
+  document = changeLayerDocument(document, { operation: 'group', layers: frameLayers(document).map(layer => layer.id) })
+  const group = frameLayers(document)[0]!
+  document = changeLayerDocument(document, { operation: 'edit', layer: group.id, direction: 'row', gap: 5, padding: 10, wrap: 65 })
+  assert.deepEqual(layerBounds(document, false), [20, 15, 105, 80])
+  document = changeLayerDocument(document, { operation: 'ungroup', layer: group.id })
+  assert.deepEqual(frameLayers(document).map(layer => {
+    assert.equal(layer.kind, 'rect')
+    return [layer.x, layer.y]
+  }), [[30, 25], [65, 25], [30, 50]])
+})
 
 test('page writes are revision checked and canvas copies remain independent after source deletion', async t => {
   const folder = mkdtempSync(join(tmpdir(), 'designdesk-design-'))

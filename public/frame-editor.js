@@ -341,3 +341,11 @@ for (const form of document.querySelectorAll('[data-group-form]')) {
     form.elements.namedItem('layers').value = [...form.querySelectorAll('[data-group-layer]:checked')].map(input => input.value).join(',')
   })
 }
+
+for (const form of document.querySelectorAll('[data-format-form]')) {
+  const text = form.querySelector('[data-format-text]')
+  text.addEventListener('select', () => {
+    form.elements.namedItem('start').value = text.selectionStart
+    form.elements.namedItem('end').value = text.selectionEnd
+  })
+}

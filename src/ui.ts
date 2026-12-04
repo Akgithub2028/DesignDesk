@@ -393,28 +393,66 @@ function layerPanel(canvasId: string, document: string, scope: 'frame' | 'page',
     ${hidden}<input type="hidden" name="action" value="${action}">${content}</form>`
   const numberField = (key: string, title: string, value: number) =>
     `<label>${title}<input name="${key}" type="number" step="any" value="${value}" required></label>`
+  const select = (key: string, title: string, current: string, choices: [string, string][]) =>
+    `<label>${title}<select name="${key}">${choices.map(([value, label]) =>
+      `<option value="${value}"${value === current ? ' selected' : ''}>${label}</option>`).join('')}</select></label>`
+  const alignment: [string, string][] = [['start', 'Start'], ['center', 'Center'], ['end', 'End']]
+  const layerId = (layer: Layer) => `<input type="hidden" name="layer" value="${layer.id}">`
+  function rangeEditor(layer: Extract<Layer, { kind: 'text' }>) {
+    return form(`${layerId(layer)}<fieldset><legend>Format text range</legend>
+      <label>Choose text<textarea rows="3" readonly data-format-text>${escape(layer.text)}</textarea></label>
+      <div class="frame-geometry">${numberField('start', 'Range start', 0)}${numberField('end', 'Range end', layer.text.length)}</div>
+      <div class="frame-geometry">${[['bold', 'Bold'], ['italic', 'Italic'], ['underline', 'Underline']].map(([key, label]) =>
+        select(key!, label!, '', [['', 'Keep current'], ['on', 'On'], ['off', 'Off']])).join('')}</div>
+      <label>Range fill<input name="runFill" placeholder="Keep current"></label>
+      ${select('linkMode', 'Link action', '', [['', 'Keep current'], ['set', 'Set link'], ['clear', 'Remove link']])}
+      <label>Link destination<input name="link" placeholder="https://example.com" maxlength="2048"></label>
+      <button name="operation" value="format">Apply formatting</button>
+      </fieldset>`, ' data-format-form')
+  }
+  function inspect(layer: Layer) {
+    if (layer.kind === 'group') return `<p>${layer.children.length} layers · ${layer.flow?.direction ?? 'free'} layout</p>`
+    return `<p>Position ${layer.x}, ${layer.y} · ${layer.rotation ?? 0}°</p>
+      ${layer.kind === 'text' ? `<p>${escape(layer.text)}</p>` : ''}`
+  }
   function list(nodes: Layer[]): string {
     return `<ul class="layer-list">${nodes.map(layer => `<li><details><summary>${escape(layer.name)} · ${layer.kind}</summary>
-      ${editable ? form(`<input type="hidden" name="layer" value="${layer.id}">
+      ${editable ? form(`${layerId(layer)}
         <label>Layer name<input name="name" value="${escape(layer.name)}" maxlength="120" required></label>
         ${layer.kind !== 'group' ? `<div class="frame-geometry">
           ${numberField('x', 'Layer X', layer.x)}${numberField('y', 'Layer Y', layer.y)}
+          ${numberField('rotation', 'Rotation (degrees)', layer.rotation ?? 0)}
+          ${numberField('opacity', 'Opacity (0 to 1)', layer.opacity ?? 1)}
           <label>Layer fill<input name="fill" value="${layer.fill}" required></label>
+          <label>Layer stroke<input name="stroke" value="${layer.stroke ?? 'none'}" required></label>
+          ${numberField('strokeWidth', 'Stroke width', layer.strokeWidth ?? 2)}
           ${layer.kind === 'rect' || layer.kind === 'ellipse'
             ? numberField('width', 'Layer width', layer.width) + numberField('height', 'Layer height', layer.height)
-            : ''}</div>` : ''}
+            : ''}${layer.kind === 'rect' ? numberField('radius', 'Corner radius', layer.radius ?? 0) : ''}</div>` :
+          `<div class="frame-geometry">
+            ${select('direction', 'Group layout', layer.flow?.direction ?? 'free', [['free', 'Free position'], ['row', 'Row'], ['column', 'Column']])}
+            ${numberField('gap', 'Group gap', layer.flow?.gap ?? 8)}
+            ${numberField('padding', 'Group padding', layer.flow?.padding ?? 0)}
+            ${numberField('wrap', 'Wrap after pixels (0 for no wrap)', layer.flow?.wrap ?? 0)}
+            ${select('align', 'Group alignment', layer.flow?.align ?? 'start', alignment)}
+          </div>`}
         ${layer.kind === 'path' ? `<label>Path points<textarea name="points" rows="4" required>${layer.points.map(point => point.join(',')).join('\n')}</textarea></label>
-          <label>Path stroke<input name="stroke" value="${layer.stroke}" required></label>
           <label>Path closure<select name="closed"><option value="off">Open</option><option value="on"${layer.closed ? ' selected' : ''}>Closed</option></select></label>` : ''}
         ${layer.kind === 'text' ? `<label>Layer text<textarea name="text" maxlength="2000">${escape(layer.text)}</textarea></label>
-          ${numberField('size', 'Text size', layer.size)}` : ''}
+          <div class="frame-geometry">${numberField('size', 'Text size', layer.size)}
+          ${select('font', 'Typeface', layer.font ?? 'sans-serif', [['sans-serif', 'Sans serif'], ['serif', 'Serif'], ['monospace', 'Monospace']])}
+          ${select('alignment', 'Text alignment', layer.alignment ?? 'start', alignment)}
+          ${select('list', 'Text list', layer.list ?? 'none', [['none', 'None'], ['bulleted', 'Bulleted'], ['numbered', 'Numbered']])}</div>` : ''}
         <div class="page-order">
           <button name="operation" value="edit">Save layer</button>
           <button name="operation" value="raise" formnovalidate>Bring forward</button>
           <button name="operation" value="lower" formnovalidate>Send backward</button>
           ${layer.kind === 'group' ? '<button name="operation" value="ungroup">Ungroup</button>' : ''}
           <button name="operation" value="delete" formnovalidate>Delete layer</button>
-        </div>`) : ''}
+        </div>`) : inspect(layer)}
+      ${editable && layer.kind === 'text' && layer.text.length ? rangeEditor(layer) : ''}
+      ${layer.kind === 'text' ? (layer.runs ?? []).filter(run => run.style.link).map(run =>
+        `<p><a href="${escape(run.style.link!)}" target="_blank" rel="noopener noreferrer">${escape(run.text)}</a></p>`).join('') : ''}
       ${layer.kind === 'group' ? list(layer.children) : ''}
     </details></li>`).join('')}</ul>`
   }

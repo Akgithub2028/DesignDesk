@@ -137,3 +137,5 @@ AC-CAN-03 has independent HTTP and Chromium evidence for local zoom and pan, opt
 AC-CAN-04 now has independent Chromium evidence for drawing, moving, resizing, rotating, cancelling, fitting a saved design and rejecting stale gesture writes. HTTP fixtures verify that the separate measuring document allows only its nonce-bound script within an opaque sandbox and that ordinary previews remain script-free. Stream ownership is still tracked with COL-02.
 
 AC-CAN-05 has independent HTTP and Chromium evidence for clipped and cancelled pointer drawing, frame-local paths reopened and edited, undo, mixed grouping, and preserving or remapping content through movement and copies. Standalone page graphics also support reversible edits and enclosure into a frame.
+
+AC-CAN-06 has independent Node and Chromium evidence for formatting across mixed runs, grapheme-safe text edits, HTTPS links, group layout across reload and undo, and stale rejection after deleting a selected layer. CAN-07 tracks the shared ancestor-lock validation.
