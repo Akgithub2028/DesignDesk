@@ -4,9 +4,30 @@ The current development path uses Node.js 24 and a persistent SQLite file. Insta
 
 Production configuration requires a canonical HTTPS `APP_ORIGIN`, a persistent database path and TLS termination in a trusted proxy. Keep SQLite off ephemeral filesystems and use a single service instance. Use the backup and restore procedure below before migrating. A rollback after schema changes needs a compatible binary or a verified snapshot. Production traffic gates remain unverified.
 
-A production design may put the browser tier on Vercel and route HTTPS to separate long-lived API/realtime and rendering/worker services. Budget for compute runtime, database storage and backups, object storage and egress, email delivery, model usage and render capacity. Exact costs depend on deployment region and load. There is no provisioned paid infrastructure. Multi-instance service, private asset delivery and isolated rendering require additional engineering and test evidence.
+## Free production target
 
-`vercel.json` disables deployments triggered by Git commits. Delivery stays manual pending an approved release and a verified production configuration.
+Launch a small, single-instance pilot with one persistent Linux host, Caddy for public HTTPS and SSE, one Node process, and SQLite on local durable storage. Build from a reviewed commit using the pinned Node version and lockfile. Proxy and application logs must omit request URLs and bodies that can carry private design data, share tokens or account proofs. Keep the backend port private. Keep the same origin for the browser, API and events.
+
+Use an existing always-on host with a reachable HTTPS endpoint and already-covered network and disk, or evaluate Oracle Cloud Always Free compute and eligible persistent storage in the account's home region. Verify availability, current terms and line-item eligibility for compute, disk, address and traffic before provisioning. Free capacity and continued availability are conditional. Idle reclaim or host loss can interrupt service. Keep an independent encrypted backup on operator-controlled storage already available at no additional charge. Do not depend on introductory credits, paid upgrades, paid DNS or an automatic paid fallback. A public hostname must already be available at no additional cost for the $0 launch to hold.
+
+| Cost area | Free launch choice | When the allowance is unavailable |
+| --- | --- | --- |
+| Compute and HTTPS | One eligible VM or existing host, Caddy and automated certificates | Pause public provisioning until an eligible host and hostname are available |
+| Database and assets | SQLite, private local disk, bounded uploads when shipped | Stop new ingestion before disk exhaustion and preserve existing reads and backups |
+| Backup | Existing independent private storage with operator-controlled encryption and bounded retention | Hold release until a replacement-host restore has been proven |
+| Email | Existing authorized relay within its available quota. Keep public signup closed until verification and recovery pass | Disable new registration and email-dependent functions. Existing sessions and eligible sign-in continue |
+| AI | Requester's own OpenAI or Anthropic API account. Optional user-run Codex or Claude clients use their own authorized access | Leave AI unavailable until the requester connects an eligible route. Manual editing remains available |
+| Observability and jobs | Bounded host logs and local probes. SQLite-backed jobs and an isolated renderer as features ship | Restrict admission before saturation and defer optional workloads |
+
+Use the [Oracle Always Free resource documentation](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) and [Vercel Hobby terms](https://vercel.com/docs/plans/hobby) at deployment approval. Keep Vercel Git deployments disabled. Reconsider static hosting separately if the plan and terms suit the product.
+
+### Pilot release gates
+
+- Verify HTTPS, canonical origin, session cookies, authorization and SSE through the public endpoint. Test reconnect, access revocation and interrupted writes against the collaboration fixtures.
+- Take an encrypted off-host snapshot at least daily and before migration, and retain seven daily copies within the approved storage budget. Target at most 24 hours of data loss and a two-hour restore for the pilot. Measure both on a distinct target before launch. Include private asset and key recovery when those features are enabled.
+- Start with an invite-sized workload. Record peak disk space including backup staging, process memory, database contention, SSE connection counts and latency under representative editor load. Establish warning and admission limits against the host's real quotas. Pause expansion when the host or continuity targets cannot be met.
+- Verify a mail path for initial account setup, registration and recovery before admitting public traffic. The baseline deployment stays closed to new signups.
+- Review publication with the owner after the license, security and production gates. No hosting account, hostname, relay, off-host store or provider credential is provisioned by the repository.
 
 ## Account email
 

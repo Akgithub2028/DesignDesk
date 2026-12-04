@@ -1,5 +1,12 @@
 # Development status
 
+## 4 December 2026 · Free production architecture
+
+- **#8 / OPS-01 #10, OPS-02 #49 and OPS-03 #74** select a single Linux host with persistent SQLite and Caddy HTTPS. Oracle Always Free is a candidate pending region, capacity and current terms verification. The release requires measured recovery from independent encrypted backups. Host provisioning and production validation are pending.
+- **COL-02 #26** retains the HTTP and SSE revision design. Draft PR #96 already carries revision snapshots, receipts and presence. Keep that implementation on its existing branch and qualify the deployment transport against it before public release.
+- **AI-01 #41 through AI-07 #45** adopt user-owned API credentials for free-tier hosted AI, with scoped tools and explicit bounded runs. The runner, credential storage and provider integration are planned. Paid entitlements (WSP-03 #71) and the subscription worker pilot (AI-06 #72) are deferred.
+- **Next** validate the production package and record its checks here. GitHub Projects returned a permission error, so repository issues and tracker files carry the current evidence.
+
 ## 4 December 2026 · Revision-aware undo
 
 - **M3 merges** typography and selection [PR #94](https://github.com/Akgithub2028/DesignDesk/pull/94), including [PR #93](https://github.com/Akgithub2028/DesignDesk/pull/93), reached `main` and passed the [main checks](https://github.com/Akgithub2028/DesignDesk/actions/runs/47243423182). CAN-06 #23 and CAN-07 #24 closed.
