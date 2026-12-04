@@ -2,11 +2,13 @@ import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-m
 import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
 import { createAgentOAuth } from './agent-oauth.js'
 import { createDesignTasks } from './design-tasks.js'
-import { agentConnectionsPage, agentConsentPage, designSkillsPage, designTasksPage, modelAccountsPage } from './ui.js'
+import { agentConnectionsPage, agentConsentPage, designSkillsPage, designTasksPage, modelAccountsPage, webhooksPage } from './ui.js'
 import { editTaskSkill, taskSkills } from './task-context.js'
 import { createModelAccounts, modelProvider, providerKey } from './model-accounts.js'
 import { createModelProvider } from './model-provider.js'
 import { createHostedDesignWorker } from './hosted-design-worker.js'
+import { createWebhooks } from './webhooks.js'
+import type { DeliverWebhook } from './webhooks.js'
 import { getMedia, issueMediaTicket, listMedia, mediaExtension, mediaUploadLimit, removeMedia, renderMedia, saveMedia, setFrameMedia } from './frame-media.js'
 import { createAssetImporter } from './asset-import.js'
 import type { DownloadAsset } from './asset-import.js'
@@ -110,6 +112,7 @@ function html(response: ServerResponse, text: string, status = 200) {
 export function createApp(database: DatabaseSync, config: Config, options: {
   sendVerification?: SendVerificationMail, sendPasswordReset?: SendVerificationMail, sendEmailChange?: SendVerificationMail, now?: () => number, fetchIdentityProvider?: CustomFetch,
   shutdown?: AbortSignal, sendDigest?: SendDigest, downloadAsset?: DownloadAsset, fetchModelProvider?: typeof fetch,
+  deliverWebhook?: DeliverWebhook,
 } = {}) {
   const nativeAuth = createNativeAuth(database, options.now)
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
@@ -208,7 +211,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const taskQueue = createDesignTasks(database, canvases, options.now, modelAccounts)
   const hostedWorker = createHostedDesignWorker(database, taskQueue, modelAccounts, modelApi, options.now, options.shutdown)
   let activeModelChecks = 0
-  const agentTools = createAgentTools(database, canvases, taskQueue, options.now)
+  const webhooks = createWebhooks(database, canvases, config.webhookHosts, config.webhookKey, options.now, options.deliverWebhook, options.shutdown)
+  const agentTools = createAgentTools(database, canvases, taskQueue, options.now, webhooks)
   const agentOAuth = createAgentOAuth(database, canvases, () => config.origin, config.agentOAuthClients, options.now)
   function canReadCanvas(actor: string, id: string) {
     try {
@@ -831,6 +835,24 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return html(response, designTasksPage(account.name, canvas, tasks, shared, listMedia(database, id),
         editable ? taskSkills(database, id, account.id) : [],
         references, editable ? modelAccounts.list(account.id) : undefined, { comment, frame: selectedFrame?.id, page: selectedPage?.id }))
+    }
+
+    const webhookRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/webhooks$/.exec(path)
+    if (webhookRoute && (post || method === 'GET')) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage webhooks.')
+      const id = webhookRoute[1]!
+      const canvas = canvases.getSummary(account.id, id)
+      if (post) {
+        const fields = await readBody(request)
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const events = Object.keys(fields).filter(key => key.startsWith('event:')).map(key => key.slice(6))
+        const result = webhooks.manage(account.id, id, api ? fields : { ...fields, events })
+        if (api) return json(response, fields.action === 'create' ? 201 : 200, result)
+        if (!result.secret) return redirect(response, '/canvas/' + id + '/webhooks')
+        return html(response, webhooksPage(account.name, canvas, webhooks.list(account.id, id), result.secret))
+      }
+      const settings = webhooks.list(account.id, id)
+      return api ? json(response, 200, settings) : html(response, webhooksPage(account.name, canvas, settings))
     }
 
     const agentRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/agent-connections$/.exec(path)
@@ -1595,6 +1617,16 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     server.once('close', () => {
       clearInterval(timer)
       hostedWorker.stop()
+    })
+  }
+  if (webhooks.enabled) {
+    const timer = setInterval(() => void webhooks.flush().catch(() => {
+      console.error(JSON.stringify({ event: 'webhook_flush_failed' }))
+    }), 1_000)
+    timer.unref()
+    server.once('close', () => {
+      clearInterval(timer)
+      webhooks.stop()
     })
   }
   return server

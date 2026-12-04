@@ -513,6 +513,79 @@ const migrations = [
     PRIMARY KEY(requester_id, canvas_id, request_id)
   ) STRICT;
   CREATE INDEX design_task_receipt_expiry ON design_task_receipts(expires_at);`,
+  `ALTER TABLE agent_grants ADD COLUMN allow_webhooks INTEGER NOT NULL DEFAULT 0 CHECK(allow_webhooks IN (0, 1));
+  CREATE TABLE webhook_subscriptions (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    grant_id TEXT REFERENCES agent_grants(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    event_types TEXT NOT NULL CHECK(json_valid(event_types)),
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1)),
+    nonce TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0,
+    dropped INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE INDEX webhook_subscriptions_canvas ON webhook_subscriptions(canvas_id, enabled);
+  CREATE TABLE webhook_events (
+    id TEXT PRIMARY KEY,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    body TEXT NOT NULL CHECK(json_valid(body)),
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE webhook_deliveries (
+    id TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL REFERENCES webhook_events(id) ON DELETE CASCADE,
+    subscription_id TEXT NOT NULL REFERENCES webhook_subscriptions(id) ON DELETE CASCADE,
+    state TEXT NOT NULL DEFAULT 'queued'
+      CHECK(state IN ('queued', 'delivering', 'retrying', 'delivered', 'failed', 'cancelled')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    due_at INTEGER NOT NULL DEFAULT 0,
+    status INTEGER,
+    error TEXT,
+    UNIQUE(event_id, subscription_id)
+  ) STRICT;
+  CREATE INDEX webhook_deliveries_due ON webhook_deliveries(state, due_at);
+  CREATE INDEX webhook_deliveries_subscription ON webhook_deliveries(subscription_id, state);
+  CREATE TRIGGER webhook_event_fanout AFTER INSERT ON webhook_events WHEN NEW.kind <> 'test' BEGIN
+    UPDATE webhook_subscriptions SET dropped = dropped + 1
+      WHERE canvas_id = NEW.canvas_id AND enabled = 1 AND (NEW.account_id IS NULL OR account_id = NEW.account_id)
+      AND EXISTS (SELECT 1 FROM json_each(webhook_subscriptions.event_types) WHERE value = NEW.kind)
+      AND (SELECT count(*) FROM webhook_deliveries d
+        WHERE d.subscription_id = webhook_subscriptions.id AND d.state IN ('queued', 'retrying', 'delivering')) >= 50;
+    INSERT INTO webhook_deliveries (id, event_id, subscription_id)
+      SELECT lower(hex(randomblob(16))), NEW.id, s.id FROM webhook_subscriptions s
+      WHERE s.canvas_id = NEW.canvas_id AND s.enabled = 1 AND (NEW.account_id IS NULL OR s.account_id = NEW.account_id)
+      AND EXISTS (SELECT 1 FROM json_each(s.event_types) WHERE value = NEW.kind)
+      AND (SELECT count(*) FROM webhook_deliveries d
+        WHERE d.subscription_id = s.id AND d.state IN ('queued', 'retrying', 'delivering')) < 50;
+    DELETE FROM webhook_events WHERE id = NEW.id AND NOT EXISTS (SELECT 1 FROM webhook_deliveries WHERE event_id = NEW.id);
+  END;
+  CREATE TRIGGER webhook_comment_posted AFTER INSERT ON canvas_comments
+  WHEN EXISTS (SELECT 1 FROM webhook_subscriptions WHERE canvas_id = NEW.canvas_id AND enabled = 1) BEGIN
+    INSERT INTO webhook_events VALUES (lower(hex(randomblob(16))), NEW.canvas_id, NULL,
+      CASE WHEN NEW.parent_id IS NULL THEN 'comment.created' ELSE 'comment.replied' END,
+      json_object('comment', NEW.id, 'thread', coalesce(NEW.parent_id, NEW.id)), NEW.created_at);
+  END;
+  CREATE TRIGGER webhook_comment_resolved AFTER UPDATE OF resolved ON canvas_comments
+  WHEN OLD.resolved = 0 AND NEW.resolved = 1
+    AND EXISTS (SELECT 1 FROM webhook_subscriptions WHERE canvas_id = NEW.canvas_id AND enabled = 1) BEGIN
+    INSERT INTO webhook_events VALUES (lower(hex(randomblob(16))), NEW.canvas_id, NULL, 'comment.resolved',
+      json_object('thread', NEW.id), cast(unixepoch('subsec') * 1000 AS INTEGER));
+  END;
+  CREATE TRIGGER webhook_frame_created AFTER INSERT ON frames
+  WHEN NEW.hidden = 0 AND EXISTS (SELECT 1 FROM webhook_subscriptions WHERE canvas_id = NEW.canvas_id AND enabled = 1) BEGIN
+    INSERT INTO webhook_events VALUES (lower(hex(randomblob(16))), NEW.canvas_id, NULL, 'frame.created',
+      json_object('frame', NEW.id, 'page', NEW.page_id), cast(unixepoch('subsec') * 1000 AS INTEGER));
+  END;
+  CREATE TRIGGER webhook_task_finished AFTER UPDATE OF state ON design_tasks
+  WHEN OLD.state <> NEW.state AND NEW.state IN ('completed', 'failed')
+    AND EXISTS (SELECT 1 FROM webhook_subscriptions WHERE canvas_id = NEW.canvas_id AND enabled = 1) BEGIN
+    INSERT INTO webhook_events VALUES (lower(hex(randomblob(16))), NEW.canvas_id, NEW.requester_id, 'task.' || NEW.state,
+      json_object('task', NEW.id), NEW.updated_at);
+  END;`,
 ]
 
 export function openDatabase(path: string) {

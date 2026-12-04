@@ -95,6 +95,8 @@ export function readConfig(values: NodeJS.ProcessEnv) {
       throw new Error('ASSET_IMPORT_USE_PROXY requires a trusted HTTP(S) proxy origin.')
     }
   }
+  const webhookKey = values.WEBHOOK_SIGNING_KEY
+  if (webhookKey && !/^[a-f0-9]{64}$/i.test(webhookKey)) throw new Error('WEBHOOK_SIGNING_KEY requires a 32-byte hexadecimal key.')
 
   return {
     mail,
@@ -108,6 +110,8 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     assetImportHosts: readAssetHosts(values.ASSET_IMPORT_HOSTS),
     assetImportProxy,
     modelKeyring: readModelKeyring(values.MODEL_KEYRING),
+    webhookHosts: readAssetHosts(values.WEBHOOK_HOSTS, 'WEBHOOK_HOSTS'),
+    webhookKey: webhookKey ? Buffer.from(webhookKey, 'hex') : undefined,
     renderSpool,
     passwordSignup,
     signupDomains: new Set((values.SIGNUP_DOMAINS ?? '').toLowerCase().split(',')
