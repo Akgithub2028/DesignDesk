@@ -239,3 +239,9 @@ The CLI writes a JSON result on stdout or a JSON error on stderr. Device login p
 `GET /api/v1/integrations` lists configured providers, connected account metadata and currently available actions. `POST` with `{action:"connect", provider:"github"}` or `provider:"linear"` returns the browser consent destination. Complete consent using the same signed-in browser session. The callback is single-use and expires after five minutes.
 
 `GET /api/v1/integrations/:provider/profile` verifies and returns the current provider profile. `POST /api/v1/integrations` with `{action:"disconnect", provider}` deletes the local credential and disables provider actions for that account. Callback codes and access tokens are not returned by the API.
+
+## Repository screen import
+
+An authenticated canvas editor can use `GET /api/v1/canvas/:id/repository-import` to list their repository grants and recent sketch cards. Use `POST` with `action:"connect"`, an exact `owner/repository` name and a read-only GitHub fine-grained token. Grant the token repository metadata and Contents read access only for intended repositories. DesignDesk encrypts it with `INTEGRATION_KEY`.
+
+Use `action:"browse"` with a grant `id` and relative directory `path`. The response pins the default branch to a commit. `action:"queue"` takes the grant, selected source `path`, `commit` from browse, destination `page`, submission UUID `requestId` and optional sketch `brief`. DesignDesk verifies the actual repository ID and regular Git blob at the pinned path. A moved branch requires browsing again. The task stores the selection and commit, rather than copying private source into the brief. `action:"guidance"` proposes explicit source colors for review. `action:"disconnect"` revokes local access through the grant.

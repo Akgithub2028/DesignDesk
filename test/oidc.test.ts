@@ -229,3 +229,82 @@ test('provider consent stays bound to the initiating account, browser session an
   assert.equal((await request(linear + await start('linear'), alice)).status, 303)
   assert.equal((await (await request(route + '/linear/profile', alice)).json()).profile.workspace, 'Fixture team')
 })
+
+test('repository import pins authorized files and stops when the selected repository grant disappears', async t => {
+  const config = readConfig({ INTEGRATION_KEY: 'b'.repeat(64) })
+  const database = openDatabase(':memory:')
+  const source = 'export const Screen = () => <section style={{color: "#123456"}}>private source content</section>'
+  let commit = 'a'.repeat(40)
+  const tree = 'b'.repeat(40), blob = 'c'.repeat(40)
+  let granted = true
+  const server = createApp(database, config, { fetchRepository: async (input, init) => {
+    const url = new URL(String(input))
+    assert.equal(url.origin, 'https://api.github.com')
+    assert.equal(init?.redirect, 'error')
+    const repository = '/repos/fixture/screens'
+    if (!granted || !url.pathname.startsWith(repository)) return Response.json({}, { status: 404 })
+    switch (url.pathname.slice(repository.length)) {
+      case '': return Response.json({ full_name: 'fixture/screens', id: 123, default_branch: 'main' })
+      case '/git/ref/heads/main': return Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha: commit } })
+      case '/contents/':
+        assert.equal(url.searchParams.get('ref'), commit)
+        return Response.json([
+          { name: 'Screen.tsx', path: 'Screen.tsx', type: 'file' },
+          { name: '.hidden.tsx', path: '.hidden.tsx', type: 'file' },
+          { name: 'Outside.tsx', path: '../Outside.tsx', type: 'file' },
+        ])
+      case '/git/commits/' + commit: return Response.json({ sha: commit, tree: { sha: tree } })
+      case '/git/trees/' + tree: return Response.json({ tree: [
+        { path: 'Screen.tsx', mode: '100644', type: 'blob', size: Buffer.byteLength(source), sha: blob },
+        { path: 'Symlink.tsx', mode: '120000', type: 'blob', size: 10, sha: blob },
+      ] })
+      case '/git/blobs/' + blob:
+        return Response.json({ sha: blob, size: Buffer.byteLength(source), encoding: 'base64', content: Buffer.from(source).toString('base64') })
+      default: throw new Error('Unexpected fixture request')
+    }
+  } })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  config.origin = new URL('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  })
+  const request = (path: string, cookie: string, body?: object) => fetch(config.origin.origin + path, {
+    method: body ? 'POST' : 'GET', redirect: 'manual', headers: { cookie, origin: config.origin.origin, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  const registration = await request('/register', '', { email: 'repository-fixture@example.test', name: 'Repo editor', password: 'Repository fixture passphrase' })
+  const cookie = registration.headers.getSetCookie()[0]!.split(';')[0]!
+  const { canvas } = await (await request('/api/v1/canvas', cookie, { title: 'Repository lifecycle' })).json()
+  const { canvas: other } = await (await request('/api/v1/canvas', cookie, { title: 'Other' })).json()
+  const path = '/api/v1/canvas/' + canvas.id, route = path + '/repository-import'
+  const token = 'github_pat_' + 'fixture'.repeat(5)
+  const settings = { action: 'connect', token, repository: 'fixture/screens' }
+  assert.equal((await request(route, cookie, { ...settings, repository: 'fixture/private' })).status, 404)
+  const response = await request(route, cookie, settings)
+  assert.equal(response.status, 200)
+  const { id } = await response.json()
+  assert.doesNotMatch(await (await request(route, cookie)).text(), new RegExp(token))
+  assert.equal((await request('/api/v1/canvas/' + other.id + '/repository-import', cookie, { action: 'browse', id })).status, 404)
+  const browse = await request(route, cookie, { id, action: 'browse' })
+  assert.equal(browse.status, 200)
+  assert.deepEqual((await browse.json()).entries.map((entry: { name: string }) => entry.name), ['Screen.tsx'])
+  const selection = { id, path: 'Screen.tsx', commit, page: canvas.pages[0].id, requestId: '12345678-1234-4234-8234-123456789abc' }
+  assert.equal((await request(route, cookie, { ...selection, path: 'Symlink.tsx', action: 'queue' })).status, 404)
+  assert.equal((await request(route, cookie, { ...selection, action: 'guidance' })).status, 200)
+  const queued = await request(route, cookie, { ...selection, action: 'queue' })
+  assert.equal(queued.status, 201)
+  const { task } = await queued.json()
+  assert.equal((await (await request(route, cookie, { ...selection, action: 'queue' })).json()).task, task)
+  const brief = String(database.prepare('SELECT brief FROM design_tasks WHERE id = ?').get(task)?.brief)
+  assert.match(brief, /Screen.tsx/)
+  assert.doesNotMatch(brief, /private source content|github_pat_/)
+  assert.equal(database.prepare('SELECT commit_sha FROM repository_cards WHERE task_id = ?').get(task)?.commit_sha, commit)
+  commit = 'd'.repeat(40)
+  assert.equal((await request(route, cookie, { ...selection, action: 'queue' })).status, 409)
+  granted = false
+  assert.equal((await request(route, cookie, { ...selection, action: 'queue', commit })).status, 404)
+  assert.equal(database.prepare('SELECT count(*) AS n FROM design_tasks').get()?.n, 1)
+})

@@ -4,6 +4,7 @@ import type { taskSkills } from './task-context.js'
 import { modelProviders } from './model-accounts.js'
 import type { createModelAccounts } from './model-accounts.js'
 import type { createIntegrations } from './integrations.js'
+import type { createRepositoryImport } from './repository-import.js'
 import type { createDesignTasks } from './design-tasks.js'
 import type { memoryHistory, readMemory } from './design-memory.js'
 import type { listMedia } from './frame-media.js'
@@ -1171,7 +1172,7 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
   shared: ReturnType<ReturnType<typeof createDesignTasks>['sharedProgress']>, media: ReturnType<typeof listMedia>,
   skills: ReturnType<typeof taskSkills>, references: FrameSummary[],
   models: ReturnType<ReturnType<typeof createModelAccounts>['list']> | undefined,
-  intake: { comment?: ReturnType<typeof taskComment>, page?: string, frame?: string, localRunners?: number }) {
+  intake: { comment?: ReturnType<typeof taskComment>, page?: string, frame?: string, localRunners?: number, repositoryImport?: boolean }) {
   const path = '/canvas/' + canvas.id + '/design-tasks'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const images = media.filter(item => item.kind === 'image')
@@ -1184,6 +1185,7 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
       src="${path}/${id}/preview?attempt=${saved.attempt}&amp;slot=${saved.slot}&amp;sequence=${saved.sequence}"></iframe>`
   return shell('Design tasks', name, `<main id="main" class="gallery">
     <h1>Design tasks</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
+    ${editable && intake.repositoryImport ? `<a href="/canvas/${canvas.id}/repository-import">Import repository screens</a>` : ''}
     ${editable ? `<p>${intake.localRunners ? `${intake.localRunners} local runner${intake.localRunners === 1 ? ' is' : 's are'} online.`
       : 'No local runner has checked in. Local tasks stay queued until a worker claims them.'} <a href="/canvas/${canvas.id}/agent-connections">Manage agent access</a>.</p>
       <form class="canvas-access" method="post" action="${path}">
@@ -1330,6 +1332,34 @@ export function mediaPage(name: string, canvas: Canvas & { pages: Page[] }, medi
       <a href="/canvas/${canvas.id}/frames/${frame.id}/preview?export=1">Export HTML</a>
     </details>`}).join('') : ''}
   </main>`)
+}
+
+export function repositoryImportPage(name: string, canvas: Canvas & { pages: Page[] }, state: ReturnType<ReturnType<typeof createRepositoryImport>['list']>,
+  browser?: { id: string, repository: string, path: string, commit: string, entries: { name: string, path: string, type: string }[] }) {
+  const path = `/canvas/${canvas.id}/repository-import`
+  const hidden = (key: string, value: string) => `<input type="hidden" name="${key}" value="${escape(value)}">`
+  const browse = (id: string, directory: string, label: string) => `<form method="post" action="${path}">${hidden('id', id)}${hidden('path', directory)}
+    <button name="action" value="browse">${escape(label)}</button></form>`
+  return shell('Repository screens', name, `<main id="main" class="gallery"><h1>Repository screens</h1>
+    <a href="/canvas/${canvas.id}/design-tasks">Design tasks</a>
+    ${state.enabled ? `<form class="canvas-access" method="post" action="${path}">
+      <label>GitHub repository<input name="repository" required placeholder="owner/repository"></label>
+      <label>Fine-grained read token<input name="token" type="password" required autocomplete="off" spellcheck="false"></label>
+      <button name="action" value="connect">Connect repository</button></form>` : '<p>Repository import is unavailable on this instance.</p>'}
+    ${state.grants.map(item => `<section class="canvas-access"><h2>${escape(item.repository)}</h2>${browse(item.id, '', 'Browse source')}
+      <form method="post" action="${path}">${hidden('id', item.id)}<button name="action" value="disconnect">Disconnect</button></form></section>`).join('')}
+    ${browser ? `<section class="canvas-access"><h2>${escape(browser.repository + (browser.path ? '/' + browser.path : ''))}</h2>
+      ${browser.path ? browse(browser.id, browser.path.split('/').slice(0, -1).join('/'), 'Up one directory') : ''}
+      ${browser.entries.map(entry => entry.type === 'dir' ? browse(browser.id, entry.path, entry.name) : `<details><summary>${escape(entry.name)}</summary>
+        <form method="post" action="${path}">${hidden('id', browser.id)}${hidden('path', entry.path)}${hidden('commit', browser.commit)}
+          ${hidden('requestId', randomUUID())}<label>Destination page<select name="page" required>${canvas.pages.map(page =>
+            `<option value="${page.id}">${escape(page.title)}</option>`).join('')}</select></label>
+          <label>Sketch brief<textarea name="brief" maxlength="4000"></textarea></label>
+          <button name="action" value="queue">Queue a sketch</button><button name="action" value="guidance" formnovalidate>Propose source colors</button>
+        </form></details>`).join('') || '<p>No supported source files in this directory.</p>'}</section>` : ''}
+    ${state.cards.length ? `<section class="canvas-access"><h2>Queued sketches</h2><ul>${state.cards.map(card =>
+      `<li>${escape(card.repository + '/' + card.path)} · ${escape(card.state)}</li>`).join('')}</ul></section>` : ''}
+    </main>`)
 }
 
 export function automationsPage(name: string, canvas: Canvas & { pages: Page[] }, workflows: ReturnType<ReturnType<typeof createAutomations>['list']>) {

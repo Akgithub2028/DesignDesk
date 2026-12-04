@@ -687,6 +687,23 @@ const migrations = [
     expires_at INTEGER,
     UNIQUE(account_id, provider)
   ) STRICT;`,
+  `CREATE TABLE repository_grants (
+    id TEXT PRIMARY KEY,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    repository TEXT NOT NULL,
+    remote_id INTEGER NOT NULL,
+    credential BLOB NOT NULL,
+    UNIQUE(canvas_id, account_id, repository)
+  ) STRICT;
+  CREATE TABLE repository_cards (
+    task_id TEXT PRIMARY KEY REFERENCES design_tasks(id) ON DELETE CASCADE,
+    grant_id TEXT REFERENCES repository_grants(id) ON DELETE SET NULL,
+    repository TEXT NOT NULL,
+    commit_sha TEXT NOT NULL,
+    path TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX repository_cards_grant ON repository_cards(grant_id);`,
 ]
 
 export function writeTransaction<T>(database: DatabaseSync, work: () => T) {
