@@ -1,0 +1,10 @@
+:root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
+body { margin: 0; min-width: 315px; }
+main { padding: 16px; }
+h1 { font-size: 1.2rem; margin: 0 0 12px; }
+form { display: grid; gap: 9px; }
+label { display: grid; gap: 3px; }
+input, button { font: inherit; padding: 6px 8px; }
+pre { margin: 8px 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.note { opacity: .8; }
+#status:empty { display: none; }

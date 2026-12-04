@@ -33,7 +33,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 | [CAN-09](FEATURE_INVENTORY.md#can-09-frame-history-restore-and-replay) | P1 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-03, WF-10 | AC-CAN-09 | Static |
 | [CLI-01](FEATURE_INVENTORY.md#cli-01-shell-client-and-conditional-file-synchronization) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-10, WF-15 | AC-CLI-01 | C7 (server contract only) |
 | [CLI-02](FEATURE_INVENTORY.md#cli-02-desktop-shell-and-editor-connectors) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-15 | AC-CLI-02 | Static |
-| [CLI-03](FEATURE_INVENTORY.md#cli-03-browser-capture-and-ai-client-packages) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-15 | AC-CLI-03 | Static |
+| [CLI-03](FEATURE_INVENTORY.md#cli-03-browser-capture-and-ai-client-packages) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-15 | AC-CLI-03 | M (tab permission and scoped MCP transport) |
 | [CLI-04](FEATURE_INVENTORY.md#cli-04-embedded-agent-client-previews) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-15 | AC-CLI-04 | M (scoped MCP tools, editor link and PNG) |
 | [COL-01](FEATURE_INVENTORY.md#col-01-canvas-access-invitations-and-link-roles) | P0 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-04, WF-05 | AC-COL-01 | C2, M |
 | [COL-02](FEATURE_INVENTORY.md#col-02-realtime-editing-persistence-and-presence) | P0 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-04, WF-05 | AC-COL-02 | C2, R2 |

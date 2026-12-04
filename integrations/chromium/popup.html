@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DesignDesk Tab Capture</title>
+<link rel="stylesheet" href="popup.css">
+<main>
+  <h1>Capture this tab</h1>
+  <button type="button" id="read">Read visible content</button>
+  <p id="source" hidden></p>
+  <pre id="excerpt" hidden></pre>
+  <p class="note">Captures visible text and structure. Forms, media and scripts are omitted.</p>
+  <form id="destination">
+    <label>DesignDesk origin <input id="origin" type="url" placeholder="https://design.example.org" required></label>
+    <label>Page capture key <input id="token" type="password" autocomplete="off" spellcheck="false" required></label>
+    <button id="submit" disabled>Send capture</button>
+  </form>
+  <p id="status" role="status"></p>
+  <a id="open" target="_blank" rel="noopener noreferrer" hidden>Open in DesignDesk</a>
+</main>
+<script type="module" src="popup.mjs"></script>
+</html>

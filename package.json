@@ -10,7 +10,7 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && git diff --check",
-    "test": "npm run build && node --test dist/test/foundation.test.js dist/test/workspace.test.js dist/test/mail.test.js dist/test/team.test.js dist/test/oidc.test.js dist/test/profile.test.js dist/test/native-auth.test.js dist/test/design.test.js",
+    "test": "npm run build && node --test dist/test/foundation.test.js dist/test/workspace.test.js dist/test/mail.test.js dist/test/team.test.js dist/test/oidc.test.js dist/test/profile.test.js dist/test/native-auth.test.js dist/test/design.test.js test/capture-extension.test.mjs",
     "start": "node --env-file-if-exists=.env dist/src/index.js",
     "dev": "node --watch --env-file-if-exists=.env dist/src/index.js",
     "test:browser": "npm run build && node --test dist/test/browser.test.js",

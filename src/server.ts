@@ -258,7 +258,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
 
     if (path === '/api/v1/capture-sync' && post) {
       const origin = request.headers.origin
-      if (origin !== undefined && origin !== config.origin.origin) {
+      const extension = typeof origin === 'string' && /^chrome-extension:\/\/[a-p]{32}$/.test(origin)
+      if (origin !== undefined && origin !== config.origin.origin && !extension) {
         throw new RequestError(403, 'ORIGIN_DENIED', 'Send captures from a trusted client or backend.')
       }
       const authorization = request.headers.authorization
