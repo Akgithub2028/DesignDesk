@@ -311,11 +311,12 @@ function sharingPanel(id: string, role: MemberRole | null, open: boolean) {
   </details>`
 }
 
-export function shareCreatedPage(link: string, canvas: string) {
-  return html('Share link created', `<header class="topbar">${brand}</header>
-    <main id="main" class="error-page"><h1>Share link created</h1>
+export function shareCreatedPage(link: string, canvas: string, label = 'Canvas share') {
+  const heading = label === 'Canvas share' ? 'Share link created' : `${label} link created`
+  return html(heading, `<header class="topbar">${brand}</header>
+    <main id="main" class="error-page"><h1>${escape(heading)}</h1>
       <p>Copy the link before leaving this page.</p>
-      <label>Canvas share URL<input readonly value="${escape(link)}"></label>
+      <label>${escape(label)} URL<input readonly value="${escape(link)}"></label>
       <a href="${escape(canvas)}">Back to canvas</a>
     </main>`)
 }
@@ -642,7 +643,9 @@ export function frameReplayPage(canvas: string, frame: Frame, revision: number, 
 }
 
 function frameReview(canvasId: string, frame: Frame, history: ReturnType<typeof frameHistory>,
-  editable: boolean, reversals?: { undo: boolean, redo: boolean }, renderPng = false) {
+  editable: boolean, options: { reversals?: { undo: boolean, redo: boolean }, renderPng?: boolean,
+    element?: string, imageLink?: { expiresAt: number | null, allowed: boolean } }) {
+  const { renderPng, reversals, element, imageLink } = options
   const path = `/canvas/${canvasId}/frames`
   const action = `<input type="hidden" name="frame" value="${frame.id}">
     <input type="hidden" name="revision" value="${frame.revision}">`
@@ -650,6 +653,13 @@ function frameReview(canvasId: string, frame: Frame, history: ReturnType<typeof 
   return `<section class="canvas-access"><h2>${t('Frame review')}</h2>
     <a href="${path}/${frame.id}/preview?export=1">Export frame as HTML</a>
     ${renderPng ? `<a href="${path}/${frame.id}/png?revision=${frame.revision}">Export frame as PNG</a>` : ''}
+    ${renderPng && element ? `<a href="${path}/${frame.id}/png?revision=${frame.revision}&amp;layer=${encodeURIComponent(element)}">Export selected layer as PNG</a>` : ''}
+    ${imageLink && (renderPng || imageLink.expiresAt) ? `<details><summary>Live image link</summary>
+      <p>Anyone with the URL can see the latest visible frame image for up to seven days.</p>
+      <form method="post" action="${path}/${frame.id}/image-link">
+        ${renderPng && imageLink.allowed && !frame.hidden ? `<button name="action" value="create">${imageLink.expiresAt ? 'Replace live image link' : 'Create live image link'}</button>` : ''}
+        ${imageLink.expiresAt ? '<button name="action" value="revoke">Revoke live image link</button>' : ''}
+      </form></details>` : ''}
     <p>${label[frame.approval]}${frame.approval === 'approved' ? ` · Revision ${frame.approved_revision}` : ''}</p>
     ${editable && !frame.locked ? `<form method="post" action="${path}">${action}
       <button name="action" value="${frame.approval === 'approved' ? 'revoke-approval' : 'approve'}">
@@ -748,6 +758,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
   shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[], comments?: CanvasComment[], commentsRevision?: number, publication?: boolean,
   activePage?: Page, pageRevision?: number, unavailableTarget?: boolean, frames?: FrameSummary[], selectedFrame?: Frame, renderPng?: boolean,
   guides?: Guide[], pageLayers?: string, history?: Parameters<typeof frameReview>[2], reversals?: { undo: boolean, redo: boolean }, element?: string,
+  imageLink?: { expiresAt: number | null, allowed: boolean },
 } = {}) {
   const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces, comments = [], publication } = options
   const active = options.activePage ?? canvas.pages[0]
@@ -824,7 +835,8 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
         <button name="action" value="approve">Approve selected frames</button>
         <button name="action" value="revoke-approval">Revoke selected approvals</button>
       </form></details>` : ''}
-    ${options.selectedFrame ? frameReview(canvas.id, options.selectedFrame, options.history ?? [], editable, options.reversals, options.renderPng) : ''}
+    ${options.selectedFrame ? frameReview(canvas.id, options.selectedFrame, options.history ?? [], editable, options) : ''}
+    ${options.renderPng && !options.selectedFrame && active && options.element ? `<a href="/canvas/${canvas.id}/pages/${active.id}/layer/${encodeURIComponent(options.element)}.png?revision=${options.pageRevision}">Export selected layer as PNG</a>` : ''}
     ${typeof options.pageRevision === 'number' && editable
       ? pageTools(canvas.id, canvas.pages, active, options.pageRevision) : ''}
     ${commentPanel(canvas, `/canvas/${canvas.id}`, comments, active && { page: active.id, frame: options.selectedFrame?.id, layer: options.element })}

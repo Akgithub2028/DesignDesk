@@ -521,13 +521,20 @@ function drawText(layer: Text) {
     font-family="${layer.font ?? 'sans-serif'}" xml:space="preserve">${contents}</text>`
 }
 
-export function layerOverlay(document: string, page = false) {
+export function layerOverlay(document: string, page = false, selected?: string, viewBox?: string) {
   const layers = frameLayers(document)
-  function draw(layer: Layer): string {
+  const selection = selected === undefined ? undefined : locateLayer(layers, selected)
+  if (selected !== undefined && (!selection || selection.layer.hidden || selection.ancestors.some(layer => layer.hidden))) {
+    throw missingLayer()
+  }
+  const route = new Set(selection?.ancestors.map(layer => layer.id))
+  function draw(layer: Layer, included: boolean): string {
     if (layer.hidden) return ''
+    const visible = included || layer.id === selected
+    if (!visible && !route.has(layer.id)) return ''
     if (layer.kind === 'group') {
       return `<g>${arrange(layer).placements.map(({ layer: child, dx, dy }) =>
-        `<g transform="translate(${dx} ${dy})">${draw(child)}</g>`).join('')}</g>`
+        `<g transform="translate(${dx} ${dy})">${draw(child, visible)}</g>`).join('')}</g>`
     }
     const style = `fill="${layer.fill}"`
     let artwork: string
@@ -551,9 +558,9 @@ export function layerOverlay(document: string, page = false) {
       stroke="${layer.stroke ?? 'none'}" stroke-width="${layer.strokeWidth ?? 2}">${artwork}</g>`
   }
   if (!layers.length) return ''
-  const artwork = layers.map(draw).join('')
+  const artwork = layers.map(layer => draw(layer, selected === undefined)).join('')
   if (page) return `<svg class="page-layer-artwork" aria-hidden="true"><g>${artwork}</g></svg>`
-  return `<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
+  return `<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true"${viewBox ? ` viewBox="${viewBox}"` : ''}
     style="position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none">${artwork}</svg>`
 }
 

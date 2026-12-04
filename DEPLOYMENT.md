@@ -116,3 +116,5 @@ Enable rendering by adding `-f deploy/renderer.compose.yaml` to the existing Com
 The worker runs in its own read-only, resource-limited container with networking disabled. The only shared mount contains transient render jobs and output and must be kept private. Do not bind the app database, secrets or Docker socket into the worker. The app builds a self-contained snapshot, submits one render at a time and removes the job after serving the PNG or after timeout. On an unclean app shutdown, clear orphaned jobs from the dedicated directory while both services are stopped.
 
 PNG export becomes available in the selected frame's review panel. Use **Export frames as PDF** in the editor's frame list to combine the selected page's frames. Browsers and API clients receive private attachments. If the worker is stopped or unavailable, ordinary editing and HTML export remain usable.
+
+Canvas owners can separately share a live frame image using an expiring URL. Keep `/frame-image/*` out of access logs that retain request paths and avoid intermediate caches for these URLs. The bundled Caddy configuration discards request fields from its logs.

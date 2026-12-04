@@ -422,6 +422,11 @@ const migrations = [
   `ALTER TABLE design_tasks ADD COLUMN specialist TEXT NOT NULL DEFAULT 'general'
     CHECK(specialist IN ('general', 'ux', 'copy', 'brand', 'accessibility'));
   ALTER TABLE design_tasks ADD COLUMN include_guidance INTEGER NOT NULL DEFAULT 0 CHECK(include_guidance IN (0, 1));`,
+  `CREATE TABLE frame_image_links (
+    frame_id TEXT PRIMARY KEY REFERENCES frames(id) ON DELETE CASCADE,
+    token_digest TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {

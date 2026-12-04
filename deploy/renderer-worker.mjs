@@ -43,7 +43,7 @@ async function render(job) {
     work = await mkdtemp(join(tmpdir(), 'render-'))
     const page = join(work, 'frame.html')
     const output = join(work, 'output.' + format)
-    const outputArgs = format === 'png' ? ['--screenshot=' + output, '--window-size=' + width + ',' + height]
+    const outputArgs = format === 'png' ? ['--screenshot=' + output, '--window-size=' + width + ',' + height, '--default-background-color=00000000']
       : ['--print-to-pdf=' + output, '--no-pdf-header-footer']
     await writeFile(page, await readInput(join(job, 'frame.html'), 8 * 1024 * 1024))
     await run('/usr/bin/chromium', [
