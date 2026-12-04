@@ -7,7 +7,102 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { readConfig } from '../src/config.js'
 import { openDatabase } from '../src/database.js'
+import { changeLayerDocument, frameLayers, layerBounds, layerOverlay } from '../src/layers.js'
 import { createApp } from '../src/server.js'
+
+test('typography preserves styled runs, graphemes and safe links across range and content edits', () => {
+  let document = changeLayerDocument('[]', { operation: 'add', kind: 'text', text: 'ABCDEF😀' })
+  const id = frameLayers(document)[0]!.id
+  const format = (start: number, end: number, fields: object) => {
+    document = changeLayerDocument(document, { operation: 'format', layer: id, start, end, ...fields })
+  }
+  format(0, 3, { bold: 'on' })
+  format(3, 6, { italic: 'on', runFill: '#234567' })
+  format(1, 5, { underline: 'on', link: 'https://example.test/design' })
+  let layer = frameLayers(document)[0]!
+  assert.equal(layer.kind, 'text')
+  assert.deepEqual(layer.runs, [
+    { text: 'A', style: { bold: true } },
+    { text: 'BC', style: { bold: true, underline: true, link: 'https://example.test/design' } },
+    { text: 'DE', style: { italic: true, fill: '#234567', underline: true, link: 'https://example.test/design' } },
+    { text: 'F', style: { italic: true, fill: '#234567' } },
+    { text: '😀', style: {} },
+  ])
+  assert.throws(() => format(6, 7, { bold: 'on' }), /complete characters/)
+  assert.throws(() => format(1, 3, { link: 'javascript:alert(1)' }), /HTTPS/)
+  format(1, 5, { linkMode: 'clear' })
+  document = changeLayerDocument(document, { operation: 'edit', layer: id, text: 'ABC<DE\nF😀',
+    font: 'monospace', alignment: 'center', list: 'numbered', rotation: 15, opacity: 0.6 })
+  layer = frameLayers(document)[0]!
+  assert.equal(layer.kind, 'text')
+  assert.equal(layer.runs?.map(run => run.text).join(''), layer.text)
+  assert.equal(layer.runs?.[1]?.style.bold, true)
+  assert.equal(layer.runs?.[2]?.style.italic, true)
+  assert.match(layerOverlay(document), /font-family="monospace"/)
+  assert.match(layerOverlay(document), /rotate\(15 /)
+  assert.match(layerOverlay(document), /&lt;/)
+  assert.match(layerOverlay(document), /2\. /)
+  assert.doesNotMatch(layerOverlay(document), /example\.test|javascript:/)
+})
+
+test('group flow wraps at a fixed width and preserves placed geometry when ungrouped', () => {
+  let document = '[]'
+  for (const x of [20, 80, 160]) {
+    document = changeLayerDocument(document, { operation: 'add', kind: 'rect', x, y: 15, width: 30, height: 20 })
+  }
+  document = changeLayerDocument(document, { operation: 'group', layers: frameLayers(document).map(layer => layer.id) })
+  const group = frameLayers(document)[0]!
+  document = changeLayerDocument(document, { operation: 'edit', layer: group.id, direction: 'row', gap: 5, padding: 10, wrap: 65 })
+  assert.deepEqual(layerBounds(document, false), [20, 15, 105, 80])
+  document = changeLayerDocument(document, { operation: 'ungroup', layer: group.id })
+  assert.deepEqual(frameLayers(document).map(layer => {
+    assert.equal(layer.kind, 'rect')
+    return [layer.x, layer.y]
+  }), [[30, 25], [65, 25], [30, 50]])
+})
+
+test('selection reparenting respects stable order, locks, cycles and validated independent clipboard identities', () => {
+  let document = '[]'
+  function change(fields: Record<string, unknown>) {
+    document = changeLayerDocument(document, fields)
+    return frameLayers(document)
+  }
+  for (const name of ['A', 'B', 'C', 'D', 'E', 'F']) change({ operation: 'add', kind: 'rect', name })
+  const [a, b, c, d, e, f] = frameLayers(document).map(layer => layer.id)
+  const [source] = change({ operation: 'group', layers: [d, c, b, a], name: 'Source' })
+  const [, destination] = change({ operation: 'group', layers: [f, e], name: 'Destination' })
+  assert.ok(source && destination)
+  const [nested] = change({ operation: 'group', layers: [b, a], name: 'Nested' })
+  assert.equal(nested?.kind, 'group')
+  const group = nested.children[0]!
+  assert.throws(() => change({ operation: 'reparent', layers: [nested.id], parent: group.id }), /descendants/)
+  assert.throws(() => change({ operation: 'reparent', layers: ['from-another-page'], parent: destination.id }), /unavailable/)
+  const result = change({ operation: 'reparent', layers: [d, c], parent: destination.id })
+  const next = result[1]
+  assert.equal(next?.kind, 'group')
+  assert.deepEqual(next.children.map(layer => layer.name), ['E', 'F', 'C', 'D'])
+  change({ operation: 'lock', layer: source.id })
+  assert.throws(() => change({ operation: 'edit', layer: a, x: 500 }), /Unlock/)
+  assert.throws(() => change({ operation: 'cut', layers: [group.id] }), /Unlock/)
+  assert.throws(() => change({ operation: 'reparent', layers: [c], parent: group.id }), /Unlock/)
+  change({ operation: 'unlock', layer: source.id })
+  change({ operation: 'hide', layer: a })
+  assert.equal((layerOverlay(document).match(/<rect /g) ?? []).length, 5)
+  change({ operation: 'show', layer: a })
+  const payload = JSON.stringify({ type: 'designdesk-layers', version: 1, layers: [next] })
+  const pasted = change({ operation: 'paste', payload }).at(-1)!
+  assert.equal(pasted.kind, 'group')
+  assert.notEqual(next.id, pasted.id)
+  assert.notEqual(next.children[2]!.id, pasted.children[2]!.id)
+  change({ operation: 'edit', layer: pasted.children[2]!.id, name: 'Copy changed', x: 600 })
+  assert.equal(frameLayers(document).flatMap(layer => layer.kind === 'group' ? layer.children : [])
+    .filter(layer => layer.id === c)[0]?.name, 'C')
+  change({ operation: 'delete', layer: next.id })
+  assert.throws(() => change({ operation: 'paste', payload, parent: next.id }), /unavailable/)
+  const malformed = JSON.stringify({ type: 'designdesk-layers', version: 1,
+    layers: [{ kind: 'text', text: 'A', runs: [{ text: 'A', style: { link: 'javascript:alert(1)' } }] }] })
+  assert.throws(() => change({ operation: 'paste', payload: malformed }), /HTTPS/)
+})
 
 test('page writes are revision checked and canvas copies remain independent after source deletion', async t => {
   const folder = mkdtempSync(join(tmpdir(), 'designdesk-design-'))

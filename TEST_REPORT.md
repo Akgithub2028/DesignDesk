@@ -71,3 +71,11 @@ The first combined browser run exposed a layout shift when the measurement instr
 ## CAN-05 structured graphics
 
 The HTTP design fixture covers invalid points and stale layer edits, sibling grouping with stable order, path reopening and closure, personal undo and redo, independent layer IDs on canvas and page copies, page scope denial and atomic enclosure preserving absolute coordinates. The Chromium journey exercises a cancelled stroke, clipping at the frame edge, saved path edits and undo, movement with the owning frame, standalone page graphics, page undo and redo, and enclosing page artwork in a new frame. Lint, type checking, build, 14 Node tests and 13 Chromium journeys passed.
+
+## CAN-06 typography and group layouts
+
+The typography tests verify range formatting across bold and italic runs, escaping markup, HTTPS link validation and removal, grapheme boundaries, block alignment and editing text without losing surrounding styles. The layout tests exercise wrapping, padding and placement after ungrouping. Chromium verifies formatting in the isolated preview, persisting a layout through reload, undoing it, and rejecting stale writes after the selected layer is removed. Lint, type checking, build, 16 Node tests and 14 Chromium journeys passed. The CAN-07 fixtures verify ancestor locks.
+
+## CAN-07 selection and clipboard
+
+The layer fixture verifies document-order reparenting, cycle and cross-page rejection, locked descendants, hide and show, clipboard validation and new copy identities. Chromium covers search, marquee selection, reparenting, browser clipboard access, independent paste, authenticated element links, stale paste into a removed group, and lock enforcement over HTTP. Lint, type checking, build, 17 Node tests and 15 Chromium journeys passed.

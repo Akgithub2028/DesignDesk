@@ -1,5 +1,19 @@
 # Development status
 
+## 4 December 2026 · Layer selection and clipboard
+
+- **M3 merges** CAN-05 [PR #92](https://github.com/Akgithub2028/DesignDesk/pull/92) reached `main`, closed #22 and passed GitHub's [main verification](https://github.com/Akgithub2028/DesignDesk/actions/runs/47242100835). APP-01 #17 and CAN-03 #20 are also closed.
+- **CAN-07 [#24](https://github.com/Akgithub2028/DesignDesk/issues/24)** adds layer search, range and area selection, stable reparenting, hide and lock controls, clipboard copies and element links. The lock rule also completes the shared validation for CAN-06 [#23](https://github.com/Akgithub2028/DesignDesk/issues/23), which began in [PR #93](https://github.com/Akgithub2028/DesignDesk/pull/93).
+- **Verification** lint, type checking, build, 17 Node tests and 15 Chromium journeys passed. The initial browser run identified a form field that shadowed the submission URL. The corrected submission passed the focused fixture and the full suite.
+- **Deployment** the GitHub Vercel integration created a preview for PR #93. Repository configuration now disables automatic Git deployments. Release and production deployment remain subject to approval.
+- **Next** implement CAN-08 [#25](https://github.com/Akgithub2028/DesignDesk/issues/25) revision-aware page and guide undo, then verify COL-02 [#26](https://github.com/Akgithub2028/DesignDesk/issues/26) committed edits and reconnect. GitHub Projects write access remains unavailable. M3 remains open.
+
+## 4 December 2026 · Typography and group layout
+
+- **CAN-06 [#23](https://github.com/Akgithub2028/DesignDesk/issues/23)** adds layer geometry and appearance controls, range formatting across mixed text runs, alignment, lists, and HTTPS link destinations. Group layouts support rows, columns, alignment, padding, gap and wrapping. An edit to a layer removed in another session shows a revision conflict.
+- **Verification** lint, type checking, build, 16 Node tests and 14 Chromium journeys passed. The first typography browser run exposed an overly strict field locator. The corrected locator passed with the entire suite.
+- **Next** implement CAN-07 [#24](https://github.com/Akgithub2028/DesignDesk/issues/24) with nested selection, reparenting, locking and independent clipboard IDs. Close CAN-06 after lock validation passes. M3 remains open.
+
 ## 4 December 2026 · Structured graphics and layer grouping
 
 - **M3 merges** [PR #90](https://github.com/Akgithub2028/DesignDesk/pull/90) and [PR #91](https://github.com/Akgithub2028/DesignDesk/pull/91) reached `main` after passing GitHub checks. CAN-03 #20 closed. CAN-04 #21 still needs stream-ownership coverage under COL-02 #26.

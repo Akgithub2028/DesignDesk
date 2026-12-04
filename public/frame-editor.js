@@ -43,6 +43,7 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
   const stage = viewport.querySelector('.frame-stage')
   const draw = viewport.querySelector('[data-draw-frame]')
   const drawLayer = viewport.querySelector('[data-draw-layer]')
+  const selectLayers = viewport.querySelector('[data-select-layers]')
   const layerKind = viewport.querySelector('[data-layer-kind]')
   const fit = viewport.querySelector('[data-fit-content]')
   const status = viewport.querySelector('[data-frame-status]')
@@ -96,6 +97,7 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     cancel()
     const enable = draw.getAttribute('aria-pressed') === 'false'
     drawingLayer(false)
+    marquee(false)
     if (enable) {
       viewport.querySelector('[data-pan][aria-pressed="true"], [data-measure][aria-pressed="true"]')?.click()
       board.focus({ preventScroll: true })
@@ -107,11 +109,27 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     drawLayer?.setAttribute('aria-pressed', String(enabled))
     board.classList.toggle('is-drawing-layer', enabled)
   }
+  function marquee(enabled) {
+    selectLayers?.setAttribute('aria-pressed', String(enabled))
+    board.classList.toggle('is-selecting-layers', enabled)
+  }
+  selectLayers?.addEventListener('click', () => {
+    if (busy) return
+    cancel()
+    const enabled = selectLayers.getAttribute('aria-pressed') === 'false'
+    drawing(false)
+    drawingLayer(false)
+    viewport.querySelector('[data-pan][aria-pressed="true"], [data-measure][aria-pressed="true"]')?.click()
+    marquee(enabled)
+    if (enabled) board.focus({ preventScroll: true })
+    message(enabled ? 'Drag to select layers. Hold Shift to add to the selection.' : '')
+  })
   drawLayer?.addEventListener('click', () => {
     if (busy) return
     cancel()
     const enable = drawLayer.getAttribute('aria-pressed') === 'false'
     drawing(false)
+    marquee(false)
     viewport.querySelector('[data-pan][aria-pressed="true"], [data-measure][aria-pressed="true"]')?.click()
     drawingLayer(enable)
     if (enable) board.focus({ preventScroll: true })
@@ -120,10 +138,12 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
 
   for (const tool of viewport.querySelectorAll('[data-pan], [data-measure]')) {
     tool.addEventListener('click', () => {
-      if (draw.getAttribute('aria-pressed') === 'true' || drawLayer?.getAttribute('aria-pressed') === 'true') {
+      if (draw.getAttribute('aria-pressed') === 'true' || drawLayer?.getAttribute('aria-pressed') === 'true' ||
+          selectLayers?.getAttribute('aria-pressed') === 'true') {
         cancel()
         drawing(false)
         drawingLayer(false)
+        marquee(false)
         message('')
       }
     })
@@ -200,18 +220,21 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     if (event.button !== 0 || gesture || busy || board.matches('.is-panning, .is-measuring')) return
     const handle = event.target.closest('[data-frame-handle]')
     const addingLayer = drawLayer?.getAttribute('aria-pressed') === 'true'
-    const tool = addingLayer ? 'layer' : handle?.dataset.frameHandle ?? (draw.getAttribute('aria-pressed') === 'true' ? 'draw' : null)
+    const selecting = selectLayers?.getAttribute('aria-pressed') === 'true'
+    const tool = selecting ? 'select' :
+      addingLayer ? 'layer' : handle?.dataset.frameHandle ?? (draw.getAttribute('aria-pressed') === 'true' ? 'draw' : null)
     if (!tool || (!handle && event.target.closest('a'))) return
-    const start = tool === 'layer' ? framePoint(event, false) : point(event)
-    if (tool === 'layer' && !start.inside) return
+    const local = tool === 'layer' || tool === 'select'
+    const start = local ? framePoint(event, false) : point(event)
+    if (local && !start.inside) return
     let initial = { ...start, width: 0, height: 0, rotation: 0 }
-    if (handle) {
+    if (handle && !selecting && !addingLayer) {
       const [x, y, width, height, rotation] = selected.dataset.framePosition.split(',').map(Number)
       initial = { x, y, width, height, rotation }
     }
     gesture = { id: event.pointerId, start, initial, tool, changed: false,
       clientX: event.clientX, clientY: event.clientY,
-      kind: layerKind?.value, points: [[start.x, start.y]] }
+      kind: selecting ? 'rect' : layerKind?.value, points: [[start.x, start.y]] }
     event.preventDefault()
     board.focus({ preventScroll: true })
     board.setPointerCapture(event.pointerId)
@@ -232,7 +255,7 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     if (gesture?.id !== event.pointerId) return
     if (!gesture.changed && Math.hypot(event.clientX - gesture.clientX, event.clientY - gesture.clientY) < 3) return
     gesture.changed = true
-    if (gesture.tool === 'layer') {
+    if (gesture.tool === 'layer' || gesture.tool === 'select') {
       const layer = graphicDraft(event)
       if (layer.kind === 'path') gesture.points = layer.points
       previewLayer(layer)
@@ -253,10 +276,16 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     const inside = event.clientX >= box.left && event.clientX < box.left + board.clientWidth &&
       event.clientY >= box.top && event.clientY < box.top + board.clientHeight
     const tool = gesture.tool
-    const fields = gesture.changed && inside ? (tool === 'layer' ? graphicDraft(event) : draft(event)) : null
+    const fields = gesture.changed && inside ? (tool === 'layer' || tool === 'select' ? graphicDraft(event) : draft(event)) : null
     cancel()
     if (!fields) return
-    if (tool === 'layer') {
+    if (tool === 'select') {
+      viewport.closest('main').querySelector('[data-layer-tools]')?.dispatchEvent(new CustomEvent('layer-marquee', {
+        detail: { left: fields.x, top: fields.y, right: fields.x + fields.width, bottom: fields.y + fields.height,
+          additive: event.shiftKey },
+      }))
+      message('Selection updated in Layers.')
+    } else if (tool === 'layer') {
       drawingLayer(false)
       const artwork = { action: 'layer', operation: 'add', name: `New ${fields.kind === 'rect' ? 'rectangle' : fields.kind}`, ...fields }
       if (pageDrawing) {
@@ -281,9 +310,11 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
   board.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return
     cancel()
-    if (draw.getAttribute('aria-pressed') === 'true' || drawLayer?.getAttribute('aria-pressed') === 'true') {
+    if (draw.getAttribute('aria-pressed') === 'true' || drawLayer?.getAttribute('aria-pressed') === 'true' ||
+        selectLayers?.getAttribute('aria-pressed') === 'true') {
       drawing(false)
       drawingLayer(false)
+      marquee(false)
       message('')
     }
   })
@@ -336,8 +367,10 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
   })
 }
 
-for (const form of document.querySelectorAll('[data-group-form]')) {
-  form.addEventListener('submit', () => {
-    form.elements.namedItem('layers').value = [...form.querySelectorAll('[data-group-layer]:checked')].map(input => input.value).join(',')
+for (const form of document.querySelectorAll('[data-format-form]')) {
+  const text = form.querySelector('[data-format-text]')
+  text.addEventListener('select', () => {
+    form.elements.namedItem('start').value = text.selectionStart
+    form.elements.namedItem('end').value = text.selectionEnd
   })
 }

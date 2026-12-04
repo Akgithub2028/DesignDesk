@@ -1009,3 +1009,192 @@ test('frame-local path drawing is cancellable, clipped, editable and undoable', 
     await browser.close()
   }
 })
+
+test('text range formatting and group layout survive reload and a removed layer rejects stale edits', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(8000)
+    const headers = { origin }
+    await page.request.post(origin + '/register', {
+      headers, form: { name: 'Typography fixture', email: 'type@example.test', password: 'typography layout fixture' },
+    })
+    const created = await page.request.post(origin + '/api/v1/canvas', { headers, data: { title: 'Type design' } })
+    const { canvas } = await created.json()
+    const api = `${origin}/api/v1/canvas/${canvas.id}/frames`
+    const pageId = canvas.pages[0].id
+    const createdFrame = await page.request.post(api, {
+      headers, data: { action: 'create', page: pageId, title: 'Type study', width: 460, height: 340 },
+    })
+    const { frame } = await createdFrame.json()
+    async function layerAction(revision: number, fields: object) {
+      const response = await page.request.post(api, { headers, data: { action: 'layer', frame: frame.id, revision, ...fields } })
+      assert.equal(response.status(), 200)
+      return JSON.parse((await response.json()).frame.layer_document)
+    }
+    const [text] = await layerAction(0, { operation: 'add', kind: 'text', name: 'Heading', text: 'ABCDEF', x: 60, y: 40 })
+    const [, box] = await layerAction(1, { operation: 'add', kind: 'rect', name: 'Accent', x: 140, y: 10, width: 40, height: 30 })
+    await layerAction(2, { operation: 'format', layer: text.id, start: 0, end: 3, bold: 'on' })
+    await layerAction(3, { operation: 'format', layer: text.id, start: 3, end: 6, italic: 'on' })
+    const url = `${origin}/canvas/${canvas.id}?page=${pageId}&frame=${frame.id}`
+    await page.goto(url)
+    const heading = page.getByText('Heading · text', { exact: true })
+    await heading.click()
+    await page.getByLabel('Choose text').evaluate((element: HTMLTextAreaElement) => {
+      element.focus()
+      element.setSelectionRange(1, 5)
+    })
+    await page.getByLabel('Underline').selectOption('on')
+    await page.getByRole('button', { name: 'Apply formatting' }).click()
+    await page.locator('[data-frame-revision="5"]').waitFor()
+    const preview = page.locator('iframe[title="Type study preview"]').contentFrame()
+    assert.deepEqual(await preview.locator('text tspan[font-weight="700"]').allTextContents(), ['A', 'BC'])
+    assert.deepEqual(await preview.locator('text tspan[font-style="italic"]').allTextContents(), ['DE', 'F'])
+    assert.deepEqual(await preview.locator('text tspan[text-decoration="underline"]').allTextContents(), ['BC', 'DE'])
+    await layerAction(5, { operation: 'group', layers: [text.id, box.id] })
+    await page.reload()
+    await page.getByText('Group · group', { exact: true }).click()
+    await page.getByLabel('Group layout').selectOption('column')
+    await page.getByLabel('Group gap').fill('18')
+    await page.getByRole('button', { name: 'Save layer' }).click()
+    await page.locator('[data-frame-revision="7"]').waitFor()
+    const placement = preview.locator('svg g[transform^="translate"]').last()
+    const moved = await placement.getAttribute('transform')
+    assert.notEqual(moved, 'translate(0 0)')
+    await page.reload()
+    assert.equal(await placement.getAttribute('transform'), moved)
+    await page.getByRole('button', { name: 'Undo my frame edit' }).click()
+    await page.locator('[data-frame-revision="8"]').waitFor()
+    assert.equal(await placement.getAttribute('transform'), 'translate(0 0)')
+
+    await page.getByText('Group · group', { exact: true }).click()
+    await heading.click()
+    await page.getByLabel('Layer text').fill('Stale draft')
+    await layerAction(8, { operation: 'delete', layer: text.id })
+    await page.getByRole('button', { name: 'Save layer' }).last().click()
+    await page.getByText('The frame changed in another session. Reload and try again.', { exact: true }).waitFor()
+    const rejected = await page.request.post(api, {
+      headers, data: { action: 'layer', frame: frame.id, revision: 9, operation: 'format', layer: text.id, start: 0, end: 1, bold: 'on' },
+    })
+    assert.equal(rejected.status(), 404)
+    await page.goto(url)
+    assert.equal(await heading.count(), 0)
+  } finally {
+    await browser.close()
+  }
+})
+
+test('layer search and area selection lead to stable reparent, clipboard paste and authorized deep links', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 1400, height: 1000 } })
+    const page = await context.newPage()
+    page.setDefaultTimeout(8000)
+    const headers = { origin }
+    await page.request.post(origin + '/register', {
+      headers, form: { name: 'Layers fixture', email: 'layers@example.test', password: 'clipboard workflow fixture' },
+    })
+    const created = await page.request.post(origin + '/api/v1/canvas', { headers, data: { title: 'Layer object study' } })
+    const { canvas } = await created.json()
+    const pageId = canvas.pages[0].id
+    const api = origin + '/api/v1/canvas/' + canvas.id + '/pages'
+    const revision = () => Number(database.prepare('SELECT pages_revision FROM canvases WHERE id = ?').get(canvas.id)?.pages_revision)
+    const save = (fields: object) => page.request.post(api, {
+      headers, data: { action: 'layer', page: pageId, revision: revision(), ...fields },
+    })
+    for (const [index, name] of ['First', 'Second', 'Base', 'Accent'].entries()) {
+      assert.equal((await save({ operation: 'add', kind: 'rect', name, x: 10 + index * 60, y: 30, width: 40, height: 30 })).status(), 200)
+    }
+    const snapshot = () => JSON.parse(String(database.prepare('SELECT layer_document FROM pages WHERE id = ?').get(pageId)?.layer_document))
+    const [first, second, base, accent] = snapshot()
+    assert.equal((await save({ operation: 'group', layers: [base.id, accent.id], name: 'Destination' })).status(), 200)
+    const destination = snapshot()[2]
+    const url = origin + '/canvas/' + canvas.id + '?page=' + pageId
+    await page.goto(url)
+    const firstSelect = page.getByRole('checkbox', { name: 'First', exact: true })
+    const secondSelect = page.getByRole('checkbox', { name: 'Second', exact: true })
+    await page.getByLabel('Find layers').fill('Accent')
+    await page.getByText('Accent · rect', { exact: true }).waitFor()
+    await firstSelect.waitFor({ state: 'hidden' })
+    await page.getByLabel('Find layers').clear()
+    await firstSelect.waitFor()
+
+    await page.getByRole('button', { name: 'Select area' }).click()
+    const board = page.getByRole('region', { name: 'Canvas viewport' }).or(page.locator('.frame-board'))
+    await board.scrollIntoViewIfNeeded()
+    const stage = page.locator('.frame-stage')
+    const rect = await stage.boundingBox()
+    const originX = Number(await stage.getAttribute('data-origin-x'))
+    const originY = Number(await stage.getAttribute('data-origin-y'))
+    assert.ok(rect)
+    await page.mouse.move(rect.x + originX + 4, rect.y + originY + 20)
+    await page.mouse.down()
+    await page.mouse.move(rect.x + originX + 115, rect.y + originY + 66)
+    await page.mouse.up()
+    assert.equal(await firstSelect.isChecked(), true)
+    assert.equal(await secondSelect.isChecked(), true)
+    await page.getByLabel('Destination group').selectOption(destination.id)
+    const moved = page.waitForResponse(response => response.url() === api && response.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Move selected layers' }).click()
+    assert.equal((await moved).status(), 200)
+    await page.locator('[data-layer-node="' + destination.id + '"] [data-layer-node="' + first.id + '"]').waitFor()
+    assert.deepEqual(snapshot()[0].children.map((item: { name: string }) => item.name), ['Base', 'Accent', 'First', 'Second'])
+
+    await firstSelect.uncheck()
+    await page.getByRole('button', { name: 'Copy selected layers' }).click()
+    await page.getByText('Selected layers copied.', { exact: true }).waitFor()
+    await page.getByText('Paste layers', { exact: true }).click()
+    await page.getByRole('button', { name: 'Read clipboard' }).click()
+    await page.waitForFunction(() => (document.querySelector('textarea[name=payload]') as HTMLTextAreaElement).value.includes('Second'))
+    const pasted = page.waitForResponse(response => response.url() === api && response.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Paste into destination' }).click()
+    assert.equal((await pasted).status(), 200)
+    const copy = snapshot()[1]
+    assert.notEqual(copy.id, second.id)
+    await page.locator('[data-layer-node="' + copy.id + '"]').waitFor()
+    assert.equal(await page.locator('[data-layer-node="' + copy.id + '"]').getByRole('checkbox').isChecked(), true)
+    assert.equal((await save({ operation: 'edit', layer: copy.id, name: 'Copied second' })).status(), 200)
+    assert.equal(snapshot()[0].children.at(-1).name, 'Second')
+
+    const link = url + '&element=' + second.id
+    await page.goto(link)
+    await page.getByText('Second · rect', { exact: true }).waitFor()
+    assert.equal(await secondSelect.isChecked(), true)
+    const unauthenticated = await browser.newPage()
+    await unauthenticated.goto(link)
+    assert.equal(new URL(unauthenticated.url()).pathname, '/signin')
+    assert.equal(new URL(unauthenticated.url()).searchParams.get('next'), new URL(link).pathname + new URL(link).search)
+    await unauthenticated.close()
+
+    assert.equal((await save({ operation: 'lock', layer: destination.id })).status(), 200)
+    assert.equal((await save({ operation: 'edit', layer: second.id, x: 400 })).status(), 409)
+    assert.equal((await save({ operation: 'unlock', layer: destination.id })).status(), 200)
+    assert.equal((await save({ operation: 'delete', layer: destination.id })).status(), 200)
+    const payload = JSON.stringify({ type: 'designdesk-layers', version: 1, layers: [copy] })
+    assert.equal((await save({ operation: 'paste', payload, parent: destination.id })).status(), 404)
+  } finally {
+    await browser.close()
+  }
+})
