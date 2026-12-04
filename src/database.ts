@@ -427,6 +427,9 @@ const migrations = [
     token_digest TEXT NOT NULL UNIQUE,
     expires_at INTEGER NOT NULL
   ) STRICT;`,
+  `ALTER TABLE canvas_media ADD COLUMN mime TEXT NOT NULL DEFAULT 'image/png'
+    CHECK(mime IN ('image/png', 'image/svg+xml', 'font/woff2'));
+  UPDATE canvas_media SET mime = 'font/woff2' WHERE kind = 'font';`,
 ]
 
 export function openDatabase(path: string) {

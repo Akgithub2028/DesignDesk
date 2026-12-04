@@ -118,3 +118,7 @@ The worker runs in its own read-only, resource-limited container with networking
 PNG export becomes available in the selected frame's review panel. Use **Export frames as PDF** in the editor's frame list to combine the selected page's frames. Browsers and API clients receive private attachments. If the worker is stopped or unavailable, ordinary editing and HTML export remain usable.
 
 Canvas owners can separately share a live frame image using an expiring URL. Keep `/frame-image/*` out of access logs that retain request paths and avoid intermediate caches for these URLs. The bundled Caddy configuration discards request fields from its logs.
+
+## Optional asset URL imports
+
+Set `ASSET_IMPORT_HOSTS` to comma-separated exact hostnames of trusted public image origins. The importer accepts HTTPS on port 443 and rejects redirects. Direct mode connects to a checked public IPv4 address while verifying TLS for the approved hostname. When the deployment needs a proxy, set `ASSET_IMPORT_USE_PROXY=true` and supply an `HTTPS_PROXY` that enforces public-address egress and prevents access to private services. Approve only hosts that serve images intended for import. File uploads and paste work without configuring URL imports.

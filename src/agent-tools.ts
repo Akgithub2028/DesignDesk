@@ -168,7 +168,7 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
         const input = object(params?.arguments) ?? {}
         if (taskAction) return content(designTasks.work(credential, taskAction, input))
         const asset = designTasks.readAttachment(credential, input)
-        return result({ content: [{ type: 'image', mimeType: 'image/png', data: Buffer.from(asset.bytes).toString('base64') }] })
+        return result({ content: [{ type: 'image', mimeType: asset.mime, data: Buffer.from(asset.bytes).toString('base64') }] })
       } catch (failure) {
         if (failure instanceof RequestError) return content({ code: failure.code, message: failure.message }, true)
         throw failure

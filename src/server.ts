@@ -3,7 +3,9 @@ import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
 import { createAgentOAuth } from './agent-oauth.js'
 import { createDesignTasks } from './design-tasks.js'
 import { agentConnectionsPage, agentConsentPage, designTasksPage } from './ui.js'
-import { getMedia, issueMediaTicket, listMedia, mediaUploadLimit, removeMedia, renderMedia, saveMedia, setFrameMedia } from './frame-media.js'
+import { getMedia, issueMediaTicket, listMedia, mediaExtension, mediaUploadLimit, removeMedia, renderMedia, saveMedia, setFrameMedia } from './frame-media.js'
+import { createAssetImporter } from './asset-import.js'
+import type { DownloadAsset } from './asset-import.js'
 import { componentDesign, editComponents, readComponents } from './components.js'
 import { exportSystem, readSystem, updateSystem } from './design-system.js'
 import { applyLibrary, listLibraries, publishLibrary } from './libraries.js'
@@ -101,7 +103,7 @@ function html(response: ServerResponse, text: string, status = 200) {
 
 export function createApp(database: DatabaseSync, config: Config, options: {
   sendVerification?: SendVerificationMail, sendPasswordReset?: SendVerificationMail, sendEmailChange?: SendVerificationMail, now?: () => number, fetchIdentityProvider?: CustomFetch,
-  shutdown?: AbortSignal, sendDigest?: SendDigest,
+  shutdown?: AbortSignal, sendDigest?: SendDigest, downloadAsset?: DownloadAsset,
 } = {}) {
   const nativeAuth = createNativeAuth(database, options.now)
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
@@ -167,6 +169,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   }
   const canvases = createCanvases(database)
   const renderer = createRenderer(config.renderSpool, options.shutdown)
+  const assetImporter = createAssetImporter(config.assetImportHosts, config.assetImportProxy, options.downloadAsset)
   const imageLinks = createImageLinks(database, options.now)
   let recentPublicImage: { frame: string, revision: number, bytes: Buffer } | undefined
 
@@ -777,12 +780,12 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access canvas media.')
       const canvas = canvases.getSummary(account.id, mediaDownload[1]!)
       const asset = getMedia(database, canvas.id, mediaDownload[2]!)
-      const font = asset.kind === 'font'
       response.writeHead(200, {
         'cache-control': 'private, no-store',
-        'content-type': font ? 'font/woff2' : 'image/png',
+        'content-type': asset.mime,
         'content-length': asset.bytes.length,
-        'content-disposition': `attachment; filename="${asset.id}.${font ? 'woff2' : 'png'}"`,
+        'content-disposition': `attachment; filename="${asset.id}.${mediaExtension[asset.mime]}"`,
+        'content-security-policy': "sandbox; default-src 'none'",
         'x-content-type-options': 'nosniff',
         'cross-origin-resource-policy': 'same-origin',
       })
@@ -798,7 +801,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         const entries = listMedia(database, id)
         if (api) return json(response, 200, { media: entries })
         const frames = canvas.pages.flatMap(page => canvases.frames(account.id, id, page.id))
-        return html(response, mediaPage(account.name, canvas, entries, frames.map(frame => canvases.frame(account.id, id, frame.id))))
+        return html(response, mediaPage(account.name, canvas, entries, frames.map(frame => canvases.frame(account.id, id, frame.id)), assetImporter.enabled))
       }
       const contentType = request.headers['content-type'] ?? ''
       if (contentType.startsWith('multipart/form-data;')) {
@@ -830,6 +833,16 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const fields = await readBody(request)
       if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
       const current = canvases.getSummary(account.id, id)
+      if (fields.operation === 'import-url') {
+        if (current.role !== 'owner' && current.role !== 'edit') {
+          throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot manage canvas media.')
+        }
+        const asset = await assetImporter.import(fields.url)
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const saved = saveMedia(database, canvases.getSummary(account.id, id),
+          { ...asset, kind: 'image', name: fields.name })
+        return api ? json(response, 201, { id: saved }) : redirect(response, '/canvas/' + id + '/media')
+      }
       if (fields.operation === 'remove') removeMedia(database, current, fields.id)
       else if (fields.operation === 'apply') {
         const frame = setFrameMedia(database, current, account.id, fields)

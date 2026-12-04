@@ -1,4 +1,5 @@
 import { readAgentOAuthClients } from './agent-oauth.js'
+import { readAssetHosts } from './asset-import.js'
 import { isAbsolute } from 'node:path'
 
 function readMailConfig(values: NodeJS.ProcessEnv, production: boolean) {
@@ -81,6 +82,19 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     throw new Error('Production password signup requires SMTP delivery')
   }
 
+  const assetImportProxy = values.ASSET_IMPORT_USE_PROXY === 'true' ? values.https_proxy || values.HTTPS_PROXY : undefined
+  if (values.ASSET_IMPORT_USE_PROXY === 'true') {
+    let proxy: URL
+    try {
+      proxy = new URL(assetImportProxy ?? '')
+    } catch {
+      throw new Error('ASSET_IMPORT_USE_PROXY requires a trusted HTTPS_PROXY.')
+    }
+    if (!['http:', 'https:'].includes(proxy.protocol) || proxy.pathname !== '/' || proxy.search || proxy.hash) {
+      throw new Error('ASSET_IMPORT_USE_PROXY requires a trusted HTTP(S) proxy origin.')
+    }
+  }
+
   return {
     mail,
     oidc: readOidcConfig(values),
@@ -90,6 +104,8 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     origin,
     trustProxy: values.TRUST_PROXY === 'true',
     databasePath,
+    assetImportHosts: readAssetHosts(values.ASSET_IMPORT_HOSTS),
+    assetImportProxy,
     renderSpool,
     passwordSignup,
     signupDomains: new Set((values.SIGNUP_DOMAINS ?? '').toLowerCase().split(',')

@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 vector and URL ingestion
+
+- **IO-01 #46** adds static SVG upload and paste, approved HTTPS image imports, and typed asset references for frame fills, downloads and task attachments. Existing single-use tickets, canvas quotas and private delivery guard the expanded formats. SVG assets are normalized to static geometry.
+- **Verification** HTTP fixtures check ticket replay and size mismatches, rejected active SVG, denied and allowed URL origins, private delivery and access revocation while downloading. The real HTTPS importer fetched the repository PNG fixture through the trusted Cloud proxy and matched its bytes.
+- **Resume** use the vector sanitizer for editable file import under #47. The larger filesystem or object-storage adapter and website capture remain with #49 and #63.
+
 ## 4 December 2026 · M5 selected layers and live frame images
 
 - **IO-07 #48** adds transparent PNG exports for frame and page layers and owner-issued live frame image links. Links expire after seven days, respect workspace policy, and can be revoked or replaced. They return only the latest visible frame image.
