@@ -1,5 +1,12 @@
 # Development status
 
+## 4 December 2026 · M5 local desktop runner
+
+- **AI-05 #50** adds a runnable desktop worker command and canvas-scoped online status. The runner verifies the current lease while a local process produces checkpoints and completes the task. Native desktop shell and signed distribution remain with CLI-02 #55.
+- **Verification** lint, type check and all 40 Node tests passed. A local child process produced a checkpoint and a saved frame without receiving the runner's key or lease. The HTTP fixture verifies that an offline worker leaves tasks queued, heartbeat expiry clears availability and an expired lease cannot deliver a late result.
+- **M5 #6** remains open. Provider work still includes AI-04 #44, AI-08 #51, AUT-02 #53 and INT-01–04 #58–61. Repository import and context remain under IO-05 #65 and IO-09 #67. Native clients remain with CLI-02 #55 and MOB-01–03 #68–70. WSP-03 #71 and AI-06 #72 require billing or subscription pilot authorization. Current Cloud policy denied read-only OpenAI, Anthropic, Linear, Slack, Meta and Stripe endpoint checks. The instance has no configured test accounts for those operations or native signing toolchain.
+- **Resume** AUT-01 #52 merged in PR #130 after both GitHub CI jobs passed. Local automation execution is available. Validate the provider-specific handoff requirements under #53 when authorized integration accounts are available.
+
 ## 4 December 2026 · M5 approval and schedule automations
 
 - **AUT-01 #52** adds owner-managed presets, manual and approval triggers, and daily, weekday or weekly scheduling in an IANA timezone. A persistent receipt groups approved revisions and prevents replay across restarts. Run history shows active and terminal state.

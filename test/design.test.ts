@@ -1739,6 +1739,85 @@ test('PNG and PDF exports preserve selected revisions, isolate layers and rechec
   assert.equal((await send(freshLink)).status, 404)
 })
 
+test('local runner streams checkpoints and completes only with a current task lease', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'designdesk-runner-'))
+  const config = readConfig({})
+  const database = openDatabase(':memory:')
+  let clock = Date.now()
+  const server = createApp(database, config, { now: () => clock })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+    rmSync(folder, { recursive: true, force: true })
+  })
+  const send = (route: string, cookie: string, body?: object) => fetch(origin + route, {
+    method: body ? 'POST' : 'GET', redirect: 'manual', headers: { origin, cookie, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  const account = await send('/register', '', { email: 'runner@example.test', name: 'Runner editor', password: 'Local runner passphrase' })
+  assert.equal(account.status, 303)
+  const cookie = account.headers.getSetCookie()[0]!.split(';')[0]!
+  const { canvas } = await (await send('/api/v1/canvas', cookie, { title: 'Runner fixture' })).json()
+  const path = '/api/v1/canvas/' + canvas.id
+  const tasks = path + '/design-tasks'
+  const queue = async () => {
+    const response = await send(tasks, cookie, { action: 'queue', page: canvas.pages[0].id, drafts: 1, brief: 'Local runner test' })
+    assert.equal(response.status, 201)
+    return (await response.json()).id
+  }
+  const issued = await send(path + '/agent-connections', cookie, { action: 'issue', label: 'Desktop worker', scope: 'edit', allowTasks: true })
+  assert.equal(issued.status, 201)
+  const { token } = await issued.json()
+  const first = await queue()
+  assert.equal((await (await send(tasks, cookie)).json()).localRunners, 0)
+  assert.match(await (await send(tasks.replace('/api/v1', ''), cookie)).text(), /Local tasks stay queued/)
+
+  const worker = join(folder, 'worker.mjs')
+  writeFileSync(worker, `import assert from 'node:assert/strict'
+let input = ''
+for await (const text of process.stdin) input += text
+const { task, model } = JSON.parse(input)
+assert.equal(task.lease, undefined)
+assert.equal(process.env.DESIGNDESK_AGENT_KEY, undefined)
+assert.equal(model, 'fixture')
+const draft = { title: 'Runner draft', source: '<main>Generated locally</main>' }
+console.log(JSON.stringify({ type: 'checkpoint', slot: 1, sequence: 1, stage: 'designing', design: draft }))
+console.log(JSON.stringify({ type: 'complete', designs: [draft] }))
+`)
+  const runner = fileURLToPath(new URL('../../integrations/local-runner.mjs', import.meta.url))
+  const output = await new Promise<string>((resolve, reject) => execFile(process.execPath, [runner, '--once', '--command', process.execPath,
+    '--arg', worker, '--model', 'fixture'], { timeout: 8000, env: { DESIGNDESK_URL: origin, DESIGNDESK_AGENT_KEY: token } },
+  (failure, stdout) => failure ? reject(failure) : resolve(stdout)))
+  const events = output.trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(events.map(item => item.type), ['online', 'claimed', 'checkpoint', 'completed'])
+  assert.equal(events[1].task, first)
+  assert.equal(events[3].frames.length, 1)
+  assert.equal((await (await send(tasks, cookie)).json()).localRunners, 0)
+
+  const second = await queue()
+  async function tool(name: string, args: object) {
+    const reply = await fetch(origin + '/api/v1/mcp', { method: 'POST', headers: {
+      authorization: 'Bearer ' + token, 'content-type': 'application/json',
+    }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })
+    return (await reply.json()).result
+  }
+  assert.equal((await tool('set_runner_presence', { online: true })).isError, false)
+  assert.equal((await (await send(tasks, cookie)).json()).localRunners, 1)
+  const { task } = (await tool('claim_design_task', {})).structuredContent
+  assert.equal(task.id, second)
+  clock += 5 * 60_000 + 1
+  assert.equal((await (await send(tasks, cookie)).json()).localRunners, 0)
+  const late = await tool('complete_design_task', { task: second, lease: task.lease,
+    designs: [{ title: 'Late attempt', source: '<main>Late</main>' }] })
+  assert.equal(late.structuredContent.code, 'DESIGN_TASK_STALE')
+  assert.equal(database.prepare('SELECT count(*) AS n FROM frames').get()?.n, 1)
+})
+
 test('automation schedules use one civil-day occurrence across daylight-saving changes', () => {
   const schedule = { zone: 'America/New_York', time: '02:30', frequency: 'daily' } as const
   assert.equal(localOccurrence(schedule, Date.parse('2026-03-08T06:59:00Z')), undefined)

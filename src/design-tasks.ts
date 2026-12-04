@@ -29,6 +29,7 @@ type Checkpoint = { attempt: number, slot: number, sequence: number, design: str
 type Feedback = { id: string, body: string, claimed_attempt: number | null, answer: string | null }
 export type WorkerAction = 'claim' | 'complete' | 'fail' | 'checkpoint' | 'feedback' | 'answer' | 'advance'
 const leaseAge = 5 * 60_000
+const runnerAge = 30_000
 const attachmentBudget = 3 * 1024 * 1024
 const designFields = ['title', 'source', 'width', 'height', 'fill', 'x', 'y'] as const
 const stages = new Set(['designing', 'refining', 'reviewing'])
@@ -495,5 +496,21 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
     activeLease(worker, input, now())
   }
 
-  return { change, list, preview, sharedProgress, readAttachment, verifyActive, work }
+  function localRunners(actor: string, canvas: string) {
+    if (!canEdit(canvases.getSummary(actor, canvas))) return 0
+    const time = now()
+    return Number(database.prepare(`SELECT count(*) AS count FROM local_runner_presence p JOIN agent_grants g ON g.id = p.grant_id
+      WHERE g.account_id = ? AND g.canvas_id = ? AND g.scope = 'edit' AND g.allow_tasks = 1 AND g.expires_at > ? AND p.seen_at > ?`)
+      .get(actor, canvas, time, time - runnerAge)?.count)
+  }
+
+  function runnerPresence(worker: Worker, online: boolean) {
+    if (!canEdit(canvases.getSummary(worker.account_id, worker.canvas_id))) throw denied()
+    if (online) database.prepare(`INSERT INTO local_runner_presence (grant_id, seen_at) VALUES (?, ?)
+      ON CONFLICT(grant_id) DO UPDATE SET seen_at = excluded.seen_at`).run(worker.id, now())
+    else database.prepare('DELETE FROM local_runner_presence WHERE grant_id = ?').run(worker.id)
+    return { online, expiresIn: runnerAge / 1000 }
+  }
+
+  return { change, list, preview, sharedProgress, readAttachment, verifyActive, localRunners, runnerPresence, work }
 }

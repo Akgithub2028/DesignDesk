@@ -14,7 +14,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 | [AI-02](FEATURE_INVENTORY.md#ai-02-context-roles-skills-and-design-memory) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-02 | Static |
 | [AI-03](FEATURE_INVENTORY.md#ai-03-live-generation-feedback-and-recovery) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-03 | Static |
 | [AI-04](FEATURE_INVENTORY.md#ai-04-model-accounts-catalog-and-usage-routing) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-04 | C15 (provider keys) |
-| [AI-05](FEATURE_INVENTORY.md#ai-05-desktop-agent-runner) | P2 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-05 | C15 (run state) |
+| [AI-05](FEATURE_INVENTORY.md#ai-05-desktop-agent-runner) | P2 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-05 | C15; M (local runner, heartbeat and expiring task lease) |
 | [AI-06](FEATURE_INVENTORY.md#ai-06-isolated-subscription-worker-pilot) | P3 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-06 | Static |
 | [AI-07](FEATURE_INVENTORY.md#ai-07-mcp-tool-access-and-agent-identity) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-07 | C15 (consent and connections) |
 | [AI-08](FEATURE_INVENTORY.md#ai-08-image-search-generation-and-descriptions) | P2 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-12 | AC-AI-08 | Static |

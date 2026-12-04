@@ -661,6 +661,10 @@ const migrations = [
     FOREIGN KEY (frame, revision) REFERENCES frame_versions(frame_id, revision) ON DELETE CASCADE
   ) STRICT;
   CREATE INDEX automation_approval_frame ON automation_approvals(frame, revision);`,
+  `CREATE TABLE local_runner_presence (
+    grant_id TEXT PRIMARY KEY REFERENCES agent_grants(id) ON DELETE CASCADE,
+    seen_at INTEGER NOT NULL
+  ) STRICT;`,
 ]
 
 export function writeTransaction<T>(database: DatabaseSync, work: () => T) {

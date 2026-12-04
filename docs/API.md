@@ -168,6 +168,10 @@ Use the `record` preset to save an approval handoff or `design-handoff` to queue
 
 Schedules accept an IANA `zone`, local `time` in `HH:mm`, and `frequency` of `daily`, `weekdays` or `weekly`. Weekly schedules also require `weekday` from `Mon` through `Sun`. An occurrence is keyed by the local date. When a clock moves forward past the selected time, that day's run becomes due at the next available time. When a clock moves back, the repeated local hour cannot create a second run. The scheduler resumes from persisted state and evaluates the current local day after restart.
 
+## Local runner availability
+
+Task-worker connections can call `set_runner_presence` with `{online:true}` before polling and while working, then clear the status with `{online:false}`. A heartbeat expires after 30 seconds. The design tasks endpoint includes `localRunners` for the current account and canvas. `check_design_lease` accepts `{task, lease}` on the same task-worker connection and returns `{active:true}` only while that lease and its current permissions remain valid. See the [local runner protocol](../integrations/README.md#local-design-runner).
+
 ## Scoped agent connections
 
 Use **Agent connections** on a canvas, or authenticate with a browser session and post `{action: "issue", label, scope}` to `/api/v1/canvas/:id/agent-connections`. A `view` key reads visible frames. An `edit` key can also replace markup if its issuing user still has edit access. The response shows the secret once. Keys expire after 24 hours. The management endpoint lists current connections without secrets and accepts `{action: "rotate", id}` and `{action: "revoke", id}`.

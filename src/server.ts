@@ -894,7 +894,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const canvas = canvases.get(account.id, id)
       const tasks = taskQueue.list(account.id, id)
       const shared = taskQueue.sharedProgress(account.id, id)
-      if (api) return json(response, 200, { tasks, shared })
+      const localRunners = taskQueue.localRunners(account.id, id)
+      if (api) return json(response, 200, { tasks, shared, localRunners })
       const editable = canvas.role === 'owner' || canvas.role === 'edit'
       const comment = editable && url.searchParams.has('comment') ? taskComment(database, canvas, url.searchParams.get('comment')) : undefined
       const frameId = url.searchParams.get('frame') ?? comment?.frame
@@ -905,7 +906,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (selectedFrame && !references.some(frame => frame.id === selectedFrame.id)) references.unshift(selectedFrame)
       return html(response, designTasksPage(account.name, canvas, tasks, shared, listMedia(database, id),
         editable ? taskSkills(database, id, account.id) : [],
-        references, editable ? modelAccounts.list(account.id) : undefined, { comment, frame: selectedFrame?.id, page: selectedPage?.id }))
+        references, editable ? modelAccounts.list(account.id) : undefined,
+        { comment, frame: selectedFrame?.id, page: selectedPage?.id, localRunners }))
     }
 
     const agentRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/agent-connections$/.exec(path)
