@@ -135,3 +135,5 @@ The frame portion of CAN-08 has HTTP and Chromium evidence for personal undo and
 AC-CAN-03 has independent HTTP and Chromium evidence for local zoom and pan, optional snapping, ruler and measurement coordinates at 400%, discarded guide drags, persisted fractional guides and personal guide undo. See the implementation tracker and test report.
 
 AC-CAN-04 now has independent Chromium evidence for drawing, moving, resizing, rotating, cancelling, fitting a saved design and rejecting stale gesture writes. HTTP fixtures verify that the separate measuring document allows only its nonce-bound script within an opaque sandbox and that ordinary previews remain script-free. Stream ownership is still tracked with COL-02.
+
+AC-CAN-05 has independent HTTP and Chromium evidence for clipped and cancelled pointer drawing, frame-local paths reopened and edited, undo, mixed grouping, and preserving or remapping content through movement and copies. Standalone page graphics also support reversible edits and enclosure into a frame.

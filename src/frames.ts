@@ -99,6 +99,16 @@ function insertFrame(database: DatabaseSync, id: string, canvas: string, page: s
   `).run(id, canvas, page, design.title, design.x, design.y, design.width, design.height, design.rotation, design.fill, design.source, hidden, layers)
 }
 
+export function createFrameWithLayers(database: DatabaseSync, canvas: string, page: string, actor: string,
+  fields: Record<string, unknown>, layers: string) {
+  requirePage(database, canvas, page)
+  requireCapacity(database, canvas, page)
+  const id = randomUUID()
+  insertFrame(database, id, canvas, page, readDesign(fields), 0, layers)
+  recordFrameVersion(database, id, actor, 'create')
+  return id
+}
+
 export function copyPageFrames(database: DatabaseSync, from: string, sourcePage: string, to: string, targetPage: string) {
   const original = database.prepare(`SELECT ${summary}, source, layer_document FROM frames WHERE canvas_id = ? AND page_id = ? ORDER BY rowid`)
     .all(from, sourcePage) as Frame[]

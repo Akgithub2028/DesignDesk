@@ -57,7 +57,9 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
   const graphicPreview = document.createElementNS(svgNS, 'svg')
   graphicPreview.classList.add('graphic-gesture-preview')
   graphicPreview.setAttribute('aria-hidden', 'true')
-  selected?.append(graphicPreview)
+  const pageDrawing = Boolean(viewport.dataset.pageEditor)
+  if (pageDrawing) stage.append(graphicPreview)
+  else selected?.append(graphicPreview)
 
   const originX = Number(stage.dataset.originX)
   const originY = Number(stage.dataset.originY)
@@ -113,7 +115,7 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     viewport.querySelector('[data-pan][aria-pressed="true"], [data-measure][aria-pressed="true"]')?.click()
     drawingLayer(enable)
     if (enable) board.focus({ preventScroll: true })
-    message(enable ? 'Drag inside the selected frame. Press Escape to cancel.' : '')
+    message(enable ? (pageDrawing ? 'Drag on the page. Press Escape to cancel.' : 'Drag inside the selected frame. Press Escape to cancel.') : '')
   })
 
   for (const tool of viewport.querySelectorAll('[data-pan], [data-measure]')) {
@@ -127,11 +129,11 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     })
   }
 
-  async function saveFrame(fields) {
+  async function saveFrame(fields, endpoint = viewport.dataset.frameEditor) {
     busy = true
     message('Saving frame…')
     try {
-      const response = await fetch(viewport.dataset.frameEditor, {
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(fields),
@@ -142,8 +144,9 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
         return
       }
       const next = new URL(window.location.href)
-      next.searchParams.set('page', result.page)
-      next.searchParams.set('frame', result.frame.id)
+      next.searchParams.set('page', result.page ?? result.active)
+      if (result.frame) next.searchParams.set('frame', result.frame.id)
+      else next.searchParams.delete('frame')
       window.location.assign(next)
     } catch {
       message('The frame could not be saved. Reload to check the latest version.')
@@ -161,6 +164,9 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
 
   function framePoint(event, bounded = true) {
     const world = point(event)
+    if (pageDrawing) return bounded
+      ? { x: clampFrameValue(world.x, -8192, 8192), y: clampFrameValue(world.y, -8192, 8192) }
+      : { ...world, inside: true }
     const [x, y, width, height, rotation] = selected.dataset.framePosition.split(',').map(Number)
     const local = rotateVector(world.x - x - width / 2, world.y - y - height / 2, -rotation * Math.PI / 180)
     const result = { x: local.x + width / 2, y: local.y + height / 2 }
@@ -186,6 +192,7 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
       : kind === 'ellipse' ? { cx: x + width / 2, cy: y + height / 2, rx: width / 2, ry: height / 2 }
         : { x, y, width, height }
     for (const [attribute, value] of Object.entries(attributes)) shape.setAttribute(attribute, String(value))
+    if (pageDrawing) shape.setAttribute('transform', `translate(${originX} ${originY})`)
     graphicPreview.replaceChildren(shape)
   }
 
@@ -251,7 +258,11 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
     if (!fields) return
     if (tool === 'layer') {
       drawingLayer(false)
-      void editFrame({ action: 'layer', operation: 'add', name: `New ${fields.kind === 'rect' ? 'rectangle' : fields.kind}`, ...fields })
+      const artwork = { action: 'layer', operation: 'add', name: `New ${fields.kind === 'rect' ? 'rectangle' : fields.kind}`, ...fields }
+      if (pageDrawing) {
+        void saveFrame({ ...artwork, page: viewport.dataset.framePage, revision: Number(viewport.dataset.pageRevision) },
+          viewport.dataset.pageEditor)
+      } else void editFrame(artwork)
     } else if (tool === 'draw') {
       drawing(false)
       void saveFrame({ action: 'create', page: viewport.dataset.framePage, title: 'Untitled frame', ...fields })

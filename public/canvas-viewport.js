@@ -8,14 +8,16 @@ for (const stage of document.querySelectorAll('.frame-stage')) {
   })
   const horizontal = guides.filter(guide => guide.axis === 'x').map(guide => guide.position)
   const vertical = guides.filter(guide => guide.axis === 'y').map(guide => guide.position)
-  const left = Math.min(0, ...horizontal, ...layouts.map(({ geometry }) => geometry[0]))
-  const top = Math.min(0, ...vertical, ...layouts.map(({ geometry }) => geometry[1]))
-  const right = Math.max(680, ...horizontal, ...layouts.map(({ geometry: [x, , width] }) => x + width))
-  const bottom = Math.max(420, ...vertical, ...layouts.map(({ geometry: [, y, , height] }) => y + height))
+  const [pageLeft, pageTop, pageRight, pageBottom] = stage.dataset.layerBounds.split(',').map(Number)
+  const left = Math.min(pageLeft, ...horizontal, ...layouts.map(({ geometry }) => geometry[0]))
+  const top = Math.min(pageTop, ...vertical, ...layouts.map(({ geometry }) => geometry[1]))
+  const right = Math.max(680, pageRight, ...horizontal, ...layouts.map(({ geometry: [x, , width] }) => x + width))
+  const bottom = Math.max(420, pageBottom, ...vertical, ...layouts.map(({ geometry: [, y, , height] }) => y + height))
   for (const { element, axis, position } of guides) {
     if (axis === 'x') element.style.left = (position - left + 24) + 'px'
     else element.style.top = (position - top + 24) + 'px'
   }
+  stage.querySelector('.page-layer-artwork > g')?.setAttribute('transform', `translate(${24 - left} ${24 - top})`)
   stage.dataset.originX = String(24 - left)
   stage.dataset.originY = String(24 - top)
   stage.style.width = (right - left + 64) + 'px'

@@ -202,6 +202,15 @@ const migrations = [
   CREATE INDEX page_guides_page ON page_guides(canvas_id, page_id, axis);`,
   `ALTER TABLE frames ADD COLUMN layer_document TEXT NOT NULL DEFAULT '[]';
   ALTER TABLE frame_versions ADD COLUMN layer_document TEXT NOT NULL DEFAULT '[]';`,
+  `ALTER TABLE pages ADD COLUMN layer_document TEXT NOT NULL DEFAULT '[]';
+  CREATE TABLE page_layer_changes (
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    author_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+    operation TEXT NOT NULL CHECK(operation IN ('edit','undo','redo')),
+    before_document TEXT NOT NULL,
+    PRIMARY KEY(page_id, revision)
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {

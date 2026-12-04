@@ -1,5 +1,12 @@
 # Development status
 
+## 4 December 2026 · Structured graphics and layer grouping
+
+- **M3 merges** [PR #90](https://github.com/Akgithub2028/DesignDesk/pull/90) and [PR #91](https://github.com/Akgithub2028/DesignDesk/pull/91) reached `main` after passing GitHub checks. CAN-03 #20 closed. CAN-04 #21 still needs stream-ownership coverage under COL-02 #26.
+- **CAN-05 [#22](https://github.com/Akgithub2028/DesignDesk/issues/22)** adds persistent rectangle, ellipse, path and text layers on pages and inside frames. Editable paths keep their control points. Grouping, stacking, ungrouping and enclosing page graphics preserve layer data. Frame copies and page copies remap layer IDs. The isolated frame preview draws validated structured layers alongside existing source.
+- **Verification** lint, type checking, build, 14 Node tests and 13 Chromium journeys passed. Tests covered clipped and cancelled path gestures, readback and closure, nested grouping, stale rejection, layer undo and redo, frame movement, private copies, and standalone graphics moved into a frame. See the tracker and test report.
+- **Next** implement CAN-06 #23 typography and formatting across text runs, then CAN-07 #24 layer selection and clipboard. Page and frame graphic undo are available for the latest personal layer change. Broader operation history and undo across enclosure remain with CAN-08 #25. M3 remains open.
+
 ## 4 December 2026 · M3 frame gestures and content fitting
 
 - **M3 remaining scope** GitHub lists 15 of 16 M3 feature issues open plus the milestone epic. APP-01 #17 is closed. Several open issues have verified subsets. Major remaining work includes structured layers and clipboard, collaborative revisions and presence, threaded feedback and notifications, and prototype authoring and playback.

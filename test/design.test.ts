@@ -260,4 +260,35 @@ test('page writes are revision checked and canvas copies remain independent afte
   assert.notEqual(cloneGroup.id, group.id)
   assert.notEqual(cloneGroup.children[0].id, routeLayer.id)
   assert.deepEqual(cloneGroup.children[0].points, [[0, 5], [20, 40], [40, 5]])
+
+  const pageGraphic = (revision: number, fields: object) => request(guidePath, editor, {
+    page: copiedPage, revision, ...fields,
+  })
+  const pageRevision = (await (await request(guidePath, editor)).json()).revision
+  const pageLayers = guidePath + '?page=' + copiedPage
+  const added = await pageGraphic(pageRevision, { action: 'layer', operation: 'add', kind: 'ellipse', x: -10, y: 40 })
+  assert.equal(added.status, 200)
+  const getLayers = async (path: string) => JSON.parse((await (await request(path, editor)).json()).layerDocument)
+  const [standalone] = await getLayers(pageLayers)
+  assert.equal(standalone.kind, 'ellipse')
+  assert.equal(standalone.x, -10)
+  assert.equal((await pageGraphic(pageRevision, { action: 'undo-layer' })).status, 409)
+  assert.equal((await pageGraphic(pageRevision + 1, { action: 'undo-layer' })).status, 200)
+  assert.deepEqual(await getLayers(pageLayers), [])
+  assert.equal((await pageGraphic(pageRevision + 2, { action: 'redo-layer' })).status, 200)
+  const copiedArtwork = await pageGraphic(pageRevision + 3, { action: 'duplicate' })
+  assert.equal(copiedArtwork.status, 200)
+  const [independentArtwork] = await getLayers(guidePath + '?page=' + (await copiedArtwork.json()).active)
+  assert.notEqual(independentArtwork.id, standalone.id)
+  assert.equal(independentArtwork.x, -10)
+  assert.equal((await request(guidePath + '?page=' + first, editor)).status, 404)
+  const enclosure = await pageGraphic(pageRevision + 4, { action: 'enclose-layers', layers: [standalone.id] })
+  assert.equal(enclosure.status, 200)
+  assert.deepEqual(await getLayers(pageLayers), [])
+  const enclosureId = (await enclosure.json()).frame
+  const enclosed = await (await request(copyPath + '/frames/' + enclosureId, editor)).json()
+  const [transferred] = JSON.parse(enclosed.frame.layer_document)
+  assert.equal(transferred.id, standalone.id)
+  assert.equal(enclosed.frame.x + transferred.x, standalone.x)
+  assert.equal(enclosed.frame.y + transferred.y, standalone.y)
 })

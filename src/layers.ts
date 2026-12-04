@@ -161,7 +161,7 @@ function escapeText(text: string) {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
-export function layerOverlay(document: string) {
+export function layerOverlay(document: string, page = false) {
   const layers = frameLayers(document)
   function draw(layer: Layer): string {
     if (layer.kind === 'group') return `<g>${layer.children.map(draw).join('')}</g>`
@@ -178,6 +178,50 @@ export function layerOverlay(document: string) {
         return `<text x="${layer.x}" y="${layer.y}" dominant-baseline="hanging" fill="${layer.fill}" font-size="${layer.size}">${escapeText(layer.text)}</text>`
     }
   }
-  return layers.length ? `<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
-    style="position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none">${layers.map(draw).join('')}</svg>` : ''
+  if (!layers.length) return ''
+  const artwork = layers.map(draw).join('')
+  if (page) return `<svg class="page-layer-artwork" aria-hidden="true"><g>${artwork}</g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
+    style="position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none">${artwork}</svg>`
+}
+
+export function layerBounds(document: string, includeOrigin = true) {
+  const bounds = includeOrigin ? [0, 0, 0, 0] : [Infinity, Infinity, -Infinity, -Infinity]
+  function include(x: number, y: number, width: number, height: number) {
+    bounds[0] = Math.min(bounds[0]!, x)
+    bounds[1] = Math.min(bounds[1]!, y)
+    bounds[2] = Math.max(bounds[2]!, x + width)
+    bounds[3] = Math.max(bounds[3]!, y + height)
+  }
+  function visit(layer: Layer) {
+    if (layer.kind === 'group') layer.children.forEach(visit)
+    else if (layer.kind === 'path') layer.points.forEach(([x, y]) => include(layer.x + x, layer.y + y, 0, 0))
+    else if (layer.kind === 'text') include(layer.x, layer.y, layer.size * Math.min(120, layer.text.length), layer.size)
+    else include(layer.x, layer.y, layer.width, layer.height)
+  }
+  frameLayers(document).forEach(visit)
+  return bounds
+}
+
+export function enclosePageLayers(document: string, selection: unknown) {
+  const layers = frameLayers(document)
+  const ids: unknown[] = Array.isArray(selection) ? selection : typeof selection === 'string' ? selection.split(',') : []
+  const selectedIds = new Set(ids)
+  const selected = layers.filter(layer => selectedIds.has(layer.id))
+  if (!selected.length || selected.length !== ids.length) throw invalid('Choose existing page layers.')
+  const [left, top, right, bottom] = layerBounds(JSON.stringify(selected), false)
+  const x = Math.max(-8192, left! - 2)
+  const y = Math.max(-8192, top! - 2)
+  function relocate(layer: Layer): Layer {
+    if (layer.kind === 'group') return { ...layer, children: layer.children.map(relocate) }
+    if (layer.kind === 'path') {
+      return { ...layer, x: 0, y: 0, points: layer.points.map(([px, py]) => [layer.x + px - x, layer.y + py - y]) }
+    }
+    return { ...layer, x: layer.x - x, y: layer.y - y }
+  }
+  return {
+    bounds: { x, y, width: right! - x + 2, height: bottom! - y + 2 },
+    selected: JSON.stringify(selected.map(relocate)),
+    remaining: JSON.stringify(layers.filter(layer => !selectedIds.has(layer.id))),
+  }
 }
