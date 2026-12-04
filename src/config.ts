@@ -1,3 +1,5 @@
+import { readAgentOAuthClients } from './agent-oauth.js'
+
 function readMailConfig(values: NodeJS.ProcessEnv, production: boolean) {
   const rawUrl = values.SMTP_URL
   const from = values.EMAIL_FROM
@@ -79,6 +81,7 @@ export function readConfig(values: NodeJS.ProcessEnv) {
   return {
     mail,
     oidc: readOidcConfig(values),
+    agentOAuthClients: readAgentOAuthClients(values.AGENT_OAUTH_CLIENTS),
     host: values.HOST ?? '127.0.0.1',
     port,
     origin,

@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 OAuth consent and refresh for MCP
+
+- **AI-07 #45** adds OAuth discovery for registered public clients, explicit canvas and scope consent, single-use S256 PKCE codes, capped credential lifetimes, refresh rotation and replay revocation. Operators configure exact redirect URLs. Manual agent keys remain available.
+- **Verification** the HTTP fixture rejects a changed callback, another account's consent, an incorrect verifier and a reused code. It exercises expiry, successful refresh, refresh replay revocation and a still-live refresh credential presented after consent revocation.
+- **Resume** continue IO-01 #46 and OPS-02 #49 / IO-07 #48. Extend MCP tools alongside the features that own each operation.
+
 ## 4 December 2026 · M5 scoped agent connections
 
 - **AI-07 #45** adds canvas-scoped credentials that can be listed, rotated and revoked. The initial MCP tools read frames and replace markup at the current revision. Each request rechecks the issuing account's membership, and saved revisions retain the account and connection label.

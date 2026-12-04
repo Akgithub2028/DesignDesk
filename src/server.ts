@@ -1,6 +1,7 @@
 import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-memory.js'
 import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
-import { agentConnectionsPage } from './ui.js'
+import { createAgentOAuth } from './agent-oauth.js'
+import { agentConnectionsPage, agentConsentPage } from './ui.js'
 import { getMedia, issueMediaTicket, listMedia, mediaUploadLimit, removeMedia, renderMedia, saveMedia, setFrameMedia } from './frame-media.js'
 import { componentDesign, editComponents, readComponents } from './components.js'
 import { exportSystem, readSystem, updateSystem } from './design-system.js'
@@ -71,6 +72,10 @@ function returnPath(value: unknown) {
   if (!query) {
     return path === '/workspace' || path === '/gallery' || path === '/native/signin' ||
       returnRoute.test(path) || shareRoute.test(path) ? path : '/'
+  }
+  if (path === '/oauth/agent/consent') {
+    const request = new URLSearchParams(query).get('request')
+    return request && /^[a-zA-Z0-9_-]{43}$/.test(request) ? path + '?request=' + request : '/'
   }
   if (!path.startsWith('/canvas/') || !returnRoute.test(path)) return '/'
   const source = new URLSearchParams(query)
@@ -159,6 +164,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   }
   const canvases = createCanvases(database)
   const agentTools = createAgentTools(database, canvases, options.now)
+  const agentOAuth = createAgentOAuth(database, canvases, () => config.origin, config.agentOAuthClients, options.now)
   function canReadCanvas(actor: string, id: string) {
     try {
       return Boolean(canvases.getSummary(actor, id))
@@ -184,6 +190,57 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const nativePublic = path === '/api/v1/native/challenges' || path === '/api/v1/native/exchange'
     const nativeLogout = path === '/api/v1/native/logout'
 
+    if (config.agentOAuthClients.size) {
+      if (method === 'GET' && path === agentOAuth.protectedResourcePath) {
+        return json(response, 200, { resource: agentOAuth.resource(), authorization_servers: [config.origin.origin],
+          scopes_supported: ['view', 'edit'], bearer_methods_supported: ['header'] })
+      }
+      if (method === 'GET' && path === '/.well-known/oauth-authorization-server') {
+        return json(response, 200, { issuer: config.origin.origin,
+          authorization_endpoint: new URL(agentOAuth.authorizationEndpoint, config.origin).href,
+          token_endpoint: new URL(agentOAuth.tokenEndpoint, config.origin).href,
+          response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
+          token_endpoint_auth_methods_supported: ['none'],
+          code_challenge_methods_supported: ['S256'], scopes_supported: ['view', 'edit'] })
+      }
+      if (method === 'GET' && path === agentOAuth.authorizationEndpoint) {
+        const id = agentOAuth.begin(url.searchParams, account?.id)
+        const next = '/oauth/agent/consent?request=' + id
+        return redirect(response, account ? next : '/signin?next=' + encodeURIComponent(next))
+      }
+      if (path === '/oauth/agent/consent' && (method === 'GET' || post)) {
+        if (!account) {
+          if (post) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to approve an agent connection.')
+          return redirect(response, '/signin?next=' + encodeURIComponent(returnPath(path + url.search)))
+        }
+        if (post) {
+          if (request.headers.origin !== config.origin.origin) throw new RequestError(403, 'ORIGIN_DENIED', 'Submit consent from DesignDesk.')
+          const fields = await readBody(request)
+          if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+          response.setHeader('location', agentOAuth.decide(account.id, fields))
+          return send(response, 303, 'text/plain', '', 'no-referrer')
+        }
+        const { request: consent, client } = agentOAuth.bind(url.searchParams.get('request'), account.id)
+        const eligible = canvases.list(account.id, '').filter(canvas =>
+          consent.scope === 'view' || canvas.role === 'owner' || canvas.role === 'edit')
+        return send(response, 200, 'text/html', agentConsentPage(account.name, client.label, consent, eligible), 'no-referrer')
+      }
+      if (path === agentOAuth.tokenEndpoint && post) {
+        try {
+          if (request.headers.origin !== undefined && request.headers.origin !== config.origin.origin) {
+            throw new RequestError(403, 'invalid_request', 'This origin cannot use the DesignDesk token endpoint.')
+          }
+          if (request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/x-www-form-urlencoded') {
+            throw new RequestError(400, 'invalid_request', 'Send token requests using form encoding.')
+          }
+          return json(response, 200, agentOAuth.issue(await readBody(request)))
+        } catch (error) {
+          if (error instanceof RequestError) return json(response, error.status, { error: error.code, error_description: error.message })
+          throw error
+        }
+      }
+    }
+
     if (path === '/api/v1/mcp') {
       const origin = request.headers.origin
       if (origin !== undefined && origin !== config.origin.origin) {
@@ -203,8 +260,9 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const authorization = request.headers.authorization
       function requireCredential() {
         const credential = agentTools.find(authorization)
-        if (!credential) {
-          response.setHeader('WWW-Authenticate', 'Bearer realm="DesignDesk"')
+        if (!credential || (credential.oauth_client && !config.agentOAuthClients.has(credential.oauth_client))) {
+          const metadata = config.agentOAuthClients.size ? `, resource_metadata="${new URL(agentOAuth.protectedResourcePath, config.origin).href}"` : ''
+          response.setHeader('WWW-Authenticate', 'Bearer realm="DesignDesk"' + metadata)
           throw new RequestError(401, 'AGENT_TOKEN_REQUIRED', 'Supply an active canvas agent key.')
         }
         return credential

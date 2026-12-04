@@ -1023,7 +1023,7 @@ export function libraryPage(name: string, team: Workspace, releases: ReturnType<
 }
 
 export function agentConnectionsPage(name: string, canvas: Canvas,
-  connections: { id: string, label: string, scope: string, expires_at: number }[], key?: string) {
+  connections: { id: string, label: string, scope: string, expires_at: number, oauth_client: string | null }[], key?: string) {
   const path = '/canvas/' + canvas.id + '/agent-connections'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const date = new Intl.DateTimeFormat(appearance().locale, { dateStyle: 'medium', timeStyle: 'short' })
@@ -1041,8 +1041,22 @@ export function agentConnectionsPage(name: string, canvas: Canvas,
     <ul>${connections.map(connection => `<li><strong>${escape(connection.label)}</strong>
       · ${connection.scope === 'edit' ? 'Read and edit' : 'Read only'} · Expires ${date.format(connection.expires_at)}
       <form method="post" action="${path}"><input type="hidden" name="id" value="${connection.id}">
-        <button name="action" value="rotate"${connection.scope === 'edit' && !editable ? ' disabled' : ''}>Rotate key</button>
+        ${connection.oauth_client ? '' : `<button name="action" value="rotate"${connection.scope === 'edit' && !editable ? ' disabled' : ''}>Rotate key</button>`}
         <button name="action" value="revoke">Revoke key</button></form></li>`).join('')}</ul>
+  </main>`)
+}
+
+export function agentConsentPage(name: string, client: string, request: { id: string, scope: string }, canvases: Canvas[]) {
+  const access = request.scope === 'edit' ? 'read and replace frame markup' : 'read visible frames'
+  return shell('Connect an agent', name, `<main id="main" class="gallery">
+    <h1>Connect ${escape(client)}</h1><p>This client is requesting permission to ${access} in one canvas for up to 24 hours.</p>
+    <form class="canvas-access" method="post" action="/oauth/agent/consent">
+      <input type="hidden" name="request" value="${escape(request.id)}">
+      ${canvases.length ? `<label>Canvas<select name="canvas" required><option value="">Select a canvas</option>
+        ${canvases.map(canvas => `<option value="${canvas.id}">${escape(canvas.title)}</option>`).join('')}</select></label>
+        <button name="decision" value="approve">Allow access</button>` : '<p>You have no canvases with the requested access.</p>'}
+      <button name="decision" value="deny" formnovalidate>Deny access</button>
+    </form>
   </main>`)
 }
 
