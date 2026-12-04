@@ -2,6 +2,9 @@ for (const stage of document.querySelectorAll('.frame-stage')) {
   const layouts = [...stage.querySelectorAll('[data-frame-position]')].map(element => ({
     element, geometry: element.dataset.framePosition.split(',').map(Number),
   }))
+  const pins = [...stage.querySelectorAll('[data-comment-pin]')].map(element => ({
+    element, position: element.dataset.commentPin.split(',').map(Number),
+  }))
   const guides = [...stage.querySelectorAll('[data-guide]')].map(element => {
     const [axis, position] = element.dataset.guide.split(',')
     return { element, axis, position: Number(position) }
@@ -9,10 +12,14 @@ for (const stage of document.querySelectorAll('.frame-stage')) {
   const horizontal = guides.filter(guide => guide.axis === 'x').map(guide => guide.position)
   const vertical = guides.filter(guide => guide.axis === 'y').map(guide => guide.position)
   const [pageLeft, pageTop, pageRight, pageBottom] = stage.dataset.layerBounds.split(',').map(Number)
-  const left = Math.min(pageLeft, ...horizontal, ...layouts.map(({ geometry }) => geometry[0]))
-  const top = Math.min(pageTop, ...vertical, ...layouts.map(({ geometry }) => geometry[1]))
-  const right = Math.max(680, pageRight, ...horizontal, ...layouts.map(({ geometry: [x, , width] }) => x + width))
-  const bottom = Math.max(420, pageBottom, ...vertical, ...layouts.map(({ geometry: [, y, , height] }) => y + height))
+  const left = Math.min(pageLeft, ...pins.map(pin => pin.position[0]), ...horizontal, ...layouts.map(({ geometry }) => geometry[0]))
+  const top = Math.min(pageTop, ...pins.map(pin => pin.position[1]), ...vertical, ...layouts.map(({ geometry }) => geometry[1]))
+  const right = Math.max(680, pageRight, ...pins.map(pin => pin.position[0]), ...horizontal, ...layouts.map(({ geometry: [x, , width] }) => x + width))
+  const bottom = Math.max(420, pageBottom, ...pins.map(pin => pin.position[1]), ...vertical, ...layouts.map(({ geometry: [, y, , height] }) => y + height))
+  for (const { element, position: [x, y] } of pins) {
+    element.style.left = (x - left + 24) + 'px'
+    element.style.top = (y - top + 24) + 'px'
+  }
   for (const { element, axis, position } of guides) {
     if (axis === 'x') element.style.left = (position - left + 24) + 'px'
     else element.style.top = (position - top + 24) + 'px'

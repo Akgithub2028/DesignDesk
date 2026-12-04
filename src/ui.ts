@@ -304,6 +304,10 @@ function commentPanel(canvas: Canvas, path: string, comments: CanvasComment[],
   return `<section class="canvas-access" id="comments"><h2>Comments</h2>
     ${mayPost ? `<form method="post" action="${action}">
       ${target ? `<input type="hidden" name="page" value="${escape(target.page)}">${target.frame ? `<input type="hidden" name="frame" value="${escape(target.frame)}">` : ''}${target.layer ? `<input type="hidden" name="layer" value="${escape(target.layer)}">` : ''}` : ''}
+      ${target && !target.frame && !target.layer ? `<details><summary>Pin coordinates</summary>
+        <label>Pin X<input type="number" name="x" min="-16384" max="16384" step="any"></label>
+        <label>Pin Y<input type="number" name="y" min="-16384" max="16384" step="any"></label>
+      </details>` : ''}
       <label>Comment<textarea name="body" maxlength="2000" required></textarea></label>
       ${mention}<button type="submit">Post comment</button>
     </form>` : ''}
@@ -639,7 +643,7 @@ function frameReview(canvasId: string, frame: Frame, history: { revision: number
   </section>`
 }
 
-function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummary[], guides: Guide[], selected: Frame | undefined, editable: boolean, pageRevision: number | undefined, pageLayers: string) {
+function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummary[], guides: Guide[], selected: Frame | undefined, editable: boolean, pageRevision: number | undefined, pageLayers: string, comments: CanvasComment[]) {
   const background = page?.background ? ` data-page-background="${escape(page.background)}"` : ''
   if (!page) return '<div class="board"><div class="blank-frame">Canvas</div></div>'
   const visible = frames.filter(frame => !frame.hidden)
@@ -672,6 +676,9 @@ function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummar
       <canvas class="viewport-ruler ruler-x" data-ruler="x" aria-hidden="true"></canvas>
       <canvas class="viewport-ruler ruler-y" data-ruler="y" aria-hidden="true"></canvas>
       <div class="board frame-board" tabindex="0" aria-label="Canvas viewport"${background}><div class="frame-stage" data-layer-bounds="${layerBounds(pageLayers).join(',')}">
+      ${comments.filter(comment => comment.pin?.page === page.id && !comment.resolved).map(comment => `<a class="comment-pin"
+        href="#thread-${comment.id}" data-comment-pin="${comment.pin!.x},${comment.pin!.y}" aria-label="Open thread ${comment.id}">●</a>`).join('')}
+
     ${visible.length || pageLayers !== '[]' ? '' : `<div class="blank-frame">${escape(page.title)}</div>`}
     ${layerOverlay(pageLayers, true)}
     ${guides.map(guide => `<div class="canvas-guide guide-${guide.axis}" data-guide="${guide.axis},${guide.position}" aria-hidden="true"></div>`).join('')}
@@ -760,7 +767,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
       </form></details>` : ''}
     ${options.unavailableTarget ? '<p role="status">That design target is unavailable. Showing the closest available page.</p>' : ''}
     ${active ? `<a href="/canvas/${canvas.id}/prototype?page=${active.id}">Play prototype</a>` : ''}
-    ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame, editable, options.pageRevision, pageLayers)}
+    ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame, editable, options.pageRevision, pageLayers, comments)}
     ${editable && active && typeof options.pageRevision === 'number' ? guideTools(canvas.id, active, options.pageRevision, guides) : ''}
     ${editable && active ? frameControls(canvas.id, active, canvas.pages, options.selectedFrame) : ''}
     ${options.selectedFrame ? layerPanel(canvas.id, options.selectedFrame.layer_document, 'frame',

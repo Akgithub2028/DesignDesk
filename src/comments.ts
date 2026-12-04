@@ -1,14 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Canvas } from './canvases.js'
 import { RequestError } from './http.js'
-import { frameLayers, locateLayer } from './layers.js'
+import { frameLayers, layerSelectionBounds, locateLayer } from './layers.js'
 
 type CommentEntry = { id: number, body: string, author: string, mention: string | null, createdAt: number }
 export type CanvasComment = CommentEntry & {
-  replies: CommentEntry[], resolved: boolean, canResolve: boolean, anchor?: string, anchorMissing: boolean,
+  replies: CommentEntry[], resolved: boolean, canResolve: boolean, anchor?: string, anchorMissing: boolean, pin?: { page: string, x: number, y: number },
 }
 type Row = CommentEntry & {
-  authorId: string | null, parent: number | null, page: string | null, frame: string | null, layer: string | null, resolved: number,
+  authorId: string | null, parent: number | null, page: string | null, frame: string | null, layer: string | null, resolved: number, x: number | null, y: number | null,
 }
 
 export const canComment = (role: Canvas['role']) => role === 'owner' || role === 'edit' || role === 'comment'
@@ -25,28 +25,38 @@ function threadId(value: unknown) {
 
 export function createComments(database: DatabaseSync, canReadCanvas: (actor: string, canvas: string) => boolean,
   enqueue?: (canvas: string, actor: string, comment: number) => void) {
-  function anchor(canvas: Canvas, target: { page: unknown, frame: unknown, layer: unknown }) {
+  function anchor(canvas: Canvas, target: { page: unknown, frame: unknown, layer: unknown, x?: number | null, y?: number | null }) {
     const query = new URLSearchParams()
     let page = typeof target.page === 'string' ? target.page : ''
     let document: unknown
+    let x = target.x ?? 20
+    let y = target.y ?? 20
     if (target.frame) {
       if (typeof target.frame !== 'string') return
-      const frame = database.prepare('SELECT page_id, hidden, layer_document FROM frames WHERE canvas_id = ? AND id = ?')
+      const frame = database.prepare('SELECT page_id, hidden, layer_document, x, y FROM frames WHERE canvas_id = ? AND id = ?')
         .get(canvas.id, target.frame)
       if (!frame || frame.hidden && canvas.role !== 'owner' && canvas.role !== 'edit') return
       page = String(frame.page_id)
       query.set('frame', target.frame)
       document = frame.layer_document
+      x = Number(frame.x)
+      y = Number(frame.y)
     }
     const entry = database.prepare('SELECT layer_document FROM pages WHERE canvas_id = ? AND id = ? AND archived = 0')
       .get(canvas.id, page)
     if (!entry) return
     query.set('page', page)
     if (target.layer) {
-      if (typeof target.layer !== 'string' || !locateLayer(frameLayers(String(document ?? entry.layer_document)), target.layer)) return
-      query.set('element', target.layer)
+      const layers = frameLayers(String(document ?? entry.layer_document))
+      const location = typeof target.layer === 'string' ? locateLayer(layers, target.layer) : undefined
+      if (!location || (location.layer.hidden || location.ancestors.some(parent => parent.hidden)) &&
+          canvas.role !== 'owner' && canvas.role !== 'edit') return
+      const [left, top] = layerSelectionBounds(layers)[location.layer.id] ?? [0, 0]
+      x = target.frame ? x + left : left
+      y = target.frame ? y + top : top
+      query.set('element', String(target.layer))
     }
-    return '?' + query
+    return { href: '?' + query, pin: { page, x, y } }
   }
 
   function mention(canvas: Canvas, value: unknown) {
@@ -68,7 +78,7 @@ export function createComments(database: DatabaseSync, canReadCanvas: (actor: st
           SELECT id FROM canvas_comments WHERE canvas_id = ? AND parent_id IS NULL ORDER BY id DESC LIMIT 100
         )
         SELECT c.id, c.body, coalesce(a.name, 'Deleted account') AS author, a.id AS authorId, m.name AS mention,
-          c.created_at AS createdAt, c.parent_id AS parent, c.page_id AS page, c.frame_id AS frame, c.layer_id AS layer, c.resolved
+          c.created_at AS createdAt, c.parent_id AS parent, c.page_id AS page, c.frame_id AS frame, c.layer_id AS layer, c.resolved, c.anchor_x AS x, c.anchor_y AS y
         FROM canvas_comments c LEFT JOIN accounts a ON a.id = c.author_id LEFT JOIN accounts m ON m.id = c.mention_id
         WHERE c.canvas_id = ? AND (c.id IN roots OR c.parent_id IN roots)
         ORDER BY c.id DESC
@@ -83,9 +93,9 @@ export function createComments(database: DatabaseSync, canReadCanvas: (actor: st
       }
       return rows.filter(row => row.parent === null).map((row): CanvasComment => {
         const { id, body, author, mention, createdAt } = row
-        const href = row.page || row.frame ? anchor(canvas, row) : undefined
+        const target = row.page || row.frame ? anchor(canvas, row) : undefined
         return { id, body, author, mention, createdAt, resolved: Boolean(row.resolved), replies: grouped.get(id)?.reverse() ?? [],
-          canResolve: mayResolve(canvas.role, viewer, row.authorId), anchor: href, anchorMissing: Boolean((row.page || row.frame) && !href) }
+          canResolve: mayResolve(canvas.role, viewer, row.authorId), anchor: target?.href, pin: target?.pin, anchorMissing: Boolean((row.page || row.frame) && !target) }
       })
     },
     change(canvas: Canvas, accountId: string, fields: Record<string, unknown>) {
@@ -109,6 +119,19 @@ export function createComments(database: DatabaseSync, canReadCanvas: (actor: st
           const body = typeof fields.body === 'string' ? fields.body.trim() : ''
           if (!body || body.length > 2000) throw new RequestError(422, 'INVALID_COMMENT', 'Enter a comment of 1–2,000 characters.')
           const target = parent === null ? { page: fields.page, frame: fields.frame, layer: fields.layer } : {}
+          const coordinate = (value: unknown) => {
+            if (value === undefined || value === '') return null
+            const position = typeof value === 'string' || typeof value === 'number' ? Number(value) : NaN
+            if (!Number.isFinite(position) || Math.abs(position) > 16_384) {
+              throw new RequestError(422, 'INVALID_COMMENT_PIN', 'Choose a position within the canvas limits.')
+            }
+            return position
+          }
+          const x = parent === null ? coordinate(fields.x) : null
+          const y = parent === null ? coordinate(fields.y) : null
+          if ((x === null) !== (y === null) || (x !== null && (!target.page || target.frame || target.layer))) {
+            throw new RequestError(422, 'INVALID_COMMENT_PIN', 'Choose both coordinates on a page without a frame or layer anchor.')
+          }
           if ((target.page || target.frame || target.layer) && !anchor(canvas, { page: target.page, frame: target.frame, layer: target.layer })) {
             throw new RequestError(422, 'ANCHOR_UNAVAILABLE', 'Choose a visible design target on this canvas.')
           }
@@ -116,11 +139,11 @@ export function createComments(database: DatabaseSync, canReadCanvas: (actor: st
             throw new RequestError(409, 'THREAD_CAPACITY', 'This thread has reached its reply limit.')
           }
           const result = database.prepare(`
-            INSERT INTO canvas_comments (canvas_id, author_id, body, parent_id, page_id, frame_id, layer_id, mention_id, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO canvas_comments (canvas_id, author_id, body, parent_id, page_id, frame_id, layer_id, mention_id, created_at, anchor_x, anchor_y)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `).run(canvas.id, accountId, body, parent,
             typeof target.page === 'string' ? target.page : null, typeof target.frame === 'string' ? target.frame : null,
-            typeof target.layer === 'string' ? target.layer : null, mention(canvas, fields.mention), Date.now())
+            typeof target.layer === 'string' ? target.layer : null, mention(canvas, fields.mention), Date.now(), x, y)
           id = Number(result.lastInsertRowid)
           enqueue?.(canvas.id, accountId, id)
         }

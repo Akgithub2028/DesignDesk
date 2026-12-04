@@ -277,6 +277,21 @@ test('page writes are revision checked and canvas copies remain independent afte
   assert.equal(threads[0].replies[0].body, 'Shared thread reply')
   assert.match(threads[0].anchor, new RegExp(frame.id))
   assert.equal((await request(discussion)).status, 401)
+  const pin = await request(discussion, commenter, { body: 'Spatial pin', page: second, x: 220, y: 180 })
+  assert.equal(pin.status, 201)
+  const pinId = (await pin.json()).id
+  const boardPath = '/canvas/' + canvas.id + '?page=' + second
+  const boardPage = await (await request(boardPath, owner)).text()
+  assert.match(boardPage, new RegExp('href="#thread-' + pinId + '" data-comment-pin="220,180"'))
+  const share = await request(source + '/share', owner, { action: 'generate', role: 'view' })
+  const guestPath = new URL((await share.json()).link).pathname
+  const guestHtml = await (await request(guestPath)).text()
+  assert.doesNotMatch(guestHtml, /data-comment-pin|Spatial pin|Shared thread reply/)
+  const guestStream = await request(guestPath + '/events')
+  const chunks = guestStream.body!.getReader()
+  const firstEvent = await chunks.read()
+  assert.doesNotMatch(new TextDecoder().decode(firstEvent.value), /Spatial pin|Shared thread reply|comments/)
+  await chunks.cancel()
   assert.equal((await request('/api/v1/canvas/' + unrelated.id + '/comments', outsider,
     { action: 'reply', thread: root, body: 'Cross-canvas reply' })).status, 404)
   const copied = await request(source + '/duplicate', editor, {})
@@ -299,11 +314,11 @@ test('page writes are revision checked and canvas copies remain independent afte
   assert.equal(surviving.frame.id, frame.id)
   assert.equal(surviving.frame.page_id, first)
   assert.equal(surviving.frame.width, 512)
-  const movedThread = (await (await request(discussion, commenter)).json()).comments[0]
+  const movedThread = (await (await request(discussion, commenter)).json()).comments.find((item: { id: number }) => item.id === root)
   assert.match(movedThread.anchor, new RegExp(first))
   const deleteFrame = await request(framePath, owner, { action: 'delete', frame: frame.id, revision: surviving.frame.revision, confirm: true })
   assert.equal(deleteFrame.status, 200)
-  const staleThread = (await (await request(discussion, commenter)).json()).comments[0]
+  const staleThread = (await (await request(discussion, commenter)).json()).comments.find((item: { id: number }) => item.id === root)
   assert.equal(staleThread.anchorMissing, true)
   assert.equal(staleThread.replies[0].body, 'Shared thread reply')
   assert.equal((await request(source + '/delete', editor, { confirm: true })).status, 403)

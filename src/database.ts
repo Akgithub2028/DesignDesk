@@ -283,6 +283,8 @@ const migrations = [
   CREATE INDEX comment_notifications_due ON comment_notifications(due_at);`,
   `ALTER TABLE frame_streams ADD COLUMN offsets TEXT NOT NULL DEFAULT '[]';
   ALTER TABLE frame_versions ADD COLUMN stream_offsets TEXT NOT NULL DEFAULT '[]';`,
+  `ALTER TABLE canvas_comments ADD COLUMN anchor_x REAL;
+  ALTER TABLE canvas_comments ADD COLUMN anchor_y REAL;`,
 ]
 
 export function openDatabase(path: string) {
