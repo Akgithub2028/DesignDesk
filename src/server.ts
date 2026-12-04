@@ -23,6 +23,8 @@ import { readPrototype, updatePrototype } from './prototypes.js'
 import { createProfiles } from './profile.js'
 import { createOidc } from './oidc.js'
 import type { CustomFetch } from 'openid-client'
+import { createNotifications } from './notifications.js'
+import type { SendDigest } from './notifications.js'
 import { createMailer } from './mail.js'
 import { canManageWorkspace, createWorkspaces } from './workspaces.js'
 import type { SendVerificationMail } from './mail.js'
@@ -81,7 +83,7 @@ function html(response: ServerResponse, text: string, status = 200) {
 
 export function createApp(database: DatabaseSync, config: Config, options: {
   sendVerification?: SendVerificationMail, sendPasswordReset?: SendVerificationMail, sendEmailChange?: SendVerificationMail, now?: () => number, fetchIdentityProvider?: CustomFetch,
-  shutdown?: AbortSignal,
+  shutdown?: AbortSignal, sendDigest?: SendDigest,
 } = {}) {
   const nativeAuth = createNativeAuth(database, options.now)
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
@@ -145,14 +147,17 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     return true
   }
   const canvases = createCanvases(database)
-  const comments = createComments(database, (actor, id) => {
+  function canReadCanvas(actor: string, id: string) {
     try {
       return Boolean(canvases.getSummary(actor, id))
     } catch (error) {
       if (error instanceof RequestError && error.status === 404) return false
       throw error
     }
-  })
+  }
+  const sendDigest = options.sendDigest ?? (mailer && ((recipient, link, total) => mailer(recipient, link, 'digest', total)))
+  const notifications = createNotifications(database, canReadCanvas, config.origin, sendDigest, options.now)
+  const comments = createComments(database, canReadCanvas, notifications.enqueue)
   const gallery = createGallery(database)
   const streamCanvas = createLiveCanvases(options.shutdown)
   const presence = createPresence()
@@ -240,7 +245,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     if (path === '/account' || path.startsWith('/account/')) {
       if (!account || !token) return redirect(response, '/signin')
       const profilePage = (sent = false) =>
-        identityPage(account.name, account.email, Boolean(profiles.avatar(account.id)), Boolean(identity), Boolean(sendEmailChange), sent)
+        identityPage(account.name, account.email, Boolean(profiles.avatar(account.id)), Boolean(identity), Boolean(sendEmailChange), sent, Boolean(sendDigest), notifications.enabled(account.id))
       if (path === '/account' && method === 'GET') return html(response, profilePage())
       if (path === '/account/avatar') {
         if (method === 'GET') {
@@ -287,6 +292,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         const fields = await readBody(request)
         if (!accounts.find(token)) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage your account.')
         if (fields.action === 'profile') profiles.updateName(account.id, fields.name)
+        else if (fields.action === 'comment-digest' && sendDigest) notifications.setEnabled(account.id, fields.enabled === 'on' || fields.enabled === true)
         else if (fields.action === 'remove-avatar') profiles.setAvatar(account.id, null)
         else if (fields.action === 'email' && sendEmailChange) {
           await confirmPassword(fields.password)
@@ -572,6 +578,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (!accounts.find(token)) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access comments.')
       const canvas = kind === 'share' ? canvases.getSharedSummary(id, account.id) : canvases.getSummary(account.id, id)
       const thread = fields && comments.change(canvas, account.id, fields)
+      if (!fields) notifications.seen(account.id, canvas.id)
       if (!api) return redirect(response, '/' + discussion + (thread ? '#thread-' + thread.root : '#comments'))
       return thread ? json(response, 201, thread) : json(response, 200, { comments: comments.list(canvas, account.id) })
     }
@@ -830,6 +837,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           const focus = nestedCanvasTargets.some(target => url.searchParams.has(target))
           return json(response, 200, focus ? { canvas: result, page, frame: selectedFrame, element, unavailableTarget } : { canvas: result })
         }
+        if (sendDigest) notifications.seen(account.id, id)
         return html(response, canvasPage(account.name, result, {
           activePage: page, unavailableTarget, pageRevision: result.pageRevision,
           pageLayers, element,
@@ -874,7 +882,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     throw new RequestError(404, 'NOT_FOUND', 'This route could not be found.')
   }
 
-  return createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, (request, response) => {
+  const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, (request, response) => {
     void handle(request, response).catch((error: unknown) => {
       if (!request.complete) request.resume()
       if (response.destroyed) return
@@ -890,4 +898,12 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
     })
   })
+  if (sendDigest) {
+    const timer = setInterval(() => void notifications.flush().catch(() => {
+      console.error(JSON.stringify({ event: 'comment_digest_flush_failed' }))
+    }), 30_000)
+    timer.unref()
+    server.once('close', () => clearInterval(timer))
+  }
+  return server
 }

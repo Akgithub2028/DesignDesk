@@ -23,7 +23,8 @@ function threadId(value: unknown) {
   return id
 }
 
-export function createComments(database: DatabaseSync, canReadCanvas: (actor: string, canvas: string) => boolean) {
+export function createComments(database: DatabaseSync, canReadCanvas: (actor: string, canvas: string) => boolean,
+  enqueue?: (canvas: string, actor: string, comment: number) => void) {
   function anchor(canvas: Canvas, target: { page: unknown, frame: unknown, layer: unknown }) {
     const query = new URLSearchParams()
     let page = typeof target.page === 'string' ? target.page : ''
@@ -121,6 +122,7 @@ export function createComments(database: DatabaseSync, canReadCanvas: (actor: st
             typeof target.page === 'string' ? target.page : null, typeof target.frame === 'string' ? target.frame : null,
             typeof target.layer === 'string' ? target.layer : null, mention(canvas, fields.mention), Date.now())
           id = Number(result.lastInsertRowid)
+          enqueue?.(canvas.id, accountId, id)
         }
         database.prepare('UPDATE canvases SET comments_revision = comments_revision + 1 WHERE id = ?').run(canvas.id)
         database.exec('COMMIT')
