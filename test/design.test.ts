@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -1431,11 +1432,13 @@ test('frame CLI preserves both sides of a rename conflict and reports auth and t
   const issued = await send(path + '/agent-connections', { action: 'issue', label: 'CLI', scope: 'edit' }, session)
   assert.equal(issued.status, 201)
   const { token } = await issued.json()
-  const executable = new URL('../src/cli.js', import.meta.url).pathname
-  function cli(args: string[], settings: Record<string, string> = {}) {
+  const executable = fileURLToPath(new URL('../src/cli.js', import.meta.url))
+  const clientEnv = { DESIGNDESK_URL: origin, DESIGNDESK_AGENT_KEY: token,
+    XDG_CONFIG_HOME: join(folder, 'config') }
+  function cli(args: string[], settings: Record<string, string> = {}, explicitFrame = true, cwd = folder) {
     return new Promise<{ exit: number, body: Record<string, unknown> }>((resolve, reject) => {
-      execFile(process.execPath, [executable, ...args, '--frame', frame.id], {
-        env: { DESIGNDESK_URL: origin, DESIGNDESK_AGENT_KEY: token, ...settings },
+      execFile(process.execPath, [executable, ...args, ...(explicitFrame ? ['--frame', frame.id] : [])], {
+        cwd, env: { ...clientEnv, ...settings },
       }, (failure, stdout, stderr) => {
         if (failure && typeof failure.code !== 'number') return reject(failure)
         try {
@@ -1465,6 +1468,38 @@ test('frame CLI preserves both sides of a rename conflict and reports auth and t
   assert.equal(current.body.revision, 1)
   assert.equal((await cli(['push', '--file', localFile, '--revision', '1'])).body.revision, 2)
   assert.equal((await cli(['diff', '--file', localFile])).body.changed, false)
+  assert.equal((await cli(['inspect'])).body.url, origin + `/canvas/${canvas.id}?page=${canvas.pages[0].id}&frame=${frame.id}`)
+  assert.equal((await cli(['wait', '--revision', '2'])).body.revision, 2)
+  assert.equal((await cli(['wait', '--revision', '3', '--timeout', '100'])).exit, 6)
+  const outputFile = join(folder, 'exported.html')
+  assert.equal((await cli(['export', '--format', 'source', '--file', outputFile])).exit, 0)
+  assert.equal(readFileSync(outputFile, 'utf8'), '<main>Local changes</main>')
+  assert.equal((await cli(['mcp', '--tool', 'read_frame', '--arguments', JSON.stringify({ frame: frame.id })], {}, false)).exit, 0)
+
+  const linkFile = join(folder, '.designdesk.json')
+  assert.equal((await cli(['link', '--canvas', canvas.id, '--file', 'linked.html'])).exit, 0)
+  assert.equal((await cli(['pull'], {}, false)).body.linkUpdated, true)
+  assert.equal(JSON.parse(readFileSync(linkFile, 'utf8')).revision, 2)
+  writeFileSync(join(folder, 'linked.html'), '<main>Linked changes</main>')
+  assert.equal((await cli(['push'], {}, false)).body.revision, 3)
+  const linkBody = readFileSync(linkFile, 'utf8')
+  assert.equal(JSON.parse(linkBody).revision, 3)
+  assert.doesNotMatch(linkBody, /dd_agent_|token/)
+
+  const login = spawn(process.execPath, [executable, 'login', '--timeout', '12000'], { cwd: folder, env: clientEnv,
+    timeout: 14000, stdio: ['ignore', 'pipe', 'pipe'] })
+  const completed = once(login, 'close')
+  const devicePrompt = createInterface({ input: login.stderr })
+  const [notice] = await once(devicePrompt, 'line')
+  const authorization = JSON.parse(notice)
+  assert.equal(authorization.verificationUri, origin + '/native/signin')
+  assert.equal((await send('/native/signin', { code: authorization.code, password: 'frame CLI passphrase' }, session)).status, 200)
+  assert.deepEqual(await completed, [0, null])
+  const otherFolder = join(folder, 'native-project')
+  mkdirSync(otherFolder)
+  assert.equal((await cli(['link', '--canvas', canvas.id], { DESIGNDESK_AGENT_KEY: '' }, false, otherFolder)).exit, 0)
+  assert.equal((await cli(['logout'], {}, false)).exit, 0)
+  assert.equal(database.prepare('SELECT count(*) AS n FROM native_sessions').get()?.n, 0)
   const badKey = await cli(['status'], { DESIGNDESK_AGENT_KEY: 'dd_agent_' + '0'.repeat(64) })
   assert.equal(badKey.exit, 3)
   const slow = await cli(['status', '--timeout', '25'], { DESIGNDESK_URL: 'http://127.0.0.1:' + (hanging.address() as AddressInfo).port })

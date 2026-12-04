@@ -190,11 +190,22 @@ Set `specialist` to `general`, `ux`, `copy`, `brand` or `accessibility`. Set `in
 
 After building, run `node dist/src/cli.js` or `npm run --silent cli --`. Set `DESIGNDESK_URL` to the instance origin and `DESIGNDESK_AGENT_KEY` to a scoped frame credential through your shell or CI secret settings. Use HTTPS for remote instances. HTTP is available on loopback for local development.
 
+For interactive discovery, run `login`, open the verification URL and enter the displayed code in the signed-in browser. The CLI stores the resulting read-only native session in private, instance-specific user configuration under `$XDG_CONFIG_HOME/designdesk` or `~/.config/designdesk`. Run `logout` to revoke it and remove the local session. Frame and MCP operations still use the separately issued agent credential.
+
 | Command arguments | Result |
 | --- | --- |
+| `link --canvas CANVAS_ID` | Confirm canvas access with the native session and create `.designdesk.json` in the current directory. |
+| `link --canvas CANVAS_ID --frame FRAME_ID --file design.html` | Verify a frame with the scoped agent key and track a local source file. Pull first to record its base revision. |
 | `status --frame FRAME_ID` | Show the saved frame revision and metadata. |
+| `inspect --frame FRAME_ID` | Print the frame metadata and editor URL. |
 | `pull --frame FRAME_ID --file design.html` | Save the current source in a new file and print its revision. |
 | `diff --frame FRAME_ID --file design.html` | Compare local and saved source hashes. |
 | `push --frame FRAME_ID --file design.html --revision 3` | Replace the source only if revision 3 is still current. |
+| `wait --frame FRAME_ID --revision 3` | Wait for a saved revision of 3 or later, within the command timeout. |
+| `render --frame FRAME_ID --file design.png` | Save a PNG using the optional isolated renderer. |
+| `export --frame FRAME_ID --format source --file design.html` | Export the raw editable source. Use `--format png` for the same PNG as `render`. |
+| `mcp --tool TOOL_NAME --arguments '{"frame":"FRAME_ID"}'` | Return the scoped MCP tool result as JSON. |
 
-The CLI writes a JSON result on stdout or a JSON error on stderr. Exit codes distinguish invalid input or a file error (2), authorization (3), unavailable frame (4), revision or lock conflict (5), timeout (6), service unavailability (7) and other service errors (8). `--timeout` takes milliseconds and defaults to 10000. After a timeout, check the saved revision before retrying a write.
+The project link contains identifiers, the source path and the last successful linked pull or push revision. It contains no credentials. With a linked frame and file, `pull`, `diff` and `push` can infer the frame and file. A linked push can also infer its base revision. Keep `DESIGNDESK_URL` set explicitly so a project file cannot choose where the CLI sends credentials. The CLI protects existing output files. If the command returns `linkUpdated: false`, the remote operation succeeded but the local revision could not be recorded. Check the result revision before the next push.
+
+The CLI writes a JSON result on stdout or a JSON error on stderr. Device login prints the verification URL and user code to stderr while waiting. Exit codes distinguish invalid input or a file error (2), authorization (3), unavailable frame (4), revision or lock conflict (5), timeout (6), service unavailability (7) and other service errors (8). `--timeout` takes milliseconds and defaults to 10000, or 300000 for device login. After a timeout, check the saved revision before retrying a write.
