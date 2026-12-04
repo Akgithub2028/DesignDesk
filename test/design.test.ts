@@ -898,9 +898,23 @@ test('canvas agent credentials enforce scope, current membership, rotation and r
   assert.equal((await ready.json()).result.protocolVersion, '2025-11-25')
   assert.equal((await invoke(read.token, 'tools/list', {}, 'https://outside.example.test')).status, 403)
   const listing = (await (await invoke(read.token, 'tools/list')).json()).result.tools
-  assert.deepEqual(listing.map((tool: { name: string }) => tool.name), ['read_frame'])
+  assert.deepEqual(listing.map((tool: { name: string }) => tool.name), ['read_frame', 'preview_frame'])
   assert.equal((await call(read.token, 'read_frame', { frame })).structuredContent.frame.source, '<main>Original</main>')
   assert.equal((await call(ownerRead.token, 'read_frame', { frame: other.frame })).structuredContent.code, 'FRAME_UNAVAILABLE')
+  assert.equal((await call(ownerRead.token, 'preview_frame', { frame: other.frame, includeImage: true })).structuredContent.code, 'FRAME_UNAVAILABLE')
+  const metadata = await call(read.token, 'preview_frame', { frame })
+  assert.deepEqual(metadata.content, [{ type: 'text', text: JSON.stringify(metadata.structuredContent) }])
+  const linked = new URL(metadata.structuredContent.url)
+  assert.equal(linked.origin, config.origin.origin)
+  assert.equal(linked.pathname, path.replace('/api/v1', ''))
+  assert.equal(linked.searchParams.get('frame'), frame)
+  assert.equal(linked.searchParams.get('page'), metadata.structuredContent.frame.page)
+  const linkedPage = await send(linked.pathname + linked.search, viewer)
+  assert.equal(linkedPage.status, 200)
+  assert.match(await linkedPage.text(), new RegExp(`href="[^\"]*frame=${frame}" aria-current="true"`))
+  const unavailable = await call(read.token, 'preview_frame', { frame, includeImage: true })
+  assert.equal(unavailable.structuredContent.imageStatus.code, 'RENDER_UNAVAILABLE')
+  assert.equal(unavailable.structuredContent.url, linked.href)
   const replacement = { frame, revision: 0, source: '<main>Agent update</main>' }
   assert.equal((await call(read.token, 'replace_frame_source', replacement)).structuredContent.code, 'AGENT_EDIT_REQUIRED')
 
@@ -1594,6 +1608,39 @@ test('PNG and PDF exports preserve selected revisions, isolate layers and rechec
   assert.match(readFileSync(join(pageJob, 'frame.html'), 'utf8'), /viewBox="10 20 2 2"/)
   writeFileSync(join(pageJob, 'result.png'), png)
   assert.equal((await pageDownload).status, 200)
+
+  const issuePreviewKey = async () => {
+    const issued = await send(path + '/agent-connections', owner, { action: 'issue', label: 'Preview fixture', scope: 'view' })
+    assert.equal(issued.status, 201)
+    return issued.json()
+  }
+  const mcpPreview = (token: string) => fetch(origin + '/api/v1/mcp', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token,
+      'mcp-protocol-version': '2025-11-25' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'preview_frame', arguments: { frame: frame.id, includeImage: true } } }),
+  })
+  const previewKey = await issuePreviewKey()
+  const pendingPreview = mcpPreview(previewKey.token)
+  const previewJob = await takeRequest()
+  assert.match(readFileSync(join(previewJob, 'frame.html'), 'utf8'), /Latest revision/)
+  writeFileSync(join(previewJob, 'result.png'), png)
+  const { result: inline } = await (await pendingPreview).json()
+  assert.equal(inline.structuredContent.frame.revision, 4)
+  assert.deepEqual(inline.content.slice(1), [
+    { type: 'image', mimeType: 'image/png', data: png.toString('base64') },
+    { type: 'resource_link', uri: origin + `/canvas/${canvas.id}?page=${page}&frame=${frame.id}`,
+      name: 'Open in DesignDesk', mimeType: 'text/html' },
+  ])
+
+  const revokedPreview = mcpPreview(previewKey.token)
+  const revokedPreviewJob = await takeRequest()
+  assert.equal((await send(path + '/agent-connections', owner, { action: 'revoke', id: previewKey.id })).status, 200)
+  writeFileSync(join(revokedPreviewJob, 'result.png'), png)
+  const { result: deniedPreview } = await (await revokedPreview).json()
+  assert.equal(deniedPreview.isError, true)
+  assert.equal(deniedPreview.structuredContent.code, 'AGENT_TOKEN_REQUIRED')
+  assert.deepEqual(deniedPreview.content.map((entry: { type: string }) => entry.type), ['text'])
 
   const links = framePath + '/image-link'
   assert.equal((await send(links, viewer, { action: 'create' })).status, 404)

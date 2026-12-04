@@ -8,6 +8,13 @@ type Scope = 'view' | 'edit'
 type Grant = { id: string, label: string, scope: Scope, expires_at: number, oauth_client: string | null,
   allow_tasks: number, allow_intake: number }
 type Credential = Grant & { account_id: string, canvas_id: string }
+type AgentFrame = ReturnType<ReturnType<typeof createCanvases>['frame']>
+type PreviewContext = {
+  origin: URL
+  version: string | undefined
+  render: (canvas: string, frame: AgentFrame) => Promise<Buffer>
+  reauthorize: () => Credential
+}
 const grantLifetime = 24 * 60 * 60_000
 const tokenDigest = (token: string) => createHash('sha256').update(token).digest('hex')
 const canEdit = (canvas: Canvas) => canvas.role === 'edit' || canvas.role === 'owner'
@@ -18,6 +25,12 @@ const tools = [{
   name: 'read_frame',
   description: 'Read a saved frame in the canvas authorized by this connection.',
   inputSchema: { type: 'object', properties: { frame: frameProperty }, required: ['frame'], additionalProperties: false },
+  annotations: { readOnlyHint: true, openWorldHint: false },
+}, {
+  name: 'preview_frame',
+  description: 'Inspect a saved frame and open it in DesignDesk. Request an inline PNG by setting includeImage to true.',
+  inputSchema: { type: 'object', properties: { frame: frameProperty, includeImage: { type: 'boolean' } },
+    required: ['frame'], additionalProperties: false },
   annotations: { readOnlyHint: true, openWorldHint: false },
 }, {
   name: 'replace_frame_source',
@@ -171,7 +184,15 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     return { id: grantId, token, expiresAt }
   }
 
-  function message(credential: Credential, body: Record<string, unknown>) {
+  function readableFrame(credential: Credential, frame: string) {
+    const design = canvases.frame(credential.account_id, credential.canvas_id, frame)
+    if (design.hidden && credential.scope === 'view') {
+      throw new RequestError(404, 'FRAME_UNAVAILABLE', 'This frame is unavailable.')
+    }
+    return design
+  }
+
+  async function message(credential: Credential, body: Record<string, unknown>, preview: PreviewContext) {
     const { id, method } = body
     const response = { jsonrpc: '2.0', id: id ?? null }
     const error = (code: number, message: string) => ({ ...response, error: { code, message } })
@@ -194,7 +215,8 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     const intakeOnly = credential.allow_intake === 1
     const canRun = writable && taskOnly
     if (method === 'tools/list') {
-      const available = intakeOnly ? (writable ? [intakeTool] : []) : taskOnly ? (canRun ? taskTools : []) : writable ? tools : tools.slice(0, 1)
+      const available = intakeOnly ? (writable ? [intakeTool] : []) : taskOnly ? (canRun ? taskTools : [])
+        : writable ? tools : tools.filter(tool => tool.annotations.readOnlyHint)
       return result({ tools: available })
     }
     if (method !== 'tools/call') return error(-32601, 'Method not found')
@@ -230,7 +252,7 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
         throw failure
       }
     }
-    if (name !== 'read_frame' && name !== 'replace_frame_source') return error(-32602, 'Unknown tool')
+    if (name !== 'read_frame' && name !== 'preview_frame' && name !== 'replace_frame_source') return error(-32602, 'Unknown tool')
     if (taskOnly || intakeOnly) return content({ code: 'AGENT_TASK_ONLY', message: 'This key is limited to its design task tools.' }, true)
     const args = object(params?.arguments)
     const frame = args?.frame
@@ -238,12 +260,44 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     try {
       if (name === 'read_frame') {
         if (Object.keys(args).length !== 1) return error(-32602, 'Supply only the frame ID')
-        const design = canvases.frame(credential.account_id, canvas.id, frame)
-        if (design.hidden && credential.scope === 'view') {
-          throw new RequestError(404, 'FRAME_UNAVAILABLE', 'This frame is unavailable.')
-        }
+        const design = readableFrame(credential, frame)
         return content({ frame: { id: design.id, title: design.title, revision: design.revision, page: design.page_id,
           source: design.source, layers: JSON.parse(design.layer_document), width: design.width, height: design.height } })
+      }
+      if (name === 'preview_frame') {
+        const { includeImage } = args
+        if (Object.keys(args).some(key => key !== 'frame' && key !== 'includeImage') ||
+            ('includeImage' in args && typeof includeImage !== 'boolean')) {
+          return error(-32602, 'Supply a frame ID and an optional includeImage boolean')
+        }
+        let design = readableFrame(credential, frame)
+        let image: Buffer | undefined
+        let imageStatus: { code: string, message: string } | undefined
+        if (includeImage) {
+          try {
+            image = await preview.render(canvas.id, design)
+          } catch (failure) {
+            if (!(failure instanceof RequestError)) throw failure
+            imageStatus = { code: failure.code, message: failure.message }
+          }
+          const current = readableFrame(preview.reauthorize(), frame)
+          if (current.revision !== design.revision) {
+            image = undefined
+            imageStatus = { code: 'FRAME_REVISION_CHANGED', message: 'The frame changed during rendering. Request a new preview.' }
+          }
+          design = current
+        }
+        const link = new URL(`/canvas/${canvas.id}`, preview.origin)
+        link.search = new URLSearchParams({ page: design.page_id, frame: design.id }).toString()
+        const payload = { frame: { id: design.id, title: design.title, revision: design.revision, page: design.page_id,
+          width: design.width, height: design.height }, url: link.href, ...(imageStatus ? { imageStatus } : {}) }
+        return result({ structuredContent: payload, isError: false, content: [
+          { type: 'text', text: JSON.stringify(payload) },
+          ...(image ? [{ type: 'image', mimeType: 'image/png', data: image.toString('base64') }] : []),
+          ...(preview.version && preview.version >= '2025-06-18' ? [{
+            type: 'resource_link', uri: link.href, name: 'Open in DesignDesk', mimeType: 'text/html',
+          }] : []),
+        ] })
       }
       if (!writable) throw new RequestError(403, 'AGENT_EDIT_REQUIRED', 'This connection cannot edit frames.')
       const { revision, source } = args
