@@ -237,6 +237,7 @@ test('repository import pins authorized files and stops when the selected reposi
   let commit = 'a'.repeat(40)
   const tree = 'b'.repeat(40), blob = 'c'.repeat(40)
   let granted = true
+  let revisionReadable = true
   const server = createApp(database, config, { fetchRepository: async (input, init) => {
     const url = new URL(String(input))
     assert.equal(url.origin, 'https://api.github.com')
@@ -253,7 +254,8 @@ test('repository import pins authorized files and stops when the selected reposi
           { name: '.hidden.tsx', path: '.hidden.tsx', type: 'file' },
           { name: 'Outside.tsx', path: '../Outside.tsx', type: 'file' },
         ])
-      case '/git/commits/' + commit: return Response.json({ sha: commit, tree: { sha: tree } })
+      case '/git/commits/' + 'a'.repeat(40): return revisionReadable
+        ? Response.json({ sha: 'a'.repeat(40), tree: { sha: tree } }) : Response.json({}, { status: 404 })
       case '/git/trees/' + tree: return Response.json({ tree: [
         { path: 'Screen.tsx', mode: '100644', type: 'blob', size: Buffer.byteLength(source), sha: blob },
         { path: 'Symlink.tsx', mode: '120000', type: 'blob', size: 10, sha: blob },
@@ -302,9 +304,47 @@ test('repository import pins authorized files and stops when the selected reposi
   assert.match(brief, /Screen.tsx/)
   assert.doesNotMatch(brief, /private source content|github_pat_/)
   assert.equal(database.prepare('SELECT commit_sha FROM repository_cards WHERE task_id = ?').get(task)?.commit_sha, commit)
+  async function issueWorker(label: string) {
+    const response = await request(path + '/agent-connections', cookie, { action: 'issue', label, scope: 'edit', allowTasks: true })
+    assert.equal(response.status, 201)
+    return (await response.json()).token as string
+  }
+  const worker = await issueWorker('Repository fixture worker')
+  const otherWorker = await issueWorker('Different worker')
+  async function call(token: string, name: string, args: object) {
+    const result = await fetch(config.origin.origin + '/api/v1/mcp', { method: 'POST', headers: {
+      authorization: 'Bearer ' + token, 'content-type': 'application/json',
+    }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })
+    assert.equal(result.status, 200)
+    return result.json()
+  }
+  const claimed = (await call(worker, 'claim_design_task', {})).result.structuredContent.task
+  assert.equal(claimed.id, task)
+  assert.deepEqual(claimed.repositoryCard, { repository: 'fixture/screens', commit, path: 'Screen.tsx' })
+  const lease = { task, lease: claimed.lease }
+  assert.equal((await call(otherWorker, 'read_repository_context', lease)).result.structuredContent.code, 'DESIGN_TASK_STALE')
+  assert.equal((await call(worker, 'read_repository_context', { ...lease, path: '../foreign' })).error.code, -32602)
+  const context = (await call(worker, 'read_repository_context', lease)).result.structuredContent
+  assert.equal(context.source, source)
+  assert.equal(context.untrusted, true)
+  const completed = (await call(worker, 'complete_design_task', { ...lease, designs: [{ title: 'Sketch', source: '<p>Design</p>' }] })).result
+  assert.equal(completed.isError, false)
+  const cards = (await (await request(route, cookie)).json()).cards
+  assert.deepEqual(cards[0].frames.map((frame: { id: string }) => frame.id), completed.structuredContent.frames)
+  const pending = await request(route, cookie, { ...selection, requestId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', action: 'queue' })
+  assert.equal(pending.status, 201)
+  const next = (await call(worker, 'claim_design_task', {})).result.structuredContent.task
+  assert.equal(next.id, (await pending.json()).task)
   commit = 'd'.repeat(40)
   assert.equal((await request(route, cookie, { ...selection, action: 'queue' })).status, 409)
+  assert.equal((await call(worker, 'read_repository_context', { task: next.id, lease: next.lease })).result.structuredContent.source, source)
+  revisionReadable = false
+  assert.equal((await call(worker, 'read_repository_context', { task: next.id, lease: next.lease })).result.structuredContent.code, 'REPOSITORY_UNAVAILABLE')
   granted = false
+  assert.equal((await call(worker, 'read_repository_context', { task: next.id, lease: next.lease })).result.structuredContent.code, 'REPOSITORY_UNAVAILABLE')
+  assert.equal((await call(worker, 'complete_design_task', { task: next.id, lease: next.lease,
+    designs: [{ title: 'Late sketch', source: '<p>Denied</p>' }] })).result.structuredContent.code, 'REPOSITORY_UNAVAILABLE')
   assert.equal((await request(route, cookie, { ...selection, action: 'queue', commit })).status, 404)
-  assert.equal(database.prepare('SELECT count(*) AS n FROM design_tasks').get()?.n, 1)
+  assert.equal(database.prepare('SELECT count(*) AS n FROM design_tasks').get()?.n, 2)
+  assert.equal(database.prepare('SELECT count(*) AS n FROM frames').get()?.n, 1)
 })

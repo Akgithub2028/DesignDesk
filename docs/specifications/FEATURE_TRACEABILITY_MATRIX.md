@@ -54,7 +54,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 | [IO-06](FEATURE_INVENTORY.md#io-06-storybook-import-and-resynchronization) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-06 | C12; M (local Storybook capture and conflict-safe resync) |
 | [IO-07](FEATURE_INVENTORY.md#io-07-image-pdf-and-source-export) | P1 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-10, WF-11 | AC-IO-07 | C14, M |
 | [IO-08](FEATURE_INVENTORY.md#io-08-hosted-specialist-design-file-bridges) | P3 / H | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | Outside scope | AC-IO-08 | Reported |
-| [IO-09](FEATURE_INVENTORY.md#io-09-repository-working-cards-and-authorized-source-context) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-09 | Static |
+| [IO-09](FEATURE_INVENTORY.md#io-09-repository-working-cards-and-authorized-source-context) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-09 | M (leased source, unavailable revision and result link fixtures) |
 | [LIB-01](FEATURE_INVENTORY.md#lib-01-design-tokens-themes-and-style-guide) | P1 / S | [Data](DATA_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-08 | AC-LIB-01 | C4 |
 | [LIB-02](FEATURE_INVENTORY.md#lib-02-reusable-components-and-instances) | P1 / S | [Data](DATA_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-08 | AC-LIB-02 | C4 |
 | [LIB-03](FEATURE_INVENTORY.md#lib-03-published-workspace-libraries) | P2 / S | [Data](DATA_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-08 | AC-LIB-03 | C12 |

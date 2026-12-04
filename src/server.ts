@@ -365,7 +365,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       requireCredential()
       const message = await readBody(request, 160 * 1024)
       const result = await agentTools.message(requireCredential(), message, {
-        origin: config.origin, version, reauthorize: requireCredential,
+        origin: config.origin, version, reauthorize: requireCredential, repositories,
         ...(webhooks.enabled ? { webhooks } : {}),
         ...(website.enabled && renderer.enabled ? {
           async inspectWebsite(url: string, recheck: () => void) {

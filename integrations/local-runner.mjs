@@ -99,6 +99,13 @@ async function runTask(config, call, claimed) {
     if (!image) throw new Error('DesignDesk could not provide an authorized task image.')
     inputs.push({ id: asset, mimeType: image.mimeType, data: image.data })
   }
+  if (context.repositoryCard) {
+    const response = await call('read_repository_context', request, signal)
+    if (!response.structuredContent?.untrusted || typeof response.structuredContent.source !== 'string') {
+      throw new Error('DesignDesk could not provide authorized repository source.')
+    }
+    context.repositoryContext = response.structuredContent
+  }
   await call('check_design_lease', request, signal)
   const child = spawn(config.command, config.args, { env: config.environment, stdio: ['pipe', 'pipe', 'ignore'], signal, killSignal: 'SIGKILL' })
   const closed = once(child, 'close').then(([code]) => code, () => null)
