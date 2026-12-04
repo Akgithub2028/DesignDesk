@@ -1,5 +1,12 @@
 # Development status
 
+## 4 December 2026 · Revision-aware undo
+
+- **M3 merges** typography and selection [PR #94](https://github.com/Akgithub2028/DesignDesk/pull/94), including [PR #93](https://github.com/Akgithub2028/DesignDesk/pull/93), reached `main` and passed the [main checks](https://github.com/Akgithub2028/DesignDesk/actions/runs/47243423182). CAN-06 #23 and CAN-07 #24 closed.
+- **CAN-02 [#19](https://github.com/Akgithub2028/DesignDesk/issues/19) and CAN-08 [#25](https://github.com/Akgithub2028/DesignDesk/issues/25)** add reversible page metadata, page creation and deletion, standalone layers, guides and frame transfers. Reversal preserves independent collaborator changes and detects newer changes to its target. Undoing enclosure restores the original page graphics.
+- **Verification** lint, type checking, build, 17 Node tests and 15 Chromium journeys passed. The HTTP fixture exercises same-target contention, independent page and guide changes, rollback of enclosing graphics, restored page and frame identities, and denial of archived content.
+- **Next** implement COL-02 [#26](https://github.com/Akgithub2028/DesignDesk/issues/26) with revision synchronization, committed-save acknowledgments, reconnect, presence and frame stream ownership. GitHub Projects write access remains unavailable. M3 remains open.
+
 ## 4 December 2026 · Layer selection and clipboard
 
 - **M3 merges** CAN-05 [PR #92](https://github.com/Akgithub2028/DesignDesk/pull/92) reached `main`, closed #22 and passed GitHub's [main verification](https://github.com/Akgithub2028/DesignDesk/actions/runs/47242100835). APP-01 #17 and CAN-03 #20 are also closed.

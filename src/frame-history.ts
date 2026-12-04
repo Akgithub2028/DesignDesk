@@ -5,8 +5,8 @@ const historyLimit = 50
 
 export function recordFrameVersion(database: DatabaseSync, frameId: string, actor: string | null, operation: string) {
   database.prepare(`
-    INSERT INTO frame_versions (frame_id, revision, author_id, timestamp, operation, source, width, height, rotation, fill, title, x, y, layer_document)
-    SELECT id, revision, ?, ?, ?, source, width, height, rotation, fill, title, x, y, layer_document FROM frames WHERE id = ?
+    INSERT INTO frame_versions (frame_id, revision, author_id, timestamp, operation, source, width, height, rotation, fill, title, x, y, layer_document, page_id)
+    SELECT id, revision, ?, ?, ?, source, width, height, rotation, fill, title, x, y, layer_document, page_id FROM frames WHERE id = ?
   `).run(actor, Date.now(), operation, frameId)
   database.prepare(`
     DELETE FROM frame_versions WHERE frame_id = ? AND revision IN (
@@ -42,11 +42,12 @@ export function reversalAvailability(database: DatabaseSync, frameId: string, re
     'SELECT author_id, operation FROM frame_versions WHERE frame_id = ? AND revision = ?',
   ).get(frameId, revision)
   const previous = database.prepare(
-    'SELECT 1 FROM frame_versions WHERE frame_id = ? AND revision = ? AND title IS NOT NULL AND x IS NOT NULL AND y IS NOT NULL',
+    'SELECT page_id FROM frame_versions WHERE frame_id = ? AND revision = ? AND title IS NOT NULL AND x IS NOT NULL AND y IS NOT NULL',
   ).get(frameId, revision - 1)
   const personal = current?.author_id === actor && Boolean(previous)
   return {
-    undo: personal && (current?.operation === 'edit' || current?.operation === 'layer' || current?.operation === 'restore' || current?.operation === 'redo'),
+    undo: personal && (current?.operation === 'edit' || current?.operation === 'layer' || current?.operation === 'restore' ||
+      current?.operation === 'redo' || current?.operation === 'transfer' && typeof previous?.page_id === 'string'),
     redo: personal && current?.operation === 'undo',
   }
 }
@@ -56,7 +57,7 @@ export function reversalVersion(database: DatabaseSync, frameId: string, revisio
     throw new RequestError(409, 'FRAME_REVERSAL_CONFLICT', 'The latest frame change cannot be reversed by this account.')
   }
   const version = frameVersion(database, frameId, revision - 1)
-  const placement = database.prepare('SELECT title, x, y FROM frame_versions WHERE frame_id = ? AND revision = ?')
-    .get(frameId, version.revision) as { title: string, x: number, y: number }
+  const placement = database.prepare('SELECT title, x, y, page_id FROM frame_versions WHERE frame_id = ? AND revision = ?')
+    .get(frameId, version.revision) as { title: string, x: number, y: number, page_id: string | null }
   return { ...version, ...placement }
 }

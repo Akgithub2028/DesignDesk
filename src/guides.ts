@@ -1,8 +1,23 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { RequestError } from './http.js'
+import { pageEdit, reversalConflict } from './page-history.js'
+import type { PageEdit } from './page-history.js'
 
 export type Guide = { id: string, axis: 'x' | 'y', position: number }
+type StoredGuide = Guide & { created_by: string | null, created_revision: number | null }
+
+function storedGuide(database: DatabaseSync, canvas: string, page: string, id: string) {
+  return database.prepare(`
+    SELECT id, axis, position, created_by, created_revision FROM page_guides WHERE canvas_id = ? AND page_id = ? AND id = ?
+  `).get(canvas, page, id) as StoredGuide | undefined
+}
+
+function insertGuide(database: DatabaseSync, canvas: string, page: string, guide: StoredGuide) {
+  database.prepare(`
+    INSERT INTO page_guides (id, canvas_id, page_id, axis, position, created_by, created_revision) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(guide.id, canvas, page, guide.axis, guide.position, guide.created_by, guide.created_revision)
+}
 
 export function pageGuides(database: DatabaseSync, canvas: string, page: string) {
   return database.prepare('SELECT id, axis, position FROM page_guides WHERE canvas_id = ? AND page_id = ? ORDER BY axis, position')
@@ -24,19 +39,32 @@ export function changeGuide(database: DatabaseSync, canvas: string, page: string
       throw new RequestError(422, 'INVALID_GUIDE', 'Choose an axis and a position from −8192 to 8192.')
     }
     if (pageGuides(database, canvas, page).length >= 50) throw new RequestError(409, 'GUIDE_LIMIT', 'A page can hold up to 50 guides.')
-    database.prepare('INSERT INTO page_guides VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(randomUUID(), canvas, page, axis, position, actor, revision + 1)
+    const guide = { id: randomUUID(), axis, position, created_by: actor, created_revision: revision + 1 } as const
+    insertGuide(database, canvas, page, guide)
+    return pageEdit('guide', page, 'guide:' + guide.id, null, guide)
   } else if (fields.action === 'delete-guide' && typeof fields.guide === 'string') {
-    const removed = database.prepare('DELETE FROM page_guides WHERE id = ? AND canvas_id = ? AND page_id = ?')
-      .run(fields.guide, canvas, page)
-    if (!removed.changes) throw new RequestError(404, 'GUIDE_UNAVAILABLE', 'This guide is unavailable.')
-  } else if (fields.action === 'undo-guide') {
-    const removed = database.prepare(`
-      DELETE FROM page_guides WHERE canvas_id = ? AND page_id = ? AND created_by = ? AND created_revision = ?
-    `).run(canvas, page, actor, revision)
-    if (!removed.changes) throw new RequestError(409, 'GUIDE_UNDO_CONFLICT', 'Only your most recent guide addition can be undone.')
+    const guide = storedGuide(database, canvas, page, fields.guide)
+    if (!guide) throw new RequestError(404, 'GUIDE_UNAVAILABLE', 'This guide is unavailable.')
+    database.prepare('DELETE FROM page_guides WHERE id = ? AND canvas_id = ? AND page_id = ?').run(guide.id, canvas, page)
+    return pageEdit('guide', page, 'guide:' + guide.id, guide, null)
+  }
+  throw new RequestError(422, 'INVALID_GUIDE_ACTION', 'Choose a valid guide action.')
+}
+
+export function reverseGuide(database: DatabaseSync, canvas: string, page: string, edit: PageEdit) {
+  const id = edit.target.slice('guide:'.length)
+  const before = JSON.parse(edit.before_value) as StoredGuide | null
+  const after = JSON.parse(edit.after_value) as StoredGuide | null
+  const current = storedGuide(database, canvas, page, id) ?? null
+  if (current?.id !== before?.id || current?.axis !== before?.axis || current?.position !== before?.position) {
+    throw reversalConflict()
+  }
+  if (after) {
+    if (pageGuides(database, canvas, page).length >= 50) throw reversalConflict()
+    const creator = after.created_by && database.prepare('SELECT 1 FROM accounts WHERE id = ?').get(after.created_by)
+    insertGuide(database, canvas, page, { ...after, created_by: creator ? after.created_by : null })
   } else {
-    throw new RequestError(422, 'INVALID_GUIDE_ACTION', 'Choose a valid guide action.')
+    database.prepare('DELETE FROM page_guides WHERE id = ? AND canvas_id = ? AND page_id = ?').run(id, canvas, page)
   }
 }
 

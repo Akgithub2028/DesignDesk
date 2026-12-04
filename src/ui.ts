@@ -338,12 +338,14 @@ function pageTools(canvasId: string, pages: Page[], active: Page | undefined, re
         ${form('<input type="hidden" name="direction" value="up">' + button('move', 'Move page up', index <= 0))}
         ${form('<input type="hidden" name="direction" value="down">' + button('move', 'Move page down', index >= pages.length - 1))}
         ${form(button('duplicate', 'Duplicate page'))}
+        ${form(button('undo-page', 'Undo my page edit'))}
+        ${form(button('redo-page', 'Redo my page edit'))}
       </div>
       ${pages.length > 1 ? `<details><summary>Delete current page</summary>
         ${form(`<label>Move remaining frames to<select name="destination">
           <option value="">Choose a page if needed</option>
           ${pages.filter(page => page.id !== active.id).map(page => `<option value="${page.id}">${escape(page.title)}</option>`).join('')}
-        </select></label><label>Type delete to confirm<input name="confirm" required></label>${button('delete', 'Delete page permanently')}`)}
+        </select></label><label>Type delete to confirm<input name="confirm" required></label>${button('delete', 'Delete page')}`)}
       </details>` : ''}
     ` : ''}
   </details>`
@@ -598,7 +600,8 @@ function guideTools(canvasId: string, page: Page, revision: number, guides: Guid
     ${guides.length ? `<ul class="pages">${guides.map(guide => `<li>
       ${form(`<input type="hidden" name="guide" value="${guide.id}">
         <button name="action" value="delete-guide">Remove ${guide.axis === 'x' ? 'vertical' : 'horizontal'} guide at ${guide.position}</button>`)}</li>`).join('')}</ul>
-      ${form('<button name="action" value="undo-guide">Undo my last guide</button>')}` : ''}
+      ${form('<button name="action" value="undo-guide">Undo my last guide</button>')}
+      ${form('<button name="action" value="redo-guide">Redo my last guide</button>')}` : ''}
   </details>`
 }
 
