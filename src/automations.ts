@@ -7,7 +7,7 @@ import { RequestError } from './http.js'
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 type Trigger = 'manual' | 'approval' | 'schedule'
-type Step = 'queue' | 'wait' | 'record'
+type Step = 'queue' | 'wait' | 'record' | 'slack'
 type Schedule = { zone: string, time: string, frequency: 'daily' | 'weekdays' | 'weekly', weekday?: string }
 type Definition = { steps: Step[], page: string | null, brief: string, schedule?: Schedule }
 type Automation = { id: string, canvas_id: string, account_id: string, name: string, trigger: Trigger, enabled: number,
@@ -34,16 +34,21 @@ export function localOccurrence(schedule: Schedule, now: number) {
   return [parts.year, parts.month, parts.day].join('-')
 }
 
-function definition(trigger: Trigger, input: Record<string, unknown>): Definition {
-  const preset = input.preset === 'design-handoff' ? ['queue', 'wait', 'record'] : input.preset === 'record' ? ['record'] : undefined
+function definition(trigger: Trigger, input: Record<string, unknown>, slackEnabled: boolean): Definition {
+  const preset = input.preset === 'design-handoff' ? ['queue', 'wait', 'record'] : input.preset === 'record' ? ['record']
+    : input.preset === 'slack-handoff' ? ['record', 'slack'] : undefined
   const sequence = Array.isArray(input.steps) ? input.steps
     : typeof input.steps === 'string' && input.steps.trim() ? input.steps.split(',').map(value => value.trim()) : preset
   if (!sequence?.length || sequence.length > 6) return invalid('Choose a preset or one to six ordered steps.')
   let queued = false
-  for (const step of sequence) {
+  for (const [index, step] of sequence.entries()) {
     if (step === 'queue' && !queued) queued = true
     else if (step === 'wait' && queued) queued = false
-    else if (step !== 'record' || queued) return invalid('Each queue step must be followed by a wait before queuing again or recording a handoff.')
+    else if (step === 'slack') {
+      if (!slackEnabled || queued || sequence[index - 1] !== 'record' || index !== sequence.length - 1) {
+        return invalid('Post to the configured Slack channel as the last step after recording a handoff.')
+      }
+    } else if (step !== 'record' || queued) return invalid('Each queue step must be followed by a wait before queuing again or recording a handoff.')
   }
   if (queued) return invalid('Add a wait step for the queued design task.')
   const page = typeof input.page === 'string' && input.page ? input.page : null
@@ -67,7 +72,10 @@ function definition(trigger: Trigger, input: Record<string, unknown>): Definitio
 }
 
 export function createAutomations(database: DatabaseSync, canvases: ReturnType<typeof createCanvases>,
-  tasks: ReturnType<typeof createDesignTasks>, now = Date.now) {
+  tasks: ReturnType<typeof createDesignTasks>, now = Date.now, slack?: {
+    available: (account: string, canvas: string) => boolean,
+    post: (account: string, canvas: string, run: string) => string,
+  }) {
   const active = "state IN ('queued', 'running')"
   const history = database.prepare('SELECT * FROM automation_runs WHERE automation = ? ORDER BY started DESC, id LIMIT 20')
 
@@ -155,7 +163,8 @@ export function createAutomations(database: DatabaseSync, canvases: ReturnType<t
       if (!name || name.length > 80 || (trigger !== 'approval' && trigger !== 'schedule' && trigger !== 'manual')) {
         return invalid('Enter an automation name and select a trigger.')
       }
-      const data = definition(trigger, input)
+      const hasSlack = input.preset === 'slack-handoff' || (Array.isArray(input.steps) || typeof input.steps === 'string') && input.steps.includes('slack')
+      const data = definition(trigger, input, Boolean(hasSlack && slack?.available(actor, canvas)))
       if (data.steps.includes('queue') && !database.prepare('SELECT 1 FROM pages WHERE id = ? AND canvas_id = ? AND archived = 0')
         .get(data.page, canvas)) return invalid('Choose an available destination page in this canvas.')
       const id = flow?.id ?? randomUUID()
@@ -229,6 +238,22 @@ export function createAutomations(database: DatabaseSync, canvases: ReturnType<t
       const handoff = { approvals, frames }
       database.prepare("UPDATE automation_runs SET state = 'running', step = step + 1, next_at = ?, handoff = ? WHERE id = ?")
         .run(time, JSON.stringify(handoff), run.id)
+      return
+    }
+    if (action === 'slack') {
+      let delivery
+      try { delivery = slack?.post(flow.account_id, flow.canvas_id, run.id) } catch (error) {
+        if (!(error instanceof RequestError)) throw error
+        finish('stopped', 'Slack access or the recorded handoff is no longer current.')
+        return
+      }
+      if (delivery === 'pending') {
+        database.prepare('UPDATE automation_runs SET next_at = ? WHERE id = ?').run(time + 1000, run.id)
+      } else if (delivery === 'sent') {
+        database.prepare('UPDATE automation_runs SET step = step + 1, next_at = ? WHERE id = ?').run(time, run.id)
+      } else {
+        finish('failed', delivery === 'unconfirmed' ? 'Slack delivery is unconfirmed. Check the channel before posting again.' : 'Slack delivery is unavailable.')
+      }
       return
     }
     database.prepare("UPDATE automation_runs SET state = 'completed', message = NULL WHERE id = ?").run(run.id)
