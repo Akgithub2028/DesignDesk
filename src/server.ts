@@ -1,3 +1,4 @@
+import { appearanceContext, createExperience } from './experience.js'
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -89,6 +90,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const nativeAuth = createNativeAuth(database, options.now)
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
   const profiles = createProfiles(database, config, options.now)
+  const experience = createExperience(database)
   const accounts = createAccounts(database, config, options.now)
   const mailer = createMailer(config.mail)
   const sendVerification = options.sendVerification ?? mailer
@@ -164,7 +166,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const presence = createPresence()
   const workspaces = createWorkspaces(database)
 
-  async function handle(request: IncomingMessage, response: ServerResponse) {
+  async function handle(request: IncomingMessage, response: ServerResponse, token: string | undefined, account: ReturnType<typeof accounts.find>) {
     const url = new URL(request.url ?? '/', config.origin)
     const path = url.pathname
     const api = path.startsWith('/api/')
@@ -194,8 +196,6 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       throw new RequestError(403, 'ORIGIN_DENIED', 'This submission must come from the DesignDesk origin.')
     }
 
-    const token = accounts.token(request.headers.cookie)
-    const account = accounts.find(token)
     const proxiedAddress = config.trustProxy ? request.headers['x-designdesk-client-ip'] : undefined
     const address = typeof proxiedAddress === 'string' && isIP(proxiedAddress)
       ? proxiedAddress
@@ -292,7 +292,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (post && path === '/account') {
         const fields = await readBody(request)
         if (!accounts.find(token)) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage your account.')
-        if (fields.action === 'profile') profiles.updateName(account.id, fields.name)
+        if (fields.action === 'appearance') experience.save(account.id, fields)
+        else if (fields.action === 'profile') profiles.updateName(account.id, fields.name)
         else if (fields.action === 'comment-digest' && sendDigest) notifications.setEnabled(account.id, fields.enabled === 'on' || fields.enabled === true)
         else if (fields.action === 'remove-avatar') profiles.setAvatar(account.id, null)
         else if (fields.action === 'email' && sendEmailChange) {
@@ -427,6 +428,40 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return redirect(response, '/signin')
     }
 
+    if (post && (path === '/welcome' || path === '/feedback')) {
+      const fields = await readBody(request)
+      if (!account || accounts.find(token)?.id !== account.id) {
+        throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+      }
+      if (path === '/feedback') {
+        experience.feedback(account.id, fields)
+        return redirect(response, '/?feedback=received')
+      }
+      if (fields.action === 'starter') return redirect(response, '/canvas/' + experience.starter(account.id))
+      if (fields.action !== 'dismiss') throw new RequestError(422, 'INVALID_WELCOME_ACTION', 'Choose a welcome action.')
+      experience.dismiss(account.id)
+      return redirect(response, '/')
+    }
+
+    const galleryTarget = /^\/(?:api\/v1\/)?gallery\/([a-f0-9-]{36})\/(copy|preview)$/.exec(path)
+    if (galleryTarget && (galleryTarget[2] === 'copy' ? post : method === 'GET')) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access gallery designs.')
+      const id = galleryTarget[1]!
+      if (post) {
+        const canvas = canvases.copy(account.id, id, true)
+        return api ? json(response, 201, { canvas }) : redirect(response, '/canvas/' + canvas.id)
+      }
+      const preview = gallery.preview(id)
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'",
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+      })
+      return response.end(framePreview(preview?.source ?? '', preview?.fill ?? '#ffffff', preview?.layer_document ?? '[]'))
+    }
+
     if ((path === '/gallery' || path === '/api/v1/gallery') && method === 'GET') {
       if (!account) {
         if (api) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to browse published canvases.')
@@ -441,7 +476,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage publication.')
       const fields = await readBody(request)
       if (!accounts.find(token)) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage publication.')
-      gallery.change(account.id, publicationId, fields.action)
+      gallery.change(account.id, publicationId, fields.action, fields.includeContent === true || fields.includeContent === 'on')
       return api ? json(response, 200, { published: gallery.isPublished(publicationId) })
         : redirect(response, '/canvas/' + publicationId)
     }
@@ -845,7 +880,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         const view = readDiscovery(url.searchParams, teams, home ? discoveryPreferences(database, account.id) : undefined)
         const workspace = view.workspace === 'all' || view.workspace === 'personal' ? null : view.workspace
         const results = canvases.list(account.id, view.query, workspace, { ...view, personal: view.workspace === 'personal' })
-        return listing ? json(response, 200, { canvases: results }) : html(response, dashboard(account.name, results, view, teams))
+        return listing ? json(response, 200, { canvases: results }) : html(response, dashboard(account.name, results, view, teams, undefined, '', { welcome: experience.showWelcome(account.id), received: url.searchParams.get('feedback') === 'received' }))
       }
       const id = match?.[2]
       if (id && method === 'GET') {
@@ -919,7 +954,10 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   }
 
   const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, (request, response) => {
-    void handle(request, response).catch((error: unknown) => {
+    const token = accounts.token(request.headers.cookie)
+    const account = accounts.find(token)
+    const appearance = account ? experience.read(account.id) : { theme: 'system', locale: 'en' } as const
+    void appearanceContext.run(appearance, () => handle(request, response, token, account)).catch((error: unknown) => {
       if (!request.complete) request.resume()
       if (response.destroyed) return
       const known = error instanceof RequestError

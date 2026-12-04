@@ -161,3 +161,5 @@ COL-04 uses a clock-controlled digest fixture to verify one message for multiple
 CAN-09 and COL-05 HTTP evidence covers authorized stream checkpoint replay, atomic rejection of a stale approval batch, successful handoff for an approved revision, and handoff denial after a content change.
 
 COL-03 includes a spatial-pin fixture that verifies authorized board markup and omission of discussion content from guest HTML and event streams.
+
+M4 adds Chromium acceptance for ACC-04, APP-02 and COL-06, covering persisted appearance, editable onboarding without AI, deduplicated feedback, protected design previews and gallery copy independence after withdrawal.

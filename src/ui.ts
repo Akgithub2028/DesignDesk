@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { appearance, t } from './experience.js'
 import { frameLayers, layerBounds, layerOverlay, layerSelectionBounds } from './layers.js'
 import { designRevision } from './live-canvas.js'
 import type { Layer } from './layers.js'
@@ -19,9 +21,9 @@ const brand = '<a class="brand" href="/"><span class="mark" aria-hidden="true"><
 
 function html(title: string, content: string) {
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="${appearance().locale}" data-theme="${appearance().theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)} · DesignDesk</title><link href="/assets/app.css" rel="stylesheet"></head>
-<body><a class="skip" href="#main">Skip to content</a>${content}</body></html>`
+<body><a class="skip" href="#main">${t('Skip to content')}</a>${content}</body></html>`
 }
 
 function feedback(error?: string) {
@@ -105,6 +107,12 @@ export function identityPage(name: string, email: string, hasAvatar: boolean, ca
         <label><input type="checkbox" name="enabled"${digest ? ' checked' : ''}> Email me a digest of missed comments</label>
         <button name="action" value="comment-digest">Save notification preference</button>
       </form></section>` : ''}
+      <section><h2>${t('Appearance')}</h2><form method="post" action="/account">
+      <label>${t('Theme')}<select name="theme">${(['system', 'light', 'dark'] as const).map(theme =>
+        `<option value="${theme}"${appearance().theme === theme ? ' selected' : ''}>${t({ system: 'System', light: 'Light', dark: 'Dark' }[theme])}</option>`).join('')}</select></label>
+      <label>${t('Language')}<select name="locale"><option value="en"${appearance().locale === 'en' ? ' selected' : ''}>English</option>
+        <option value="pt-BR"${appearance().locale === 'pt-BR' ? ' selected' : ''}>Português do Brasil</option></select></label>
+      <button name="action" value="appearance">${t('Save appearance')}</button></form></section>
     </main>`)
 }
 
@@ -184,49 +192,60 @@ export function verificationPage(active: boolean, error?: string) {
 function shell(title: string, name: string, main: string, sidebar = '') {
   return html(title, `
     <header class="topbar">${brand}
-      <div class="account"><a href="/account">${escape(name)}</a><form method="post" action="/signout"><button type="submit">Sign out</button></form></div>
+      <div class="account"><a href="/account">${escape(name)}</a><form method="post" action="/signout"><button type="submit">${t('Sign out')}</button></form></div>
     </header>
     <div class="workspace">
-      <aside><nav aria-label="Workspace"><a href="/">All canvases</a><a href="/workspace">Workspaces</a><a href="/gallery">Gallery</a></nav>${sidebar}</aside>
+      <aside><nav aria-label="${t('Workspace')}"><a href="/">${t('All canvases')}</a><a href="/workspace">${t('Workspaces')}</a><a href="/gallery">${t('Gallery')}</a></nav>${sidebar}</aside>
       ${main}
     </div>`)
 }
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
 
-export function dashboard(name: string, canvases: Canvas[], view: DiscoveryView, teams: Workspace[], error?: string, pendingTitle = '') {
+export function dashboard(name: string, canvases: Canvas[], view: DiscoveryView, teams: Workspace[], error?: string, pendingTitle = '', experience?: { welcome: boolean, received: boolean }) {
   const selected = (value: string, active: string) => value === active ? ' selected' : ''
   const filtered = view.query || view.ownership !== 'all' || view.workspace !== 'all'
   return shell('All canvases', name, `<main id="main" class="gallery">
-    <div class="title-row"><h1>All canvases</h1><span class="count">${canvases.length === 100 ? '100+' : canvases.length}</span></div>
+    <div class="title-row"><h1>${t('All canvases')}</h1><span class="count">${canvases.length === 100 ? '100+' : canvases.length}</span></div>
+    ${experience?.welcome ? `<section class="canvas-access"><h2>${t('Welcome to DesignDesk')}</h2>
+      <form method="post" action="/welcome"><button name="action" value="starter">${t('Explore a starter canvas')}</button>
+        <button name="action" value="dismiss">${t('Dismiss welcome')}</button></form>
+    </section>` : ''}
+    ${experience?.received ? '<p role="status">Feedback received.</p>' : ''}
+    ${experience ? `<details class="canvas-access"><summary>${t('Product feedback')}</summary>
+      <form method="post" action="/feedback"><input type="hidden" name="id" value="${randomUUID()}">
+        <label>Category<select name="category"><option value="idea">Idea</option><option value="problem">Problem</option><option value="other">Other</option></select></label>
+        <label>Feedback<textarea name="body" required maxlength="2000"></textarea></label>
+        <button type="submit">Send feedback</button>
+      </form></details>` : ''}
     <div class="gallery-tools">
       <form class="discovery-filters" method="get" action="/" role="search">
-        <label>Search by canvas title<input placeholder="Search canvases" name="q" type="search" maxlength="120" value="${escape(view.query)}"></label>
-        <div class="filter-select"><label for="discovery-ownership">Ownership</label><select id="discovery-ownership" name="ownership">
-          <option value="all"${selected('all', view.ownership)}>Any owner</option>
-          <option value="owned"${selected('owned', view.ownership)}>Owned by me</option>
-          <option value="shared"${selected('shared', view.ownership)}>Shared with me</option>
+        <label>${t('Search by canvas title')}<input placeholder="${t('Search canvases')}" name="q" type="search" maxlength="120" value="${escape(view.query)}"></label>
+        <div class="filter-select"><label for="discovery-ownership">${t('Ownership')}</label><select id="discovery-ownership" name="ownership">
+          <option value="all"${selected('all', view.ownership)}>${t('Any owner')}</option>
+          <option value="owned"${selected('owned', view.ownership)}>${t('Owned by me')}</option>
+          <option value="shared"${selected('shared', view.ownership)}>${t('Shared with me')}</option>
         </select></div>
-        <div class="filter-select"><label for="discovery-workspace">Workspace</label><select id="discovery-workspace" name="workspace">
-          <option value="all"${selected('all', view.workspace)}>All workspaces</option>
-          <option value="personal"${selected('personal', view.workspace)}>Personal canvases</option>
+        <div class="filter-select"><label for="discovery-workspace">${t('Workspace')}</label><select id="discovery-workspace" name="workspace">
+          <option value="all"${selected('all', view.workspace)}>${t('All workspaces')}</option>
+          <option value="personal"${selected('personal', view.workspace)}>${t('Personal canvases')}</option>
           ${teams.map(team => `<option value="${team.id}"${selected(team.id, view.workspace)}>${escape(team.name)}</option>`).join('')}
         </select></div>
-        <div class="filter-select"><label for="discovery-sort">Sort</label><select id="discovery-sort" name="sort">
-          <option value="recent"${selected('recent', view.sort)}>Recently edited</option>
-          <option value="title"${selected('title', view.sort)}>Title</option>
+        <div class="filter-select"><label for="discovery-sort">${t('Sort')}</label><select id="discovery-sort" name="sort">
+          <option value="recent"${selected('recent', view.sort)}>${t('Recently edited')}</option>
+          <option value="title"${selected('title', view.sort)}>${t('Title')}</option>
         </select></div>
-        <div class="filter-select"><label for="discovery-layout">View</label><select id="discovery-layout" name="layout">
-          <option value="grid"${selected('grid', view.layout)}>Grid</option>
-          <option value="list"${selected('list', view.layout)}>List</option>
+        <div class="filter-select"><label for="discovery-layout">${t('View')}</label><select id="discovery-layout" name="layout">
+          <option value="grid"${selected('grid', view.layout)}>${t('Grid')}</option>
+          <option value="list"${selected('list', view.layout)}>${t('List')}</option>
         </select></div>
-        <div class="discovery-actions"><button type="submit">Search</button>
-          <button type="submit" formmethod="post" formaction="/preferences/discovery">Save view preference</button></div>
+        <div class="discovery-actions"><button type="submit">${t('Search')}</button>
+          <button type="submit" formmethod="post" formaction="/preferences/discovery">${t('Save view preference')}</button></div>
       </form>
       <form method="post" action="/canvas">
-        <label class="sr-only" for="new-title">New canvas title</label>
-        <input id="new-title" placeholder="Canvas title" name="title" required maxlength="120" value="${escape(pendingTitle)}">
-        <button class="primary" type="submit">New canvas</button>
+        <label class="sr-only" for="new-title">${t('New canvas title')}</label>
+        <input id="new-title" placeholder="${t('Canvas title')}" name="title" required maxlength="120" value="${escape(pendingTitle)}">
+        <button class="primary" type="submit">${t('New canvas')}</button>
       </form>
     </div>
     ${feedback(error)}
@@ -301,7 +320,7 @@ function commentPanel(canvas: Canvas, path: string, comments: CanvasComment[],
   const attribution = (comment: Pick<CanvasComment, 'author' | 'mention' | 'createdAt' | 'body'>) =>
     `<strong>${escape(comment.author)}</strong>${comment.createdAt ? ` <time datetime="${new Date(comment.createdAt).toISOString()}">${escape(new Date(comment.createdAt).toLocaleString('en-GB', { timeZone: 'UTC' }))} UTC</time>` : ''}
       <p>${escape(comment.body)}</p>${comment.mention ? `<p>Mentioned ${escape(comment.mention)}</p>` : ''}`
-  return `<section class="canvas-access" id="comments"><h2>Comments</h2>
+  return `<section class="canvas-access" id="comments"><h2>${t('Comments')}</h2>
     ${mayPost ? `<form method="post" action="${action}">
       ${target ? `<input type="hidden" name="page" value="${escape(target.page)}">${target.frame ? `<input type="hidden" name="frame" value="${escape(target.frame)}">` : ''}${target.layer ? `<input type="hidden" name="layer" value="${escape(target.layer)}">` : ''}` : ''}
       ${target && !target.frame && !target.layer ? `<details><summary>Pin coordinates</summary>
@@ -309,7 +328,7 @@ function commentPanel(canvas: Canvas, path: string, comments: CanvasComment[],
         <label>Pin Y<input type="number" name="y" min="-16384" max="16384" step="any"></label>
       </details>` : ''}
       <label>Comment<textarea name="body" maxlength="2000" required></textarea></label>
-      ${mention}<button type="submit">Post comment</button>
+      ${mention}<button type="submit">${t('Post comment')}</button>
     </form>` : ''}
     ${comments.length ? `<ul>${comments.map(comment => `<li id="thread-${comment.id}">${attribution(comment)}
       <a href="${escape(path)}#thread-${comment.id}">Thread link</a>
@@ -399,9 +418,9 @@ export function sharedCanvasPage(canvas: Canvas & { pages: Page[] }, path: strin
       <div class="canvas-toolbar">
         <h1>${escape(canvas.title)}</h1>
         ${editor ? `<form method="post" action="${escape(path)}">
-          <label class="sr-only" for="shared-title">Canvas title</label>
+          <label class="sr-only" for="shared-title">${t('Canvas title')}</label>
           <input id="shared-title" name="title" value="${escape(canvas.title)}" required maxlength="120">
-          <button type="submit">Save title</button>
+          <button type="submit">${t('Save title')}</button>
         </form>` : `<span>${roleLabels[canvas.role]}</span>`}
       </div>
       ${feedback(error)}
@@ -447,7 +466,7 @@ function frameControls(canvasId: string, active: Page, pages: Page[], frame?: Fr
     <input type="hidden" name="revision" value="${frame.revision}">` : ''
   const form = (action: string, content: string) => `<form action="${path}" method="post">
     ${target}<input type="hidden" name="action" value="${action}">${content}</form>`
-  return `<section class="canvas-access frame-controls"><h2>Frames</h2>
+  return `<section class="canvas-access frame-controls"><h2>${t('Frames')}</h2>
     ${form('create', page + '<label>New frame name<input name="title" maxlength="120" required></label><button type="submit">Add frame</button>')}
     ${frame ? `<h3>${escape(frame.title)}</h3>
       ${frame.locked ? `<p>This frame is locked.</p>${form('unlock', '<button type="submit">Unlock frame</button>')}` : `
@@ -620,7 +639,7 @@ function frameReview(canvasId: string, frame: Frame, history: { revision: number
   const action = `<input type="hidden" name="frame" value="${frame.id}">
     <input type="hidden" name="revision" value="${frame.revision}">`
   const label = { draft: 'Draft', approved: 'Approved', 'needs-review': 'Needs review' }
-  return `<section class="canvas-access"><h2>Frame review</h2>
+  return `<section class="canvas-access"><h2>${t('Frame review')}</h2>
     <p>${label[frame.approval]}${frame.approval === 'approved' ? ` · Revision ${frame.approved_revision}` : ''}</p>
     ${editable && !frame.locked ? `<form method="post" action="${path}">${action}
       <button name="action" value="${frame.approval === 'approved' ? 'revoke-approval' : 'approve'}">
@@ -630,7 +649,7 @@ function frameReview(canvasId: string, frame: Frame, history: { revision: number
         <button name="action" value="undo"${reversals.undo ? '' : ' disabled'}>Undo my frame edit</button>
         <button name="action" value="redo"${reversals.redo ? '' : ' disabled'}>Redo my frame edit</button>
       </form>` : ''}` : ''}
-    <details><summary>Version history</summary>
+    <details><summary>${t('Version history')}</summary>
       <ul>${history.map(version => `<li>Revision ${version.revision}${version.timestamp ? ' · ' + date.format(version.timestamp) : ''}
         ${version.author ? ' · ' + escape(version.author) : ''} · ${escape(version.operation)}
         <a href="${path}/${frame.id}/preview?revision=${version.revision}" target="_blank" rel="noreferrer">Preview revision ${version.revision}</a>
@@ -652,15 +671,15 @@ function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummar
   return `<div data-viewport${editable ? ` data-frame-editor="/api/v1/canvas/${canvasId}/frames" data-frame-page="${page.id}"` : ''}
     ${pageDrawing ? `data-page-editor="/api/v1/canvas/${canvasId}/pages" data-page-revision="${pageRevision}"` : ''}>
     <div class="viewport-controls" aria-label="Canvas view" role="group">
-      <button type="button" data-zoom="out">Zoom out</button>
-      <output data-zoom-level aria-label="Zoom level">100%</output>
-      <button type="button" data-zoom="in">Zoom in</button>
+      <button type="button" data-zoom="out">${t('Zoom out')}</button>
+      <output data-zoom-level aria-label="${t('Zoom level')}">100%</output>
+      <button type="button" data-zoom="in">${t('Zoom in')}</button>
       <button type="button" data-zoom="reset">Actual size</button>
       <button type="button" data-zoom="fit">Fit page</button>
       ${selected && !selected.hidden ? '<button type="button" data-zoom="selection">Fit frame</button>' : ''}
       <button type="button" data-pan aria-pressed="false">Pan</button>
       <button type="button" data-measure aria-pressed="false">Measure</button>
-      ${editable ? '<button type="button" data-draw-frame aria-pressed="false">Draw frame</button>' : ''}
+      ${editable ? `<button type="button" data-draw-frame aria-pressed="false">${t('Draw frame')}</button>` : ''}
       ${canTransform || pageDrawing ? '<button type="button" data-select-layers aria-pressed="false">Select area</button>' : ''}
       ${canTransform ? '<button type="button" data-fit-content>Fit to content</button>' : ''}
       ${canTransform || pageDrawing ? `<label class="sr-only" for="drawing-kind">Graphic type</label>
@@ -675,7 +694,7 @@ function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummar
       <div class="ruler-corner" aria-hidden="true"></div>
       <canvas class="viewport-ruler ruler-x" data-ruler="x" aria-hidden="true"></canvas>
       <canvas class="viewport-ruler ruler-y" data-ruler="y" aria-hidden="true"></canvas>
-      <div class="board frame-board" tabindex="0" aria-label="Canvas viewport"${background}><div class="frame-stage" data-layer-bounds="${layerBounds(pageLayers).join(',')}">
+      <div class="board frame-board" tabindex="0" aria-label="${t('Canvas viewport')}"${background}><div class="frame-stage" data-layer-bounds="${layerBounds(pageLayers).join(',')}">
       ${comments.filter(comment => comment.pin?.page === page.id && !comment.resolved).map(comment => `<a class="comment-pin"
         href="#thread-${comment.id}" data-comment-pin="${comment.pin!.x},${comment.pin!.y}" aria-label="Open thread ${comment.id}">●</a>`).join('')}
 
@@ -726,10 +745,10 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
   const guides = options.guides ?? []
   const pageLayers = options.pageLayers ?? '[]'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
-  const frameList = frames.length ? `<h2>Frames</h2><ul class="pages">${frames.map(frame =>
+  const frameList = frames.length ? `<h2>${t('Frames')}</h2><ul class="pages">${frames.map(frame =>
     `<li><a href="/canvas/${canvas.id}?page=${frame.page_id}&amp;frame=${frame.id}"${frame.id === options.selectedFrame?.id ? ' aria-current="true"' : ''}>
       ${escape(frame.title)}${frame.hidden ? ' (hidden)' : ''}</a></li>`).join('')}</ul>` : ''
-  const sidebar = `<h2>Pages</h2><ul class="pages">${canvas.pages.map(page =>
+  const sidebar = `<h2>${t('Pages')}</h2><ul class="pages">${canvas.pages.map(page =>
     `<li><a href="/canvas/${canvas.id}?page=${page.id}"${page.id === active?.id ? ' aria-current="page"' : ''}>${escape(page.title)}</a></li>`).join('')}</ul>${frameList}`
   const liveRevision = designRevision(active?.id, options.pageRevision ?? 0, frames, options.commentsRevision)
   return shell(canvas.title, name, `<main id="main" class="canvas" data-live-canvas="${canvas.role}"
@@ -738,21 +757,22 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
       <h1>${escape(canvas.title)}</h1>
       ${canvas.role === 'owner' || canvas.role === 'edit' ? `<form method="post" action="/canvas/${canvas.id}">
         ${active ? `<input type="hidden" name="activePage" value="${active.id}">` : ''}
-        <label class="sr-only" for="canvas-title">Canvas title</label>
+        <label class="sr-only" for="canvas-title">${t('Canvas title')}</label>
         <input id="canvas-title" name="title" value="${escape(pendingTitle ?? canvas.title)}" required maxlength="120">
-        <button type="submit">Save title</button>
+        <button type="submit">${t('Save title')}</button>
       </form>` : `<span>${roleLabels[canvas.role]}</span>`}
     </div>
     ${feedback(error)}
     <p data-live-status role="status" hidden></p>
     <div class="live-presence" hidden data-presence-controls>
-      <label>Follow editor<select data-follow-editor><option value="">No one</option></select></label>
+      <label>${t('Follow editor')}<select data-follow-editor><option value="">${t('No one')}</option></select></label>
     </div>
     ${members ? accessPanel(canvas.id, members, accessOpen ?? false) : ''}
     ${shareRole !== undefined ? sharingPanel(canvas.id, shareRole, shareOpen ?? false) : ''}
     ${publication !== undefined ? `<details class="canvas-access"><summary>Gallery listing</summary>
-      <p>${publication ? 'Listed in the gallery.' : 'Publish the canvas title to the gallery.'}</p>
+      <p>${publication ? 'Listed in the gallery.' : 'Choose what to publish to the gallery.'}</p>
       <form action="/canvas/${canvas.id}/publication" method="post">
+        ${publication ? '' : '<label><input type="checkbox" name="includeContent"> Allow signed-in visitors to preview and copy visible design content</label>'}
         <button type="submit" name="action" value="${publication ? 'unpublish' : 'publish'}">${publication ? 'Remove listing' : 'Publish listing'}</button>
       </form>
     </details>` : ''}
@@ -760,13 +780,13 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
       <summary>Move canvas</summary>
       <form class="access-grant" action="/canvas/${canvas.id}/move" method="post">
         <div class="access-role"><label for="move-workspace">Destination</label><select id="move-workspace" name="workspace">
-          <option value="">Personal canvases</option>
+          <option value="">${t('Personal canvases')}</option>
           ${workspaces.map(team => `<option value="${team.id}"${team.id === canvas.workspace_id ? ' selected' : ''}>${escape(team.name)}</option>`).join('')}
         </select></div>
         <button type="submit">Move canvas</button>
       </form></details>` : ''}
     ${options.unavailableTarget ? '<p role="status">That design target is unavailable. Showing the closest available page.</p>' : ''}
-    ${active ? `<a href="/canvas/${canvas.id}/prototype?page=${active.id}">Play prototype</a>` : ''}
+    ${active ? `<a href="/canvas/${canvas.id}/prototype?page=${active.id}">${t('Play prototype')}</a>` : ''}
     ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame, editable, options.pageRevision, pageLayers, comments)}
     ${editable && active && typeof options.pageRevision === 'number' ? guideTools(canvas.id, active, options.pageRevision, guides) : ''}
     ${editable && active ? frameControls(canvas.id, active, canvas.pages, options.selectedFrame) : ''}
@@ -787,8 +807,8 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     ${typeof options.pageRevision === 'number' && editable
       ? pageTools(canvas.id, canvas.pages, active, options.pageRevision) : ''}
     ${commentPanel(canvas, `/canvas/${canvas.id}`, comments, active && { page: active.id, frame: options.selectedFrame?.id, layer: options.element })}
-    <details class="canvas-access"><summary>Canvas actions</summary>
-      <form method="post" action="/canvas/${canvas.id}/duplicate"><button type="submit">Duplicate canvas</button></form>
+    <details class="canvas-access"><summary>${t('Canvas actions')}</summary>
+      <form method="post" action="/canvas/${canvas.id}/duplicate"><button type="submit">${t('Duplicate canvas')}</button></form>
       ${canvas.role === 'owner' ? `<details><summary>Delete canvas</summary>
         <p>Deleting this canvas removes its pages, comments, and share links.</p>
         <form method="post" action="/canvas/${canvas.id}/delete">
@@ -800,8 +820,11 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
 }
 
 export function galleryPage(name: string, publications: Publication[]) {
-  return shell('Gallery', name, `<main id="main" class="gallery"><h1>Gallery</h1>
-    ${publications.length ? `<ul class="members">${publications.map(item => `<li>${escape(item.title)}</li>`).join('')}</ul>`
+  return shell('Gallery', name, `<main id="main" class="gallery"><h1>${t('Gallery')}</h1>
+    ${publications.length ? `<ul class="members">${publications.map(item => `<li><div><strong>${escape(item.title)}</strong>
+        ${item.content ? `<iframe class="gallery-preview" loading="lazy" sandbox title="${escape(item.title)} preview" src="/gallery/${item.id}/preview"></iframe>
+          <form method="post" action="/gallery/${item.id}/copy"><button type="submit">Copy to my canvases</button></form>` : ''}
+      </div></li>`).join('')}</ul>`
       : '<p>No published canvases.</p>'}
   </main>`)
 }
@@ -810,7 +833,7 @@ const workspaceLabels = { owner: 'Owner', admin: 'Admin', member: 'Member' }
 
 export function workspaceDirectory(name: string, teams: Workspace[]) {
   return shell('Workspaces', name, `<main id="main" class="gallery">
-    <h1>Workspaces</h1>
+    <h1>${t('Workspaces')}</h1>
     <form method="post" action="/workspace" class="access-grant">
       <label>Workspace name<input name="name" required maxlength="120"></label>
       <button class="primary" type="submit">Create workspace</button>
@@ -835,8 +858,8 @@ export function workspacePage(name: string, team: Workspace, canvases: Canvas[],
     <section aria-labelledby="workspace-canvases">
       <h2 id="workspace-canvases">Canvases</h2>
       <form method="post" action="${path}/canvases" class="access-grant">
-        <label>New canvas title<input required name="title" maxlength="120"></label>
-        <button class="primary" type="submit">New canvas</button>
+        <label>${t('New canvas title')}<input required name="title" maxlength="120"></label>
+        <button class="primary" type="submit">${t('New canvas')}</button>
       </form>
       ${canvases.length ? `<ul class="members">${canvases.map(canvas => `<li>
         <a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>

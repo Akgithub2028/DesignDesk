@@ -1377,3 +1377,71 @@ test('prototype starts on the configured frame, plays nested overlays, and refre
     await browser.close()
   }
 })
+
+test('appearance persists, the starter requires no key, and gallery copies survive withdrawal', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const owner = await browser.newPage({ colorScheme: 'light' })
+    const reader = await browser.newPage()
+    const headers = { origin }
+    for (const [page, name] of [[owner, 'publisher'], [reader, 'reader']] as const) {
+      assert.equal((await page.request.post(origin + '/register', {
+        headers, data: { name, email: name + '@example.test', password: 'synthetic experience passphrase' },
+      })).status(), 200)
+    }
+    await owner.goto(origin)
+    await owner.getByRole('button', { name: 'Explore a starter canvas' }).click()
+    await owner.getByRole('heading', { name: 'Starter canvas' }).waitFor()
+    const canvasUrl = owner.url()
+    const canvas = new URL(canvasUrl).pathname.split('/').at(-1)
+    assert.ok(canvas)
+    await owner.emulateMedia({ colorScheme: 'dark' })
+    await owner.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark')
+    await owner.goto(origin + '/account')
+    await owner.getByLabel('Language').selectOption('pt-BR')
+    await owner.getByLabel('Theme').selectOption('light')
+    await owner.getByRole('button', { name: 'Save appearance' }).click()
+    await owner.getByRole('heading', { name: 'Aparência' }).waitFor()
+    await owner.goto(origin)
+    await owner.getByRole('heading', { name: 'Todas as telas' }).waitFor()
+    await owner.goto(canvasUrl)
+    await owner.getByRole('heading', { name: 'Páginas' }).waitFor()
+    assert.equal(await owner.locator('html').getAttribute('lang'), 'pt-BR')
+    assert.equal(await owner.locator('html').evaluate(root => getComputedStyle(root).colorScheme), 'light')
+
+    const feedback = { id: 'a71f2ed9-ece5-4631-908f-6a29696d9b5b', body: 'A sample feedback entry', category: 'idea' }
+    for (let repeat = 0; repeat < 2; repeat++) {
+      const sent = await owner.request.post(origin + '/feedback', { headers, data: feedback })
+      assert.equal(sent.status(), 200)
+      assert.match(await sent.text(), /Feedback received/)
+    }
+    assert.equal(database.prepare('SELECT count(*) AS total FROM product_feedback').get()?.total, 1)
+    const publish = origin + '/api/v1/canvas/' + canvas + '/publication'
+    assert.equal((await owner.request.post(publish, { headers, data: { action: 'publish' } })).status(), 200)
+    const copy = origin + '/api/v1/gallery/' + canvas + '/copy'
+    assert.equal((await reader.request.post(copy, { headers, data: {} })).status(), 404)
+    assert.equal((await owner.request.post(publish, { headers, data: { action: 'publish', includeContent: true } })).status(), 200)
+    await reader.goto(origin + '/gallery')
+    await reader.frameLocator('iframe[title="Starter canvas preview"]').getByText('Your first design').waitFor()
+    await reader.getByRole('button', { name: 'Copy to my canvases' }).click()
+    await reader.getByRole('heading', { name: 'Starter canvas (copy)' }).waitFor()
+    const copyUrl = reader.url()
+    assert.equal((await owner.request.post(publish, { headers, data: { action: 'unpublish' } })).status(), 200)
+    assert.equal((await reader.request.post(copy, { headers, data: {} })).status(), 404)
+    await reader.goto(copyUrl)
+    await reader.getByRole('heading', { name: 'Starter canvas (copy)' }).waitFor()
+  } finally {
+    await browser.close()
+  }
+})

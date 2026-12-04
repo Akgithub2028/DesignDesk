@@ -206,14 +206,14 @@ export function frameLayers(document: string): Layer[] {
   return JSON.parse(document) as Layer[]
 }
 
-export function copyLayerDocument(layers: Layer[], identities?: Map<string, string>): string {
-  return JSON.stringify(layers.map(layer => duplicateLayer(layer, identities)))
+export function copyLayerDocument(layers: Layer[], identities?: Map<string, string>, visibleOnly = false): string {
+  return JSON.stringify(layers.filter(layer => !visibleOnly || !layer.hidden).map(layer => duplicateLayer(layer, identities, visibleOnly)))
 }
 
-function duplicateLayer(layer: Layer, identities?: Map<string, string>): Layer {
+function duplicateLayer(layer: Layer, identities?: Map<string, string>, visibleOnly = false): Layer {
   const id = randomUUID()
   identities?.set(layer.id, id)
-  return layer.kind === 'group' ? { ...layer, id, children: layer.children.map(child => duplicateLayer(child, identities)) } : { ...layer, id }
+  return layer.kind === 'group' ? { ...layer, id, children: layer.children.filter(child => !visibleOnly || !child.hidden).map(child => duplicateLayer(child, identities, visibleOnly)) } : { ...layer, id }
 }
 
 type LayerLocation = { siblings: Layer[], index: number, layer: Layer, ancestors: Group[] }
