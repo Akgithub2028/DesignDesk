@@ -1,3 +1,4 @@
+import { copyMedia } from './frame-media.js'
 import { copyDesignSystem } from './design-system.js'
 import { copyComponents } from './components.js'
 import { copyPrototype } from './prototypes.js'
@@ -47,6 +48,7 @@ export function copyPages(database: DatabaseSync, from: string, to: string, visi
   if (!visibleOnly) {
     copyDesignSystem(database, from, to, frameIds, layerIds)
     copyComponents(database, from, to, frameIds)
+    copyMedia(database, from, to, frameIds)
   }
 }
 

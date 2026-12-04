@@ -1,3 +1,5 @@
+import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-memory.js'
+import { listMedia, mediaUploadLimit, removeMedia, renderMedia, saveMedia, setFrameMedia } from './frame-media.js'
 import { componentDesign, editComponents, readComponents } from './components.js'
 import { exportSystem, readSystem, updateSystem } from './design-system.js'
 import { applyLibrary, listLibraries, publishLibrary } from './libraries.js'
@@ -32,7 +34,7 @@ import type { SendDigest } from './notifications.js'
 import { createMailer } from './mail.js'
 import { canManageWorkspace, createWorkspaces } from './workspaces.js'
 import type { SendVerificationMail } from './mail.js'
-import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, frameReplayPage, prototypePage, designSystemPage, libraryPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
+import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, frameReplayPage, prototypePage, designSystemPage, libraryPage, mediaPage, designMemoryPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const viewportScript = readFileSync(new URL('../../public/canvas-viewport.js', import.meta.url), 'utf8')
@@ -570,6 +572,74 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         : html(response, libraryPage(account.name, team, entries, sources))
     }
 
+    const memoryRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/guidance$/.exec(path)
+    if (memoryRoute && (post || method === 'GET')) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access design guidance.')
+      const id = memoryRoute[1]!
+      const canvas = canvases.get(account.id, id)
+      if (post) {
+        const fields = await readBody(request, 48 * 1024)
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const result = editMemory(database, canvases.getSummary(account.id, id), account, fields)
+        return api ? json(response, 200, result) : redirect(response, '/canvas/' + id + '/guidance')
+      }
+      const editable = canvas.role === 'owner' || canvas.role === 'edit'
+      const frames = canvas.pages.flatMap(page => canvases.frames(account.id, id, page.id))
+      const accessible = new Set(frames.map(frame => frame.id))
+      const memory = readMemory(database, canvas)
+      if (!editable) {
+        memory.pins = memory.pins.filter(pin => accessible.has(pin.frame))
+        memory.proposals = memory.proposals.filter(item => item.decision === 'accepted')
+          .map(item => item.exemplar && !accessible.has(item.exemplar.frame) ? { ...item, exemplar: null } : item)
+      }
+      if (url.searchParams.get('format') === 'markdown') return send(response, 200, 'text/plain', guideMarkdown(memory))
+      const history = editable ? memoryHistory(database, id) : []
+      if (api) return json(response, 200, { memory, history })
+      return html(response, designMemoryPage(account.name, canvas, memory, history, frames))
+    }
+
+    const mediaRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/media$/.exec(path)
+    if (mediaRoute && (post || method === 'GET')) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access canvas media.')
+      const id = mediaRoute[1]!
+      const canvas = canvases.get(account.id, id)
+      if (!post) {
+        const entries = listMedia(database, id)
+        if (api) return json(response, 200, { media: entries })
+        const frames = canvas.pages.flatMap(page => canvases.frames(account.id, id, page.id))
+        return html(response, mediaPage(account.name, canvas, entries, frames.map(frame => canvases.frame(account.id, id, frame.id))))
+      }
+      const contentType = request.headers['content-type'] ?? ''
+      if (contentType.startsWith('multipart/form-data;')) {
+        if (canvas.role !== 'owner' && canvas.role !== 'edit') {
+          throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot manage canvas media.')
+        }
+        const bytes = await readBytes(request, mediaUploadLimit + 32 * 1024)
+        let form: FormData
+        try {
+          form = await new Response(new Uint8Array(bytes), { headers: { 'content-type': contentType } }).formData()
+        } catch {
+          throw new RequestError(400, 'INVALID_UPLOAD', 'Choose a media file.')
+        }
+        const file = form.get('file')
+        if (!(file instanceof File)) throw new RequestError(422, 'INVALID_UPLOAD', 'Choose a media file.')
+        const image = Buffer.from(await file.arrayBuffer())
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const asset = saveMedia(database, canvases.getSummary(account.id, id),
+          { kind: form.get('kind'), name: form.get('name'), type: file.type, bytes: image })
+        return api ? json(response, 201, { id: asset }) : redirect(response, '/canvas/' + id + '/media')
+      }
+      const fields = await readBody(request)
+      if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+      const current = canvases.getSummary(account.id, id)
+      if (fields.operation === 'remove') removeMedia(database, current, fields.id)
+      else if (fields.operation === 'apply') {
+        const frame = setFrameMedia(database, current, account.id, fields)
+        if (api) return json(response, 200, { frame })
+      } else throw new RequestError(422, 'INVALID_CANVAS_MEDIA', 'Choose a media action.')
+      return api ? json(response, 200, { ok: true }) : redirect(response, '/canvas/' + id + '/media')
+    }
+
     const design = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/design-system(?:\/(components|library|export|preview))?$/.exec(path)
     if (design && (post || method === 'GET')) {
       if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access the design system.')
@@ -607,7 +677,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'",
           'x-content-type-options': 'nosniff',
         })
-        return response.end(framePreview(design.source, design.fill, '[]'))
+        return response.end(framePreview(design.source, design.fill, design.layers ?? '[]'))
       }
       if (api) return json(response, 200, system)
       const teams = workspaces.list(account.id)
@@ -840,13 +910,15 @@ export function createApp(database: DatabaseSync, config: Config, options: {
               if (!offset) throw new RequestError(404, 'REPLAY_STEP_UNAVAILABLE', 'This replay step is unavailable.')
               source = source.slice(0, offset)
             }
-            const nonce = url.searchParams.get('measure') === '1' ? randomBytes(18).toString('base64') : undefined
-            const document = framePreview(source, design.fill, design.layer_document, nonce)
+            const exporting = url.searchParams.get('export') === '1'
+            const nonce = !exporting && url.searchParams.get('measure') === '1' ? randomBytes(18).toString('base64') : undefined
+            const document = framePreview(source, design.fill, design.layer_document, nonce, renderMedia(database, canvasId!, design.media_document), exporting)
             const sandbox = nonce ? `sandbox allow-scripts; script-src 'nonce-${nonce}'` : 'sandbox'
             response.writeHead(200, {
+              ...(exporting ? { 'content-disposition': 'attachment; filename="designdesk-frame.html"' } : {}),
               'content-type': 'text/html; charset=utf-8',
               'cache-control': 'no-store',
-              'content-security-policy': `${sandbox}; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`,
+              'content-security-policy': `${sandbox}; default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`,
               'x-content-type-options': 'nosniff',
               'referrer-policy': 'no-referrer',
             })
@@ -1025,10 +1097,12 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   }
 
   const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, (request, response) => {
-    const token = accounts.token(request.headers.cookie)
-    const account = accounts.find(token)
-    const appearance = account ? experience.read(account.id) : { theme: 'system', locale: 'en' } as const
-    void appearanceContext.run(appearance, () => handle(request, response, token, account)).catch((error: unknown) => {
+    void Promise.resolve().then(() => {
+      const token = accounts.token(request.headers.cookie)
+      const account = accounts.find(token)
+      const preference = account ? experience.read(account.id) : { theme: 'system', locale: 'en' } as const
+      return appearanceContext.run(preference, () => handle(request, response, token, account))
+    }).catch((error: unknown) => {
       if (!request.complete) request.resume()
       if (response.destroyed) return
       const known = error instanceof RequestError

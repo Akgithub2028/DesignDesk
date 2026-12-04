@@ -91,3 +91,7 @@ The paused realtime branch passed lint, type checking, build, 17 Node tests and 
 ## Single-host production package
 
 Local verification for #8 and OPS-01 passed lint, type checking, build, 18 Node tests and 15 Chromium journeys. The added Node fixture holds an authorized event stream open during shutdown and confirms clean stream completion and refusal of new streams. In Docker Compose, Caddy served trusted HTTPS with a test CA, redirected HTTP, protected the secure sign-in cookie and rejected a cross-origin write. A committed canvas was still readable after an application restart and after switching to a backup restored into a different database file. Public DNS, ACME, off-host recovery and production capacity were outside this test.
+
+## M4 product experience and design system
+
+Ran lint, type checking, TypeScript build, 21 Node fixtures and 19 Chromium journeys. The M4 fixtures cover persistence and OS appearance, localized dashboard and editor chrome, starter and deduplicated feedback, gallery copy and withdrawal, typed token aliases and per-frame theme isolation, nested component propagation and detachment, workspace release scope and overrides, custom font and transparent PNG rendering across reload, restricted HTML export, and accepted design guidance with a removed exemplar. The font and image fixtures contain original synthetic artwork. General asset ingestion, automated memory distillation, full accessibility auditing and production verification follow later milestones.

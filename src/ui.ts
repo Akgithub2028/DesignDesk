@@ -1,3 +1,5 @@
+import type { memoryHistory, readMemory } from './design-memory.js'
+import type { listMedia } from './frame-media.js'
 import type { readComponents } from './components.js'
 import type { readSystem } from './design-system.js'
 import type { listLibraries } from './libraries.js'
@@ -643,6 +645,7 @@ function frameReview(canvasId: string, frame: Frame, history: { revision: number
     <input type="hidden" name="revision" value="${frame.revision}">`
   const label = { draft: 'Draft', approved: 'Approved', 'needs-review': 'Needs review' }
   return `<section class="canvas-access"><h2>${t('Frame review')}</h2>
+    <a href="${path}/${frame.id}/preview?export=1">Export frame as HTML</a>
     <p>${label[frame.approval]}${frame.approval === 'approved' ? ` · Revision ${frame.approved_revision}` : ''}</p>
     ${editable && !frame.locked ? `<form method="post" action="${path}">${action}
       <button name="action" value="${frame.approval === 'approved' ? 'revoke-approval' : 'approve'}">
@@ -790,6 +793,8 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
       </form></details>` : ''}
     ${options.unavailableTarget ? '<p role="status">That design target is unavailable. Showing the closest available page.</p>' : ''}
     <a href="/canvas/${canvas.id}/design-system">Design system</a>
+    <a href="/canvas/${canvas.id}/media">Fonts and media</a>
+    <a href="/canvas/${canvas.id}/guidance">Design guidelines</a>
     ${active ? `<a href="/canvas/${canvas.id}/prototype?page=${active.id}">${t('Play prototype')}</a>` : ''}
     ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame, editable, options.pageRevision, pageLayers, comments)}
     ${editable && active && typeof options.pageRevision === 'number' ? guideTools(canvas.id, active, options.pageRevision, guides) : ''}
@@ -1012,5 +1017,73 @@ export function libraryPage(name: string, team: Workspace, releases: ReturnType<
       <button name="operation" value="publish">Publish component release</button>
       ${releases.some(item => item.canvas === canvas.id) ? '<button name="operation" value="unpublish">Withdraw release</button>' : ''}
     </form>`).join('')}
+  </main>`)
+}
+
+export function mediaPage(name: string, canvas: Canvas, media: ReturnType<typeof listMedia>, frames: Frame[]) {
+  const path = '/canvas/' + canvas.id + '/media'
+  const editable = canvas.role === 'owner' || canvas.role === 'edit'
+  const options = (kind: 'font' | 'image', selected: string | null | undefined) => media.filter(item => item.kind === kind)
+    .map(item => `<option value="${item.id}"${selected === item.id ? ' selected' : ''}>${escape(item.name)}</option>`).join('')
+  return shell('Fonts and media', name, `<main id="main" class="gallery">
+    <h1>Fonts and media</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
+    ${editable ? `<form class="canvas-access" method="post" action="${path}" enctype="multipart/form-data">
+      <label>Asset name<input required name="name" maxlength="80"></label><label>Kind<select name="kind">
+        <option value="font">WOFF2 font</option><option value="image">PNG image</option></select></label>
+      <label>File<input name="file" type="file" accept=".woff2,.png" required></label><button>Upload</button>
+    </form>` : ''}
+    <ul>${media.map(item => `<li>${escape(item.name)} · ${item.kind} ${editable ? `<form method="post" action="${path}">
+      <input type="hidden" name="id" value="${item.id}"><button name="operation" value="remove">Remove asset</button></form>` : ''}</li>`).join('')}</ul>
+    ${editable ? frames.filter(frame => !frame.locked).map(frame => {
+      const stored = JSON.parse(frame.media_document) as { font?: string, image?: string, x?: number, y?: number, w?: number, h?: number }
+      return `<details class="canvas-access">
+      <summary>${escape(frame.title)}</summary>
+      <form method="post" action="${path}"><input type="hidden" name="frame" value="${frame.id}">
+        <input type="hidden" name="revision" value="${frame.revision}">
+        <label>Font<select name="font"><option value="">System font</option>${options('font', stored.font)}</select></label>
+        <label>Image fill<select name="image"><option value="">No image</option>${options('image', stored.image)}</select></label>
+        <fieldset><legend>Crop percentages</legend>
+          ${[['x','Left',(stored.x ?? 0) * 100],['y','Top',(stored.y ?? 0) * 100],['w','Width',(stored.w ?? 1) * 100],['h','Height',(stored.h ?? 1) * 100]].map(([key,label,value]) =>
+            `<label>${label}<input name="${key}" type="number" step="any" min="0" max="100" value="${value}"></label>`).join('')}
+        </fieldset>
+        <button name="operation" value="apply">Apply media</button>
+      </form>
+      <a href="/canvas/${canvas.id}/frames/${frame.id}/preview">Preview</a>
+      <a href="/canvas/${canvas.id}/frames/${frame.id}/preview?export=1">Export HTML</a>
+    </details>`}).join('') : ''}
+  </main>`)
+}
+
+export function designMemoryPage(name: string, canvas: Canvas, memory: ReturnType<typeof readMemory>,
+  history: ReturnType<typeof memoryHistory>, frames: FrameSummary[]) {
+  const path = '/canvas/' + canvas.id + '/guidance'
+  const editable = canvas.role === 'edit' || canvas.role === 'owner'
+  const link = (frame: string) => '/canvas/' + canvas.id + '?frame=' + frame
+  const form = (fields: string) => `<form action="${path}" method="post"><input type="hidden" name="revision" value="${memory.revision}">${fields}</form>`
+  const options = frames.map(frame => `<option value="${frame.id}">${escape(frame.title)}</option>`).join('')
+  return shell('Design guidelines', name, `<main id="main" class="gallery"><h1>${escape(memory.title)}</h1>
+    <a href="/canvas/${canvas.id}">${escape(canvas.title)}</a><a href="${path}?format=markdown">Export guide</a>
+    <p class="design-guide">${escape(memory.guide || 'Add guidelines for this canvas.')}</p>
+    ${editable ? form(`<label>Guide title<input required name="title" maxlength="80" value="${escape(memory.title)}"></label>
+      <label>Guide<textarea name="guide" maxlength="12000">${escape(memory.guide)}</textarea></label><button name="operation" value="guide">Save guide</button>`) : ''}
+    <section class="canvas-access"><h2>Pinned examples</h2><ul>${memory.pins.map(pin => `<li>
+      ${frames.some(frame => frame.id === pin.frame) ? `<a href="${link(pin.frame)}">${escape(pin.title)}</a>` : `${escape(pin.title)} · Frame unavailable`}
+      ${editable ? form(`<input type="hidden" name="frame" value="${pin.frame}"><button name="operation" value="unpin">Unpin</button>`) : ''}</li>`).join('')}</ul>
+      ${editable && options ? form(`<label>Frame<select name="frame">${options}</select></label><button name="operation" value="pin">Pin example</button>`) : ''}
+    </section>
+    <section class="canvas-access"><h2>Accepted guidance</h2><ul>
+      ${memory.proposals.filter(item => item.decision === 'accepted').map(item => `<li>${escape(item.text)}</li>`).join('')}
+    </ul></section>
+    ${editable ? `<section class="canvas-access"><h2>Review suggestions</h2>
+      ${form(`<label>Suggestion<textarea name="text" required maxlength="1000"></textarea></label>
+        <label>Exemplar<select name="frame"><option value="">None</option>${options}</select></label><button name="operation" value="propose">Propose guidance</button>`)}
+      ${memory.proposals.map(item => `<article><p>${escape(item.text)}</p><small>${escape(item.author)} · ${item.decision}</small>
+        ${item.exemplar ? `<p>${escape(item.exemplar.title)}${frames.some(frame => frame.id === item.exemplar?.frame) ? '' : ' · Frame unavailable'}</p>` : ''}
+        ${item.decision === 'pending' ? form(`<input type="hidden" name="proposal" value="${item.id}">
+          <button name="operation" value="accept">Accept</button><button name="operation" value="reject">Reject</button>`) : ''}</article>`).join('')}
+    </section>
+    <details class="canvas-access"><summary>Guideline history</summary><ul>${history.map(entry =>
+      `<li><details><summary>Revision ${entry.revision} · ${escape(entry.action)} · ${escape(entry.actor ?? '')}</summary>
+        <pre class="design-guide">${escape(entry.guide)}</pre></details></li>`).join('')}</ul></details>` : ''}
   </main>`)
 }

@@ -66,6 +66,10 @@ pilot run --rm --no-deps app node dist/src/storage-cli.js restore \
 
 Set `DESIGNDESK_DATABASE_FILE=recovered.sqlite` in the private environment file, then run `pilot up -d --wait` and verify readiness, sign-in and the expected canvas. Retain the former database until recovery is confirmed. For a rollback across an incompatible migration, use the previous image or code with its compatible pre-migration snapshot. Account for any edits committed since that snapshot before switching traffic.
 
+### Canvas fonts and media
+
+The pilot accepts WOFF2 files up to 512 KiB and PNG files up to 5 MiB. Canvas limits are two uploaded font families, 24 total assets and 16 MiB total. SQLite snapshots include these assets. Monitor database growth and leave room for live WAL files and backup staging. Frame previews and self-contained HTML exports embed canvas-scoped assets after access checks. Larger asset ingestion and worker-based export formats are tracked under IO-01 and IO-07.
+
 ### Pilot release gates
 
 - Verify HTTPS, canonical origin, session cookies, authorization and SSE through the public endpoint. Test reconnect, access revocation and interrupted writes against the collaboration fixtures.

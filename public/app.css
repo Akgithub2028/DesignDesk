@@ -227,3 +227,5 @@ aside h2 { padding: 1.5rem .65rem .35rem; font-size: .9rem; }
 :is([data-theme="dark"], [data-theme="system"]) :is(input, textarea, select, .workspace > aside, .count, button:hover:not(.primary)) {
   background-color: var(--chrome-raised, var(--paper));
 }
+
+.design-guide { white-space: pre-wrap; overflow-wrap: anywhere; }

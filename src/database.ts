@@ -317,6 +317,34 @@ const migrations = [
     active INTEGER NOT NULL CHECK(active IN (0, 1)),
     PRIMARY KEY(workspace_id, source_canvas_id, version)
   ) STRICT;`,
+  `CREATE TABLE canvas_media (
+    id TEXT PRIMARY KEY,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('font', 'image')),
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    bytes BLOB NOT NULL,
+    checksum TEXT NOT NULL,
+    UNIQUE(canvas_id, kind, checksum)
+  ) STRICT;
+  ALTER TABLE frames ADD COLUMN media_document TEXT NOT NULL DEFAULT '{}';
+  ALTER TABLE frame_versions ADD COLUMN media_document TEXT NOT NULL DEFAULT '{}';`,
+  `CREATE TABLE canvas_design_memory (
+    canvas_id TEXT PRIMARY KEY REFERENCES canvases(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    document TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE design_memory_changes (
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    actor TEXT,
+    action TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    guide TEXT NOT NULL,
+    PRIMARY KEY(canvas_id, revision)
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {

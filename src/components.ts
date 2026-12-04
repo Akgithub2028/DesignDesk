@@ -1,10 +1,12 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Canvas } from './canvases.js'
 import { changeFrame, createFrameWithLayers, getFrame } from './frames.js'
+import { frameLayers } from './layers.js'
+import type { Layer } from './layers.js'
 import { RequestError } from './http.js'
 
-export type Fields = { title: string, source: string, fill: string }
+export type Fields = { title: string, source: string, fill: string, layers?: string }
 export type Component = Fields & { id: string, revision: number, deleted: boolean, parts: string[] }
 export type Instance = { frame: string, component: string, overrides: Partial<Fields>, library?: { workspace: string, id: string, revision: number } }
 type Components = { revision: number, definitions: Component[], instances: Instance[] }
@@ -18,23 +20,42 @@ export function readComponents(database: DatabaseSync, canvas: string): Componen
   return row ? { ...JSON.parse(String(row.document)), revision: Number(row.revision) } : { revision: 0, definitions: [], instances: [] }
 }
 
+function artwork(layers: Layer[], namespace: string): Layer[] {
+  return layers.filter(layer => !layer.hidden).map(layer => {
+    const hex = createHash('sha256').update(namespace + ':' + layer.id).digest('hex').slice(0, 32)
+    const id = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+    return layer.kind === 'group' ? { ...layer, id, children: artwork(layer.children, namespace) } : { ...layer, id }
+  })
+}
+
 export function componentDesign(definitions: Component[], component: Component): Fields {
   const byId = new Map(definitions.map(item => [item.id, item]))
+  const layers: Layer[] = []
   let expanded = 0
-  function markup(item: Component, path: Set<string>): string {
+  function markup(item: Component, path: Set<string>, namespace: string): string {
     if (++expanded > 128) throw invalid('Keep the expanded definition within 128 components.')
     if (path.size >= 8 || path.has(item.id)) throw invalid('Components cannot contain a cycle or nest more than eight levels.')
     const next = new Set(path).add(item.id)
     let content = item.source
-    for (const id of item.parts) {
+    if (item.layers) layers.push(...artwork(frameLayers(item.layers), namespace))
+    for (const [index, id] of item.parts.entries()) {
       const part = byId.get(id)
       if (!part) throw invalid('Choose parts from this canvas.')
-      content += markup(part, next)
+      content += markup(part, next, namespace + ':' + id + ':' + index)
       if (Buffer.byteLength(content) > 24 * 1024) throw invalid('Keep the expanded component within 24 KiB.')
     }
     return content
   }
-  return { title: component.title, source: markup(component, new Set()), fill: component.fill }
+  const source = markup(component, new Set(), component.id)
+  const document = JSON.stringify(layers)
+  if (Buffer.byteLength(document) > 96 * 1024) throw invalid('Keep the expanded component artwork within 96 KiB.')
+  return { title: component.title, source, fill: component.fill, layers: document }
+}
+
+export function insertComponent(database: DatabaseSync, canvas: string, page: string, actor: string, design: Fields) {
+  const id = randomUUID()
+  const layers = JSON.stringify(artwork(frameLayers(design.layers ?? '[]'), id))
+  return createFrameWithLayers(database, canvas, page, actor, design, layers, { id, revision: 0 })
 }
 
 function values(input: Record<string, unknown>, partial: boolean): Partial<Fields> {
@@ -57,8 +78,9 @@ function values(input: Record<string, unknown>, partial: boolean): Partial<Field
 
 export function applyComponent(database: DatabaseSync, canvas: Canvas, actor: string, frameId: string, design: Fields) {
   const frame = getFrame(database, canvas.id, frameId)
-  if (frame.title === design.title && frame.source === design.source && frame.fill === design.fill) return
-  changeFrame(database, canvas.id, actor, canvas.role === 'owner', { action: 'edit', frame: frame.id, revision: frame.revision, title: design.title, source: design.source, fill: design.fill })
+  const layers = JSON.stringify(artwork(frameLayers(design.layers ?? '[]'), frame.id))
+  if (frame.title === design.title && frame.source === design.source && frame.fill === design.fill && frame.layer_document === layers) return
+  changeFrame(database, canvas.id, actor, canvas.role === 'owner', { action: 'edit', frame: frame.id, revision: frame.revision, title: design.title, source: design.source, fill: design.fill }, layers)
 }
 
 export function saveComponents(database: DatabaseSync, canvas: string, catalog: Components) {
@@ -87,6 +109,8 @@ export function editComponents(database: DatabaseSync, canvas: Canvas, actor: st
       if (catalog.definitions.some(item => !item.deleted && item.id !== definition?.id && item.title.toLowerCase() === base.title.toLowerCase())) {
         throw invalid('Choose a unique component name.')
       }
+      if (template) base.layers = template.layer_document
+      else if (definition) base.layers = definition.layers
       const parts = Array.isArray(fields.parts) ? fields.parts : typeof fields.parts === 'string' ?
         fields.parts.split(',').map(item => item.trim()).filter(Boolean) : []
       if (parts.length > 12 || parts.some(part => typeof part !== 'string' || !catalog.definitions.some(item => item.id === part))) {
@@ -113,7 +137,7 @@ export function editComponents(database: DatabaseSync, canvas: Canvas, actor: st
     } else if (fields.operation === 'insert') {
       if (!definition || definition.deleted || typeof fields.page !== 'string') throw invalid('Choose an available component and page.')
       if (catalog.instances.length >= 100) throw invalid('This canvas already has 100 linked instances.')
-      frame = createFrameWithLayers(database, canvas.id, fields.page, actor, componentDesign(catalog.definitions, definition), '[]')
+      frame = insertComponent(database, canvas.id, fields.page, actor, componentDesign(catalog.definitions, definition))
       catalog.instances.push({ frame, component: definition.id, overrides: {} })
     } else if (fields.operation === 'detach' || fields.operation === 'override' || fields.operation === 'reset') {
       if (!instance) throw invalid('Choose a linked instance.')

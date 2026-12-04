@@ -680,7 +680,9 @@ test('typed tokens, linked components and workspace releases preserve scoped ove
     definitionsRevision = next.revision
     return next
   }
-  const part = (await component({ operation: 'define', title: 'Label', fill: '#ffffff', source: '<p>Label</p>' })).definitions[0].id
+  const template = (await request(base + '/frames', owner, { action: 'create', title: 'Label', page, source: '<p>Label</p>' })).frame
+  await request(base + '/frames', owner, { action: 'layer', frame: template.id, revision: 0, operation: 'add', kind: 'rect', name: 'Original artwork' })
+  const part = (await component({ operation: 'define', fromFrame: template.id })).definitions[0].id
   const definition = (await component({ operation: 'define', title: 'Card', fill: '#ffffff', source: '<h1>Original</h1>', parts: [part] })).definitions[1].id
   const linkedInstance = (await component({ operation: 'insert', component: definition, page })).frame
   const detached = (await component({ operation: 'insert', component: definition, page })).frame
@@ -691,6 +693,7 @@ test('typed tokens, linked components and workspace releases preserve scoped ove
   const updated = (await request(base + '/frames/' + linkedInstance, owner)).frame
   assert.match(updated.source, /Updated.*Label/)
   assert.equal(updated.fill, '#cc5544')
+  assert.match(updated.layer_document, /Original artwork/)
   assert.match((await request(base + '/frames/' + detached, owner)).frame.source, /Original/)
   assert.equal((await raw(releasePath, outsider)).status, 404)
 
@@ -707,6 +710,7 @@ test('typed tokens, linked components and workspace releases preserve scoped ove
   const instance = (await request(target + '/frames/' + applied.frame, member)).frame
   assert.equal(instance.title, 'Library override')
   assert.equal(instance.fill, '#ddeeaa')
+  assert.match(instance.layer_document, /Original artwork/)
   assert.match(instance.source, /Second release/)
   await request(releasePath, owner, { operation: 'unpublish', source: source.id, version: 2 })
   assert.equal((await raw(library, member, { workspace: workspace.id, source: source.id, version: 2,
