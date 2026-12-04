@@ -141,3 +141,16 @@ Set `attachments` on a new task to an array of up to three PNG asset IDs from th
 To give a local worker access, issue an edit key with `allowTasks: true`. This limits the key to its issuing user's task tools on its assigned canvas. It cannot use ordinary frame reads or replacements. `claim_design_task` returns one task and a five-minute lease, or an empty result while no job is available. `complete_design_task` takes `{task, lease, designs}`, where each draft includes `title` and `source` and can include dimensions, coordinates and fill. `fail_design_task` takes `{task, lease, message}`. Tasks accept one active lease across the instance, and saving drafts and completing the task happen in one transaction. A stopped, expired or replaced lease cannot commit. Provider selection and hosted dispatch are separate from this local worker API.
 
 Set `specialist` to `general`, `ux`, `copy`, `brand` or `accessibility`. Set `includeGuidance: true` to include the current guide, its revision and up to ten accepted proposals from the destination canvas in the claim. Workers receive reference material as design data. The worker's access remains limited to the queued task and its attached images regardless of the brief or guidance text.
+
+## Frame CLI
+
+After building, run `node dist/src/cli.js` or `npm run --silent cli --`. Set `DESIGNDESK_URL` to the instance origin and `DESIGNDESK_AGENT_KEY` to a scoped frame credential through your shell or CI secret settings. Use HTTPS for remote instances. HTTP is available on loopback for local development.
+
+| Command arguments | Result |
+| --- | --- |
+| `status --frame FRAME_ID` | Show the saved frame revision and metadata. |
+| `pull --frame FRAME_ID --file design.html` | Save the current source in a new file and print its revision. |
+| `diff --frame FRAME_ID --file design.html` | Compare local and saved source hashes. |
+| `push --frame FRAME_ID --file design.html --revision 3` | Replace the source only if revision 3 is still current. |
+
+The CLI writes a JSON result on stdout or a JSON error on stderr. Exit codes distinguish invalid input or a file error (2), authorization (3), unavailable frame (4), revision or lock conflict (5), timeout (6), service unavailability (7) and other service errors (8). `--timeout` takes milliseconds and defaults to 10000. After a timeout, check the saved revision before retrying a write.
