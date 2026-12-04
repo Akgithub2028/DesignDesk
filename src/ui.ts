@@ -1,3 +1,4 @@
+import type { frameHistory } from './frame-history.js'
 import type { memoryHistory, readMemory } from './design-memory.js'
 import type { listMedia } from './frame-media.js'
 import type { readComponents } from './components.js'
@@ -638,8 +639,8 @@ export function frameReplayPage(canvas: string, frame: Frame, revision: number, 
     </main>`)
 }
 
-function frameReview(canvasId: string, frame: Frame, history: { revision: number, timestamp: number,
-  operation: string, author: string | null, steps: number }[], editable: boolean, reversals?: { undo: boolean, redo: boolean }) {
+function frameReview(canvasId: string, frame: Frame, history: ReturnType<typeof frameHistory>,
+  editable: boolean, reversals?: { undo: boolean, redo: boolean }) {
   const path = `/canvas/${canvasId}/frames`
   const action = `<input type="hidden" name="frame" value="${frame.id}">
     <input type="hidden" name="revision" value="${frame.revision}">`
@@ -657,7 +658,7 @@ function frameReview(canvasId: string, frame: Frame, history: { revision: number
       </form>` : ''}` : ''}
     <details><summary>${t('Version history')}</summary>
       <ul>${history.map(version => `<li>Revision ${version.revision}${version.timestamp ? ' · ' + date.format(version.timestamp) : ''}
-        ${version.author ? ' · ' + escape(version.author) : ''} · ${escape(version.operation)}
+        ${version.author ? ' · ' + escape(version.author) : ''}${version.agent ? ' · Agent: ' + escape(version.agent) : ''} · ${escape(version.operation)}
         <a href="${path}/${frame.id}/preview?revision=${version.revision}" target="_blank" rel="noreferrer">Preview revision ${version.revision}</a>
         ${version.steps ? `<a href="${path}/${frame.id}/replay?revision=${version.revision}">Replay revision ${version.revision}</a>` : ''}</li>`).join('')}</ul>
       ${editable && !frame.locked && history.some(version => version.revision < frame.revision) ? `<form method="post" action="${path}">
@@ -795,6 +796,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     <a href="/canvas/${canvas.id}/design-system">${t('Design system')}</a>
     <a href="/canvas/${canvas.id}/media">${t('Fonts and media')}</a>
     <a href="/canvas/${canvas.id}/guidance">${t('Design guidelines')}</a>
+    <a href="/canvas/${canvas.id}/agent-connections">Agent connections</a>
     ${active ? `<a href="/canvas/${canvas.id}/prototype?page=${active.id}">${t('Play prototype')}</a>` : ''}
     ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame, editable, options.pageRevision, pageLayers, comments)}
     ${editable && active && typeof options.pageRevision === 'number' ? guideTools(canvas.id, active, options.pageRevision, guides) : ''}
@@ -1017,6 +1019,30 @@ export function libraryPage(name: string, team: Workspace, releases: ReturnType<
       <button name="operation" value="publish">Publish component release</button>
       ${releases.some(item => item.canvas === canvas.id) ? '<button name="operation" value="unpublish">Withdraw release</button>' : ''}
     </form>`).join('')}
+  </main>`)
+}
+
+export function agentConnectionsPage(name: string, canvas: Canvas,
+  connections: { id: string, label: string, scope: string, expires_at: number }[], key?: string) {
+  const path = '/canvas/' + canvas.id + '/agent-connections'
+  const editable = canvas.role === 'owner' || canvas.role === 'edit'
+  const date = new Intl.DateTimeFormat(appearance().locale, { dateStyle: 'medium', timeStyle: 'short' })
+  return shell('Agent connections', name, `<main id="main" class="gallery">
+    <h1>Agent connections</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
+    ${key ? `<p role="status">Copy this key now. It is shown once.</p>
+    <label>Agent key<input type="text" value="${escape(key)}" readonly autocomplete="off" spellcheck="false"></label>` : ''}
+    <p>Use the MCP endpoint <code>/api/v1/mcp</code> with this key as a bearer token. Keys expire after 24 hours.</p>
+    <form class="canvas-access" method="post" action="${path}">
+      <label>Connection label<input required name="label" maxlength="80"></label>
+      <label>Access<select name="scope"><option value="view">Read frames</option>
+        ${editable ? '<option value="edit">Read and replace frame markup</option>' : ''}</select></label>
+      <button name="action" value="issue">Create key</button>
+    </form>
+    <ul>${connections.map(connection => `<li><strong>${escape(connection.label)}</strong>
+      · ${connection.scope === 'edit' ? 'Read and edit' : 'Read only'} · Expires ${date.format(connection.expires_at)}
+      <form method="post" action="${path}"><input type="hidden" name="id" value="${connection.id}">
+        <button name="action" value="rotate"${connection.scope === 'edit' && !editable ? ' disabled' : ''}>Rotate key</button>
+        <button name="action" value="revoke">Revoke key</button></form></li>`).join('')}</ul>
   </main>`)
 }
 

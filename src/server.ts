@@ -1,4 +1,6 @@
 import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-memory.js'
+import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
+import { agentConnectionsPage } from './ui.js'
 import { getMedia, issueMediaTicket, listMedia, mediaUploadLimit, removeMedia, renderMedia, saveMedia, setFrameMedia } from './frame-media.js'
 import { componentDesign, editComponents, readComponents } from './components.js'
 import { exportSystem, readSystem, updateSystem } from './design-system.js'
@@ -156,6 +158,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     return true
   }
   const canvases = createCanvases(database)
+  const agentTools = createAgentTools(database, canvases, options.now)
   function canReadCanvas(actor: string, id: string) {
     try {
       return Boolean(canvases.getSummary(actor, id))
@@ -180,6 +183,37 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const post = method === 'POST'
     const nativePublic = path === '/api/v1/native/challenges' || path === '/api/v1/native/exchange'
     const nativeLogout = path === '/api/v1/native/logout'
+
+    if (path === '/api/v1/mcp') {
+      const origin = request.headers.origin
+      if (origin !== undefined && origin !== config.origin.origin) {
+        throw new RequestError(403, 'ORIGIN_DENIED', 'This origin cannot call DesignDesk tools.')
+      }
+      if (!post) {
+        response.setHeader('Allow', 'POST')
+        throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Send tool requests using POST.')
+      }
+      const version = request.headers['mcp-protocol-version']
+      if (Array.isArray(version) || !supportsAgentProtocol(version)) {
+        throw new RequestError(400, 'AGENT_PROTOCOL_VERSION', 'Choose a supported MCP protocol version.')
+      }
+      if (request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
+        throw new RequestError(415, 'UNSUPPORTED_BODY', 'Send tool messages as JSON.')
+      }
+      const authorization = request.headers.authorization
+      function requireCredential() {
+        const credential = agentTools.find(authorization)
+        if (!credential) {
+          response.setHeader('WWW-Authenticate', 'Bearer realm="DesignDesk"')
+          throw new RequestError(401, 'AGENT_TOKEN_REQUIRED', 'Supply an active canvas agent key.')
+        }
+        return credential
+      }
+      requireCredential()
+      const message = await readBody(request, 160 * 1024)
+      const result = agentTools.message(requireCredential(), message)
+      return result ? json(response, 200, result) : send(response, 202, 'text/plain', '')
+    }
 
     if (method === 'GET') {
       if (path === '/health/live') return json(response, 200, { status: 'ok' })
@@ -598,6 +632,28 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const history = editable ? memoryHistory(database, id) : []
       if (api) return json(response, 200, { memory, history })
       return html(response, designMemoryPage(account.name, canvas, memory, history, frames))
+    }
+
+    const agentRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/agent-connections$/.exec(path)
+    if (agentRoute && (post || method === 'GET')) {
+      const id = agentRoute[1]!
+      const managementPath = '/canvas/' + id + '/agent-connections'
+      if (!account) {
+        if (!api) return redirect(response, '/signin?next=' + encodeURIComponent(managementPath))
+        throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage agent keys.')
+      }
+      if (post) {
+        const fields = await readBody(request)
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const issued = agentTools.manage(account.id, id, fields)
+        if (api) return json(response, issued ? 201 : 200, issued ?? { revoked: true })
+        if (!issued) return redirect(response, managementPath)
+        const canvas = canvases.getSummary(account.id, id)
+        return html(response, agentConnectionsPage(account.name, canvas, agentTools.list(account.id, id), issued.token))
+      }
+      const canvas = canvases.getSummary(account.id, id)
+      const connections = agentTools.list(account.id, id)
+      return api ? json(response, 200, { connections }) : html(response, agentConnectionsPage(account.name, canvas, connections))
     }
 
     const mediaTicketRoute = /^\/api\/v1\/canvas\/([a-f0-9-]{36})\/media\/tickets$/.exec(path)

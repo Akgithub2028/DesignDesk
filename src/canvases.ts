@@ -326,7 +326,7 @@ export function createCanvases(database: DatabaseSync) {
       }
       return frameVersion(database, frame.id, revision)
     },
-    editFrame(accountId: string, id: string, fields: Record<string, unknown>) {
+    editFrame(accountId: string, id: string, fields: Record<string, unknown>, agent?: { id: string, label: string }) {
       database.exec('BEGIN IMMEDIATE')
       try {
         const canvas = getSummary(accountId, id)
@@ -335,6 +335,10 @@ export function createCanvases(database: DatabaseSync) {
         }
         const result = withSaveReceipt(database, id, accountId, 'frame', fields, () => {
           const changed = changeFrame(database, id, accountId, canvas.role === 'owner', fields)
+          if (agent && changed.frame) {
+            database.prepare('UPDATE frame_versions SET agent_grant_id = ?, agent_label = ? WHERE frame_id = ? AND revision = ?')
+              .run(agent.id, agent.label, changed.frame.id, changed.frame.revision)
+          }
           database.prepare('UPDATE canvases SET updated_at = ? WHERE id = ?').run(Date.now(), id)
           return changed
         })

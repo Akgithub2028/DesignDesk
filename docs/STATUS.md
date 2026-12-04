@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 scoped agent connections
+
+- **AI-07 #45** adds canvas-scoped credentials that can be listed, rotated and revoked. The initial MCP tools read frames and replace markup at the current revision. Each request rechecks the issuing account's membership, and saved revisions retain the account and connection label.
+- **Verification** the HTTP fixture covers cross-canvas reads, attempted writes with a view key, refused creation of an edit key by a viewer, revision conflicts, and rejection after expiration, membership removal, rotation and revocation.
+- **Resume** OAuth consent and refresh are still open under #45. Continue file ingestion under #46 and renderer-backed export under #48 and #49. PR #106 merged the upload-ticket slice after both GitHub CI checks passed.
+
 ## 4 December 2026 · M5 asset upload tickets
 
 - **M4 #5** is closed on GitHub with all eight feature issues closed and PRs #103–#105 merged. The final M4 revision passed the verification and production-package CI jobs. Full independent accessibility and release validation remain under later milestones.
