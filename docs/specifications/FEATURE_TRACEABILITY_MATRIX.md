@@ -143,3 +143,5 @@ AC-CAN-06 has independent Node and Chromium evidence for formatting across mixed
 AC-CAN-07 has independent Node and Chromium evidence for area selection and layer search, protected descendants, document order after reparenting, cycle and stale destination rejection, copy independence and element links. The shared lock check applies to typography and layout edits under CAN-06.
 
 AC-CAN-08 has independent HTTP evidence for revision-checked undo of page metadata, guides, layer enclosure, page archive, page duplication and frame transfers. Another editor’s unrelated changes stay visible, and a competing write to the same target produces a conflict. CAN-02 page deletion and undo preserve the same transferred frame identity.
+
+AC-COL-02 has focused Chromium evidence for two authorized sessions seeing the same commit, retry after a lost acknowledgment, reconnect after an offline edit, editor viewport following and viewer write denial. Fast page switching during reconnect and frame stream ownership remain open in [#26](https://github.com/Akgithub2028/DesignDesk/issues/26).

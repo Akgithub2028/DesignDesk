@@ -239,6 +239,16 @@ const migrations = [
   UPDATE frame_versions SET page_id = (SELECT page_id FROM frames WHERE frames.id = frame_versions.frame_id)
     WHERE revision = (SELECT revision FROM frames WHERE frames.id = frame_versions.frame_id);`,
   `ALTER TABLE pages ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1));`,
+  `CREATE TABLE canvas_save_receipts (
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    author_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    response_json TEXT NOT NULL,
+    committed_at INTEGER NOT NULL,
+    PRIMARY KEY(canvas_id, author_id, request_id)
+  ) STRICT;
+  CREATE INDEX canvas_save_receipts_recency ON canvas_save_receipts(canvas_id, committed_at DESC);`,
 ]
 
 export function openDatabase(path: string) {

@@ -151,13 +151,16 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
 
   async function saveFrame(fields, endpoint = viewport.dataset.frameEditor) {
     busy = true
+    const surface = viewport.closest('main')
+    surface.dataset.savingDesign = 'true'
     message('Saving frame…')
     try {
-      const response = await fetch(endpoint, {
+      const options = {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(fields),
-      })
+        body: JSON.stringify({ ...fields, requestId: crypto.randomUUID() }),
+      }
+      const response = await fetch(endpoint, options).catch(() => fetch(endpoint, options))
       const result = await response.json()
       if (!response.ok) {
         message(result.error?.message ?? 'The frame could not be saved.')
@@ -172,6 +175,7 @@ for (const viewport of document.querySelectorAll('[data-frame-editor]')) {
       message('The frame could not be saved. Reload to check the latest version.')
     } finally {
       busy = false
+      delete surface.dataset.savingDesign
     }
   }
 

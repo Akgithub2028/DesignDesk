@@ -83,3 +83,7 @@ The layer fixture verifies document-order reparenting, cycle and cross-page reje
 ## CAN-02 and CAN-08 page and guide reversal
 
 The HTTP fixture verifies preservation of another editor’s page background and guide when undoing, conflicts after same-target changes, guide deletion recovery, identity-preserving frame transfers and reversal of page deletion, duplication and graphics enclosure. Access checks hide archived pages and their frames. Lint, type checking, build, 17 Node tests and 15 Chromium journeys passed.
+
+## COL-02 realtime snapshot
+
+The paused realtime branch passed lint, type checking, build, 17 Node tests and the focused Chromium test `collaborators see committed revisions and reconnect without duplicating a lost acknowledgment`. The test aborted an HTTP response after the server committed, confirmed a single stored frame after retry, and verified missed-state recovery and viewport following in an authorized second session. The viewer could not post a design change or publish editor presence. Full browser regression and fast page-switch reconnect remain open.

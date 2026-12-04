@@ -8,6 +8,7 @@ import { RequestError } from './http.js'
 import { canvasPageRevision, changePages, copyPages, listPages } from './pages.js'
 export type { Page } from './pages.js'
 import { createWorkspaces } from './workspaces.js'
+import { withSaveReceipt } from './save-receipts.js'
 
 export type MemberRole = 'view' | 'comment' | 'edit'
 export type CanvasRole = 'owner' | MemberRole
@@ -294,8 +295,11 @@ export function createCanvases(database: DatabaseSync) {
         if (canvas.role !== 'owner' && canvas.role !== 'edit') {
           throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot make changes to frames.')
         }
-        const result = changeFrame(database, id, accountId, canvas.role === 'owner', fields)
-        database.prepare('UPDATE canvases SET updated_at = ? WHERE id = ?').run(Date.now(), id)
+        const result = withSaveReceipt(database, id, accountId, 'frame', fields, () => {
+          const changed = changeFrame(database, id, accountId, canvas.role === 'owner', fields)
+          database.prepare('UPDATE canvases SET updated_at = ? WHERE id = ?').run(Date.now(), id)
+          return changed
+        })
         database.exec('COMMIT')
         return result
       } catch (error) {
@@ -310,7 +314,7 @@ export function createCanvases(database: DatabaseSync) {
         if (canvas.role !== 'owner' && canvas.role !== 'edit') {
           throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot make changes to pages.')
         }
-        const result = changePages(database, id, fields, accountId)
+        const result = withSaveReceipt(database, id, accountId, 'page', fields, () => changePages(database, id, fields, accountId))
         database.exec('COMMIT')
         return result
       } catch (error) {

@@ -1,4 +1,5 @@
 import { frameLayers, layerBounds, layerOverlay, layerSelectionBounds } from './layers.js'
+import { designRevision } from './live-canvas.js'
 import type { Layer } from './layers.js'
 import type { Guide } from './guides.js'
 import type { Frame, FrameSummary } from './frames.js'
@@ -622,7 +623,9 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
       ${escape(frame.title)}${frame.hidden ? ' (hidden)' : ''}</a></li>`).join('')}</ul>` : ''
   const sidebar = `<h2>Pages</h2><ul class="pages">${canvas.pages.map(page =>
     `<li><a href="/canvas/${canvas.id}?page=${page.id}"${page.id === active?.id ? ' aria-current="page"' : ''}>${escape(page.title)}</a></li>`).join('')}</ul>${frameList}`
-  return shell(canvas.title, name, `<main id="main" class="canvas" data-live-canvas="${canvas.role}" aria-label="${escape(canvas.title)}">
+  const liveRevision = designRevision(active?.id, options.pageRevision ?? 0, frames)
+  return shell(canvas.title, name, `<main id="main" class="canvas" data-live-canvas="${canvas.role}"
+    data-design-revision="${escape(liveRevision)}" data-live-page="${active?.id ?? ''}" aria-label="${escape(canvas.title)}">
     <div class="canvas-toolbar">
       <h1>${escape(canvas.title)}</h1>
       ${canvas.role === 'owner' || canvas.role === 'edit' ? `<form method="post" action="/canvas/${canvas.id}">
@@ -633,6 +636,10 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
       </form>` : `<span>${roleLabels[canvas.role]}</span>`}
     </div>
     ${feedback(error)}
+    <p data-live-status role="status" hidden></p>
+    <div class="live-presence" hidden data-presence-controls>
+      <label>Follow editor<select data-follow-editor><option value="">No one</option></select></label>
+    </div>
     ${members ? accessPanel(canvas.id, members, accessOpen ?? false) : ''}
     ${shareRole !== undefined ? sharingPanel(canvas.id, shareRole, shareOpen ?? false) : ''}
     ${publication !== undefined ? `<details class="canvas-access"><summary>Gallery listing</summary>

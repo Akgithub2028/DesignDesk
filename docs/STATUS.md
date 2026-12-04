@@ -1,5 +1,12 @@
 # Development status
 
+## 4 December 2026 · M3 paused with realtime work in review
+
+- **Merged and verified** [PR #95](https://github.com/Akgithub2028/DesignDesk/pull/95) closed CAN-02 #19 and CAN-08 #25. [Main CI passed](https://github.com/Akgithub2028/DesignDesk/actions/runs/47244276196). M3 has seven of 16 feature issues closed. Nine feature issues and the [milestone epic](https://github.com/Akgithub2028/DesignDesk/issues/4) remain open.
+- **COL-02 [#26](https://github.com/Akgithub2028/DesignDesk/issues/26)** is in progress on [`feat/26-realtime-revisions`](https://github.com/Akgithub2028/DesignDesk/tree/feat/26-realtime-revisions). The branch adds scoped revision snapshots, reconnect, a saved-request receipt for retried frame writes, transient editor presence and viewport following.
+- **Snapshot verification** lint, type checking, build, all 17 Node tests and the focused Chromium collaboration journey passed. That journey saw a single commit after a dropped response, recovered a missed change after reconnect, followed the editor’s zoom and verified that a viewer could neither edit nor broadcast presence. The other Chromium journeys last passed on the merged undo slice.
+- **Next when resumed** complete frame stream ownership for CAN-04 #21 and COL-02 #26, and verify fast page changes during reconnect and the full browser suite. Remaining M3 scope includes anchored threads, notification delivery, replay, approval handoff, prototype authoring and playback, and remapping prototype references on canvas copy. GitHub Projects board writes remain unavailable.
+
 ## 4 December 2026 · Revision-aware undo
 
 - **M3 merges** typography and selection [PR #94](https://github.com/Akgithub2028/DesignDesk/pull/94), including [PR #93](https://github.com/Akgithub2028/DesignDesk/pull/93), reached `main` and passed the [main checks](https://github.com/Akgithub2028/DesignDesk/actions/runs/47243423182). CAN-06 #23 and CAN-07 #24 closed.
