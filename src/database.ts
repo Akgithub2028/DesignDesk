@@ -367,6 +367,37 @@ const migrations = [
   CREATE INDEX agent_grants_account ON agent_grants(account_id);
   ALTER TABLE frame_versions ADD COLUMN agent_grant_id TEXT;
   ALTER TABLE frame_versions ADD COLUMN agent_label TEXT;`,
+  `CREATE TABLE agent_oauth_requests (
+    id TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    state TEXT NOT NULL,
+    challenge TEXT NOT NULL,
+    scope TEXT NOT NULL CHECK(scope IN ('view', 'edit')),
+    account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE agent_oauth_codes (
+    digest TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    challenge TEXT NOT NULL,
+    scope TEXT NOT NULL CHECK(scope IN ('view', 'edit')),
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE agent_oauth_refresh (
+    grant_id TEXT PRIMARY KEY REFERENCES agent_grants(id) ON DELETE CASCADE,
+    digest TEXT NOT NULL UNIQUE,
+    client_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE agent_oauth_used_refresh (
+    digest TEXT PRIMARY KEY,
+    grant_id TEXT NOT NULL REFERENCES agent_oauth_refresh(grant_id) ON DELETE CASCADE
+  ) STRICT;
+  CREATE INDEX agent_oauth_used_refresh_grant ON agent_oauth_used_refresh(grant_id);`,
 ]
 
 export function openDatabase(path: string) {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
@@ -923,4 +924,125 @@ test('canvas agent credentials enforce scope, current membership, rotation and r
   assert.equal((await invoke(read.token, 'tools/list')).status, 404)
   now += 24 * 60 * 60_000
   assert.equal((await invoke(ownerRead.token, 'tools/list')).status, 401)
+})
+
+test('registered MCP clients exchange PKCE consent and lose refresh access after revocation', async t => {
+  const redirectUri = 'http://127.0.0.1:23456/callback'
+  const client = { id: 'fixture-mcp', label: 'Fixture Client', redirectUri }
+  const config = readConfig({ AGENT_OAUTH_CLIENTS: JSON.stringify([client]) })
+  const database = openDatabase(':memory:')
+  let now = Date.now()
+  const server = createApp(database, config, { now: () => now })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  config.origin = new URL('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+  t.after(async () => {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  })
+
+  const origin = config.origin.origin
+  const resource = origin + '/api/v1/mcp'
+  function send(path: string, cookie = '', body?: object) {
+    return fetch(origin + path, {
+      method: body ? 'POST' : 'GET', redirect: 'manual',
+      headers: { origin, cookie, 'content-type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  }
+  async function register(email: string) {
+    const response = await send('/register', '', { email, name: 'OAuth fixture', password: 'OAuth fixture passphrase' })
+    assert.equal(response.status, 303)
+    const cookie = response.headers.getSetCookie()[0]?.split(';')[0]
+    assert.ok(cookie)
+    return cookie
+  }
+  const owner = await register('oauth-owner@example.test')
+  const other = await register('oauth-other@example.test')
+  const { canvas } = await (await send('/api/v1/canvas', owner, { title: 'OAuth canvas' })).json()
+  const management = '/api/v1/canvas/' + canvas.id + '/agent-connections'
+  const tokenRequest = (fields: Record<string, string>) => fetch(origin + '/oauth/agent/token', {
+    method: 'POST',
+    body: new URLSearchParams({ client_id: client.id, resource, ...fields }),
+  })
+  const mcp = (token: string) => fetch(resource, {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  })
+  const none = await mcp('')
+  assert.equal(none.status, 401)
+  assert.match(none.headers.get('www-authenticate') ?? '', /resource_metadata=/)
+  const protectedResource = await (await send('/.well-known/oauth-protected-resource/api/v1/mcp')).json()
+  assert.equal(protectedResource.resource, resource)
+  const metadata = await (await send('/.well-known/oauth-authorization-server')).json()
+  assert.deepEqual(metadata.code_challenge_methods_supported, ['S256'])
+
+  const verifier = 'fixture-pkce-verifier'.repeat(3)
+  const query = new URLSearchParams({
+    client_id: client.id, redirect_uri: redirectUri, response_type: 'code',
+    code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    scope: 'view', state: 'fixture-state', resource,
+  })
+  const authorize = '/oauth/agent/authorize?'
+  const tampered = new URLSearchParams(query)
+  tampered.set('redirect_uri', 'https://unregistered.example.test/callback')
+  assert.equal((await send(authorize + tampered, owner)).status, 400)
+  const initial = await send(authorize + query)
+  assert.equal(initial.status, 303)
+  const signin = new URL(initial.headers.get('location')!, origin)
+  const consentPath = signin.searchParams.get('next')
+  assert.ok(consentPath)
+  const signedIn = await send('/signin', '', { email: 'oauth-owner@example.test', password: 'OAuth fixture passphrase', next: consentPath })
+  assert.equal(signedIn.headers.get('location'), consentPath)
+  const consent = await send(consentPath, owner)
+  assert.equal(consent.status, 200)
+  assert.match(await consent.text(), /Connect Fixture Client/)
+  assert.equal((await send(consentPath, other)).status, 400)
+  const request = new URL(consentPath, origin).searchParams.get('request')
+  const decision = { request, decision: 'approve', canvas: canvas.id }
+  assert.equal((await send('/oauth/agent/consent', other, decision)).status, 400)
+  const approved = await send('/oauth/agent/consent', owner, decision)
+  assert.equal(approved.status, 303)
+  const callback = new URL(approved.headers.get('location')!)
+  assert.equal(callback.origin + callback.pathname, redirectUri)
+  assert.equal(callback.searchParams.get('state'), 'fixture-state')
+  const code = callback.searchParams.get('code')
+  assert.ok(code)
+  assert.equal((await send('/oauth/agent/consent', owner, decision)).status, 400)
+
+  const exchange = { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri }
+  assert.equal((await tokenRequest({ ...exchange, code_verifier: 'x'.repeat(64) })).status, 400)
+  const issued = await tokenRequest(exchange)
+  assert.equal(issued.status, 200)
+  assert.equal((await tokenRequest(exchange)).status, 400)
+  const tokens = await issued.json()
+  assert.equal((await mcp(tokens.access_token)).status, 200)
+  now += 60 * 60_000
+  assert.equal((await mcp(tokens.access_token)).status, 401)
+  const refresh = { grant_type: 'refresh_token', refresh_token: tokens.refresh_token }
+  const renewed = await tokenRequest(refresh)
+  assert.equal(renewed.status, 200)
+  const renewedTokens = await renewed.json()
+  assert.equal((await mcp(renewedTokens.access_token)).status, 200)
+
+  const { connections } = await (await send(management, owner)).json()
+  assert.equal(connections[0].label, client.label)
+  assert.equal((await send(management, owner, { action: 'revoke', id: connections[0].id })).status, 200)
+  assert.equal((await mcp(renewedTokens.access_token)).status, 401)
+  const afterRevoke = await tokenRequest({ ...refresh, refresh_token: renewedTokens.refresh_token })
+  assert.equal(afterRevoke.status, 400)
+  assert.equal((await afterRevoke.json()).error, 'invalid_grant')
+
+  const next = await send(authorize + query, owner)
+  const pending = new URL(next.headers.get('location')!, origin)
+  const approval = await send('/oauth/agent/consent', owner, { ...decision, request: pending.searchParams.get('request') })
+  const secondCode = new URL(approval.headers.get('location')!).searchParams.get('code')
+  assert.ok(secondCode)
+  const separate = await (await tokenRequest({ ...exchange, code: secondCode })).json()
+  const rotateAgain = { grant_type: 'refresh_token', refresh_token: separate.refresh_token }
+  const live = await (await tokenRequest(rotateAgain)).json()
+  assert.equal((await mcp(live.access_token)).status, 200)
+  assert.equal((await tokenRequest(rotateAgain)).status, 400)
+  assert.equal((await mcp(live.access_token)).status, 401)
 })

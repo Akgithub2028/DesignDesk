@@ -4,7 +4,7 @@ import type { Canvas, createCanvases } from './canvases.js'
 import { RequestError } from './http.js'
 
 type Scope = 'view' | 'edit'
-type Grant = { id: string, label: string, scope: Scope, expires_at: number }
+type Grant = { id: string, label: string, scope: Scope, expires_at: number, oauth_client: string | null }
 type Credential = Grant & { account_id: string, canvas_id: string }
 const grantLifetime = 24 * 60 * 60_000
 const tokenDigest = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -45,15 +45,17 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     const token = /^Bearer (dd_agent_[a-f0-9]{64})$/i.exec(authorization ?? '')?.[1]
     if (!token) return undefined
     return database.prepare(`
-      SELECT id, label, scope, expires_at, account_id, canvas_id FROM agent_grants
-      WHERE token_digest = ? AND expires_at > ?
+      SELECT g.id, g.label, g.scope, g.expires_at, g.account_id, g.canvas_id, r.client_id AS oauth_client
+      FROM agent_grants g LEFT JOIN agent_oauth_refresh r ON r.grant_id = g.id
+      WHERE g.token_digest = ? AND g.expires_at > ?
     `).get(tokenDigest(token), now()) as Credential | undefined
   }
 
   function list(account: string, canvas: string) {
     return database.prepare(`
-      SELECT id, label, scope, expires_at FROM agent_grants
-      WHERE account_id = ? AND canvas_id = ? AND expires_at > ? ORDER BY label, id
+      SELECT g.id, g.label, g.scope, coalesce(r.expires_at, g.expires_at) AS expires_at, r.client_id AS oauth_client
+      FROM agent_grants g LEFT JOIN agent_oauth_refresh r ON r.grant_id = g.id
+      WHERE g.account_id = ? AND g.canvas_id = ? AND coalesce(r.expires_at, g.expires_at) > ? ORDER BY g.label, g.id
     `).all(account, canvas, now()) as Grant[]
   }
 
@@ -73,6 +75,7 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     if (action === 'rotate' && typeof id === 'string') {
       const previous = list(account, canvasId).find(entry => entry.id === id)
       if (!previous) throw new RequestError(404, 'AGENT_GRANT_UNAVAILABLE', 'This connection is unavailable.')
+      if (previous.oauth_client) throw invalidGrant('Reauthorize this connection in its OAuth client.')
       requireScope(canvas, previous.scope)
       database.prepare('UPDATE agent_grants SET token_digest = ?, expires_at = ? WHERE id = ?')
         .run(tokenDigest(token), expiresAt, id)
@@ -85,7 +88,11 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
       throw invalidGrant('Choose a connection label and an access scope.')
     }
     requireScope(canvas, scope)
-    database.prepare('DELETE FROM agent_grants WHERE account_id = ? AND expires_at <= ?').run(account, time)
+    database.prepare(`
+      DELETE FROM agent_grants WHERE account_id = ? AND expires_at <= ? AND NOT EXISTS (
+        SELECT 1 FROM agent_oauth_refresh WHERE grant_id = agent_grants.id AND expires_at > ?
+      )
+    `).run(account, time, time)
     const grantId = randomUUID()
     const added = database.prepare(`
       INSERT INTO agent_grants SELECT ?, ?, ?, ?, ?, ?, ?
