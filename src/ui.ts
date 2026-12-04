@@ -23,6 +23,8 @@ import type { CanvasComment, taskComment } from './comments.js'
 import type { DiscoveryView } from './discovery.js'
 import type { Canvas, CanvasMember, MemberRole, Page } from './canvases.js'
 import type { Workspace, WorkspaceInvite, WorkspaceMember } from './workspaces.js'
+import { webhookEvents } from './webhooks.js'
+import type { createWebhooks } from './webhooks.js'
 
 function escape(value: string) {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
@@ -767,6 +769,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
   activePage?: Page, pageRevision?: number, unavailableTarget?: boolean, frames?: FrameSummary[], selectedFrame?: Frame, renderPng?: boolean,
   guides?: Guide[], pageLayers?: string, history?: Parameters<typeof frameReview>[2], reversals?: { undo: boolean, redo: boolean }, element?: string,
   imageLink?: { expiresAt: number | null, allowed: boolean },
+  webhooks?: boolean,
 } = {}) {
   const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces, comments = [], publication } = options
   const active = options.activePage ?? canvas.pages[0]
@@ -824,6 +827,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     <a href="/canvas/${canvas.id}/design-system">${t('Design system')}</a>
     <a href="/canvas/${canvas.id}/media">${t('Fonts and media')}</a>
     ${canvas.role === 'owner' ? `<a href="/canvas/${canvas.id}/capture-connections">App capture keys</a>` : ''}
+    ${canvas.role === 'owner' && options.webhooks ? `<a href="/canvas/${canvas.id}/webhooks">Webhooks</a>` : ''}
     <a href="/canvas/${canvas.id}/guidance">${t('Design guidelines')}</a>
     <a href="/canvas/${canvas.id}/agent-connections">Agent connections</a>
     ${editable ? `<a href="/canvas/${canvas.id}/design-tasks${options.selectedFrame ? '?frame=' + options.selectedFrame.id
@@ -1304,6 +1308,33 @@ export function mediaPage(name: string, canvas: Canvas & { pages: Page[] }, medi
       <a href="/canvas/${canvas.id}/frames/${frame.id}/preview">Preview</a>
       <a href="/canvas/${canvas.id}/frames/${frame.id}/preview?export=1">Export HTML</a>
     </details>`}).join('') : ''}
+  </main>`)
+}
+
+export function webhooksPage(name: string, canvas: Canvas, items: ReturnType<ReturnType<typeof createWebhooks>['list']>,
+  enabled: boolean, secret?: string) {
+  const path = `/canvas/${canvas.id}/webhooks`
+  const fields = (target = '', events = '') => `<label>HTTPS destination<input name="target" type="url" required maxlength="2048" value="${escape(target)}"></label>
+    <label>Events, separated by commas<input name="events" required value="${escape(events)}"></label>`
+  return shell('Webhooks', name, `<main id="main" class="gallery">
+    <h1>Webhooks</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
+    ${secret ? `<label>Copy the signing secret now<input readonly autocomplete="off" spellcheck="false" value="${escape(secret)}"></label>` : ''}
+    ${enabled ? `<p>Available events: ${webhookEvents.join(', ')}.</p>
+      <form class="canvas-access" method="post" action="${path}">${fields()}<button name="action" value="create">Add subscription</button></form>`
+      : '<p>Webhook delivery is disabled. An operator must configure approved destinations and a protection key.</p>'}
+    ${items.map(item => `<section class="canvas-access">
+      <h2>${escape(item.target)}</h2>
+      ${item.dropped ? `<p>${item.dropped} events exceeded the pending delivery limit.</p>` : ''}
+      ${item.deliveries.length ? `<ul>${item.deliveries.map(delivery => `<li>${escape(delivery.event)} · ${escape(delivery.state)} · ${delivery.attempts} attempts
+        ${delivery.detail ? `· ${escape(delivery.detail)}` : ''}</li>`).join('')}</ul>` : '<p>No deliveries yet.</p>'}
+      ${enabled ? `<form method="post" action="${path}"><input type="hidden" name="id" value="${item.id}">
+        ${fields(item.target, item.events.join(', '))}<label>Delivery<select name="enabled">
+          <option value="on"${item.enabled ? ' selected' : ''}>Active</option><option value="off"${item.enabled ? '' : ' selected'}>Paused</option>
+        </select></label><button name="action" value="update">Save subscription</button>
+        <button name="action" value="rotate">Rotate secret</button>
+        ${item.enabled ? '<button name="action" value="test">Send test</button>' : ''}
+        <button name="action" value="delete">Remove subscription</button></form>` : ''}
+    </section>`).join('')}
   </main>`)
 }
 
