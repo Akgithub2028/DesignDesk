@@ -1,12 +1,78 @@
 # Deployment
 
-The current development path uses Node.js 24 and a persistent SQLite file. Install with `npm ci`, build with `npm run build`, set a reviewed `.env` using `.env.example`, then start with `npm start`. Local defaults use loopback. The liveness endpoint is `/health/live`. Readiness at `/health/ready` probes the write transaction and returns 503 if storage cannot be used. Startup migrations run before listening.
+For local development, use the Node version in `.nvmrc`, install with `npm ci`, build with `npm run build`, and start with `npm start`. Use `.env.example` to configure optional local overrides. Local defaults use loopback. The liveness endpoint is `/health/live`. Readiness at `/health/ready` probes the write transaction and returns 503 if storage cannot be used. Startup migrations run before listening.
 
 Production configuration requires a canonical HTTPS `APP_ORIGIN`, a persistent database path and TLS termination in a trusted proxy. Keep SQLite off ephemeral filesystems and use a single service instance. Use the backup and restore procedure below before migrating. A rollback after schema changes needs a compatible binary or a verified snapshot. Production traffic gates remain unverified.
 
-A production design may put the browser tier on Vercel and route HTTPS to separate long-lived API/realtime and rendering/worker services. Budget for compute runtime, database storage and backups, object storage and egress, email delivery, model usage and render capacity. Exact costs depend on deployment region and load. There is no provisioned paid infrastructure. Multi-instance service, private asset delivery and isolated rendering require additional engineering and test evidence.
+## Free production target
 
-`vercel.json` disables deployments triggered by Git commits. Delivery stays manual pending an approved release and a verified production configuration.
+Launch a small, single-instance pilot with one persistent Linux host, Caddy for public HTTPS and SSE, one Node process, and SQLite on local durable storage. Build from a reviewed commit using the pinned Node version and lockfile. Proxy and application logs must omit request URLs and bodies that can carry private design data, share tokens or account proofs. Keep the backend port private. Keep the same origin for the browser, API and events.
+
+Use an existing always-on host with a reachable HTTPS endpoint and already-covered network and disk, or evaluate Oracle Cloud Always Free compute and eligible persistent storage in the account's home region. Verify availability, current terms and line-item eligibility for compute, disk, address and traffic before provisioning. Free capacity and continued availability are conditional. Idle reclaim or host loss can interrupt service. Keep an independent encrypted backup on operator-controlled storage already available at no additional charge. Do not depend on introductory credits, paid upgrades, paid DNS or an automatic paid fallback. A public hostname must already be available at no additional cost for the $0 launch to hold.
+
+| Cost area | Free launch choice | When the allowance is unavailable |
+| --- | --- | --- |
+| Compute and HTTPS | One eligible VM or existing host, Caddy and automated certificates | Pause public provisioning until an eligible host and hostname are available |
+| Database and assets | SQLite, private local disk, bounded uploads when shipped | Stop new ingestion before disk exhaustion and preserve existing reads and backups |
+| Backup | Existing independent private storage with operator-controlled encryption and bounded retention | Hold release until a replacement-host restore has been proven |
+| Email | Existing authorized relay within its available quota. Keep public signup closed until verification and recovery pass | Disable new registration and email-dependent functions. Existing sessions and eligible sign-in continue |
+| AI | Requester's own OpenAI or Anthropic API account. Optional user-run Codex or Claude clients use their own authorized access | Leave AI unavailable until the requester connects an eligible route. Manual editing remains available |
+| Observability and jobs | Bounded host logs and local probes. SQLite-backed jobs and an isolated renderer as features ship | Restrict admission before saturation and defer optional workloads |
+
+Use the [Oracle Always Free resource documentation](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) and [Vercel Hobby terms](https://vercel.com/docs/plans/hobby) at deployment approval. Keep Vercel Git deployments disabled. Reconsider static hosting separately if the plan and terms suit the product.
+
+### Start the production package
+
+Use a Linux host with Docker Engine, BuildKit and the Compose v2 plugin. Check that Docker stores named volumes on local persistent disk with enough space for the live database, snapshot staging and proxy state. Point the approved hostname at the host and allow inbound TCP 80 and 443 for HTTPS and certificate automation. Restrict administrative access independently. Keep Compose's application network private and dedicated to this stack. Caddy overwrites the header used for client-address rate limits. Enable `TRUST_PROXY` only when a trusted reverse proxy is the application's sole network entry point.
+
+From the repository root, create the private environment file once and set its domain and optional relay or identity settings. Use Compose environment-file syntax, with single quotes around values containing literal dollar signs. Keep the file with the operator's protected configuration.
+
+```sh
+(umask 077; set -C; cat deploy/production.env.example > deploy/production.env)
+pilot() { docker compose --env-file deploy/production.env -f deploy/compose.yaml "$@"; }
+pilot config --quiet
+pilot build app
+pilot up -d --wait
+curl -fsS https://design.example.org/health/ready
+```
+
+Use the actual configured hostname in the probe. Expect `{"status":"ok","storage":"writable"}`. The application container runs as an unprivileged user with a read-only root filesystem. The only public service is Caddy. It obtains and renews the certificate, redirects HTTP to HTTPS, and forwards SSE on the same origin. The package persists app state and proxy certificates in separate named volumes and caps container logs. Keep the same Compose project when redeploying. Removing its volumes also removes the deployment data.
+
+On an intercepting build network, Docker can accept the operator's trusted CA for npm during the build using `docker build --secret id=npm_ca,src=/path/to/ca.pem .`. The certificate is absent from the final image. Base images are pinned to multi-architecture digests. Review and test updated digests and any Node pin change together before release.
+
+A fresh install starts with registration closed. To enroll initial users, configure and verify an authorized relay, explicitly allow the intended email domains with `SIGNUP_DOMAINS`, then enable `PASSWORD_SIGNUP` for the enrollment window and recreate the app. Users must complete verification. Close registration after enrollment when a closed pilot is intended. Keep the approved relay for password recovery. An instance restored from a verified existing deployment can also use its existing accounts.
+
+### Update and recover a packaged instance
+
+Retain the previously reviewed commit and image before updating. Take an online snapshot before migrations. The example assumes the default database basename and an unused snapshot filename. Change both paths to match the deployment and date.
+
+```sh
+pilot exec -T app node dist/src/storage-cli.js backup \
+  /var/lib/designdesk/designdesk.sqlite /var/lib/designdesk/pre-update.sqlite
+(umask 077; pilot cp app:/var/lib/designdesk/pre-update.sqlite /path/to/private/pre-update.sqlite)
+```
+
+Encrypt the downloaded snapshot and copy it off-host. Keep ownership private and delete the temporary copies after verifying the off-host copy. For routine changes, build the approved commit, recreate the app, and check readiness, sign-in and a known canvas. On shutdown, the app stops accepting new connections, closes active event streams so clients can reconnect, and gives in-flight requests up to 20 seconds before closing remaining connections.
+
+For recovery, stop the app. Restore into a new basename in the app volume using the image that will serve the restored database. When the snapshot comes from off-host, decrypt it in protected staging and import it as the app user. A one-off container can initialize a new app volume on a replacement host.
+
+```sh
+pilot stop app
+pilot run --rm --no-deps -T app sh -eu -c 'umask 077; set -C; cat > /var/lib/designdesk/recovery-source.sqlite' \
+  < /path/to/private/pre-update.sqlite
+pilot run --rm --no-deps app node dist/src/storage-cli.js restore \
+  /var/lib/designdesk/recovery-source.sqlite /var/lib/designdesk/recovered.sqlite
+```
+
+Set `DESIGNDESK_DATABASE_FILE=recovered.sqlite` in the private environment file, then run `pilot up -d --wait` and verify readiness, sign-in and the expected canvas. Retain the former database until recovery is confirmed. For a rollback across an incompatible migration, use the previous image or code with its compatible pre-migration snapshot. Account for any edits committed since that snapshot before switching traffic.
+
+### Pilot release gates
+
+- Verify HTTPS, canonical origin, session cookies, authorization and SSE through the public endpoint. Test reconnect, access revocation and interrupted writes against the collaboration fixtures.
+- Take an encrypted off-host snapshot at least daily and before migration, and retain seven daily copies within the approved storage budget. Target at most 24 hours of data loss and a two-hour restore for the pilot. Measure both on a distinct target before launch. Include private asset and key recovery when those features are enabled.
+- Start with an invite-sized workload. Record peak disk space including backup staging, process memory, database contention, SSE connection counts and latency under representative editor load. Establish warning and admission limits against the host's real quotas. Pause expansion when the host or continuity targets cannot be met.
+- Verify a mail path for initial account setup, registration and recovery before admitting public traffic. The baseline deployment stays closed to new signups.
+- Review publication with the owner after the license, security and production gates. No hosting account, hostname, relay, off-host store or provider credential is provisioned by the repository.
 
 ## Account email
 

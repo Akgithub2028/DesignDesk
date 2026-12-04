@@ -4,6 +4,8 @@ The 67 reconciled entries include 66 snapshot-evidenced requirements and one exp
 
 OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fixture acceptance checks. ACC-02, ACC-03, COL-01 and WSP-02 passed their acceptance fixtures. APP-01 passed its discovery acceptance. Eight other features have tested partial implementations, 49 are pending, one experimental feature is blocked on provider terms and enrollment, and one is outside scope.
 
+The free production launch design is tracked in [#8](https://github.com/Akgithub2028/DesignDesk/issues/8). See the [architecture decisions](ARCHITECTURE.md), [deployment gates](DEPLOYMENT.md) and [roadmap sequence](docs/ROADMAP.md). The Compose target passed local HTTPS, SQLite restart, backup and restore checks. Hosted production evidence is pending.
+
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
 | ACC-01 | [#11](https://github.com/Akgithub2028/DesignDesk/issues/11) | M2 | P0 | Auth, SMTP or identity provider. | Password signup, SMTP proof, expiry/resend, login/logout, domain policy and authorized canvas return. Provider identity remains follow-up work. | AC-ACC-01 password path passed with HTTP, loopback SMTP and Chromium fixtures. Live relay unverified. |
@@ -15,9 +17,9 @@ OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fi
 | AI-01 | [#41](https://github.com/Akgithub2028/DesignDesk/issues/41) | M5 | P1 | COL-02, COL-03, AI-02, AI-04. | Pending | Unrun. |
 | AI-02 | [#42](https://github.com/Akgithub2028/DesignDesk/issues/42) | M5 | P1 | AI-01, LIB-05, AI-07. | Pending | Unrun. |
 | AI-03 | [#43](https://github.com/Akgithub2028/DesignDesk/issues/43) | M5 | P1 | AI-01, COL-02, CAN-09. | Pending | Unrun. |
-| AI-04 | [#44](https://github.com/Akgithub2028/DesignDesk/issues/44) | M5 | P1 | AI-01, OPS-01. | Pending | Unrun. |
+| AI-04 | [#44](https://github.com/Akgithub2028/DesignDesk/issues/44) | M5 | P1 | AI-01, OPS-01. | Free-tier BYOK and separate credential custody designed. Provider integration pending. | Unrun. |
 | AI-05 | [#50](https://github.com/Akgithub2028/DesignDesk/issues/50) | M5 | P2 | AI-01, AI-04, CLI-02. | Pending | Unrun. |
-| AI-06 | [#72](https://github.com/Akgithub2028/DesignDesk/issues/72) | M5 | P3 | AI-01, AI-04, OPS-01. | Blocked. Verify supported terms and enrollment. | Unrun. |
+| AI-06 | [#72](https://github.com/Akgithub2028/DesignDesk/issues/72) | M5 | P3 | AI-01, AI-04, OPS-01. | Deferred to a separately authorized paid pilot. Verify supported terms and enrollment. | Unrun. |
 | AI-07 | [#45](https://github.com/Akgithub2028/DesignDesk/issues/45) | M5 | P1 | ACC-01, COL-01, API requirements. | Pending | Unrun. |
 | AI-08 | [#51](https://github.com/Akgithub2028/DesignDesk/issues/51) | M5 | P2 | IO-01, AI-04, OPS-02. | Pending | Unrun. |
 | APP-01 | [#17](https://github.com/Akgithub2028/DesignDesk/issues/17) | M3 | P0 | ACC-01, CAN-01, COL-01. | Authorized title search, ownership and workspace filters, title/recent sort, grid/list preference and recoverable empty results. An unavailable workspace resets to accessible results while retaining the search. | AC-APP-01 passed in Chromium and HTTP assertions for invited results, private exclusion, removed workspace fallback, empty results and persisted layout. |
@@ -38,7 +40,7 @@ OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fi
 | CLI-03 | [#56](https://github.com/Akgithub2028/DesignDesk/issues/56) | M5 | P2 | IO-03, AI-07. | Pending | Unrun. |
 | CLI-04 | [#57](https://github.com/Akgithub2028/DesignDesk/issues/57) | M5 | P2 | AI-07, IO-07. | Pending | Unrun. |
 | COL-01 | [#12](https://github.com/Akgithub2028/DesignDesk/issues/12) | M2 | P0 | ACC-01, CAN-01, WSP-02. | Direct and workspace grants plus view, comment and edit links. Guests are view-only. Authenticated commenters can post canvas comments. Live links recheck access and redirect an authorized durable collaborator to the direct canvas after link revocation. | HTTP role, link lifecycle and isolation checks passed. AC-COL-01 passed in Chromium. Guests cannot write or read comments, a commenter can post without editing, and revoking an active link disconnects the guest while preserving the editor. |
-| COL-02 | [#26](https://github.com/Akgithub2028/DesignDesk/issues/26) | M3 | P0 | CAN-01 through CAN-08, COL-01. | Pending | Unrun. |
+| COL-02 | [#26](https://github.com/Akgithub2028/DesignDesk/issues/26) | M3 | P0 | CAN-01 through CAN-08, COL-01. | Design uses revision-aware HTTP writes, save receipts, bounded SSE and ephemeral presence. Related implementation is on draft PR #96. | Full acceptance remains open. |
 | COL-03 | [#27](https://github.com/Akgithub2028/DesignDesk/issues/27) | M3 | P0 | COL-01, COL-02, AI-01. | Pending | Unrun. |
 | COL-04 | [#29](https://github.com/Akgithub2028/DesignDesk/issues/29) | M3 | P1 | COL-02, COL-03, OPS-03. | Pending | Unrun. |
 | COL-05 | [#30](https://github.com/Akgithub2028/DesignDesk/issues/30) | M3 | P1 | CAN-04, CAN-09, AUT-01. | Revision-bound approve/revoke, actor attribution, approved-frame filtering and invalidation on design edits. Batch review and streamed or automated handoff remain. | HTTP and Chromium verified stale approval denial, approval preservation on move and invalidation on resize or content change. |
@@ -65,7 +67,7 @@ OPS-01 was verified and merged with M1. ACC-01 and WSP-01 passed their stated fi
 | MOB-01 | [#68](https://github.com/Akgithub2028/DesignDesk/issues/68) | M5 | P2 | ACC-01, COL-02, AI-01. | Pending | Unrun. |
 | MOB-02 | [#69](https://github.com/Akgithub2028/DesignDesk/issues/69) | M5 | P2 | ACC-01, COL-02, AI-01, IO-07. | Pending | Unrun. |
 | MOB-03 | [#70](https://github.com/Akgithub2028/DesignDesk/issues/70) | M5 | P2 | MOB-01, MOB-02, AI-03. | Pending | Unrun. |
-| OPS-01 | [#10](https://github.com/Akgithub2028/DesignDesk/issues/10) | M1 | P0 | OPS-02, OPS-03. | Persistent local startup, migrations, storage readiness, backup and restore. Renderer and deeper operational monitoring have separate issues. | AC-OPS-01 passed for the self-hosted foundation. Canvas metadata edit survived restart, legacy data migrated, failed migration blocked listening and live backup restored committed records. |
+| OPS-01 | [#10](https://github.com/Akgithub2028/DesignDesk/issues/10) | M1 | P0 | OPS-02, OPS-03. | Persistent local startup, migrations, storage readiness, backup and restore. The free production design adds a single-replica HTTPS deployment and off-host recovery gates under #8. Renderer and deeper operational monitoring have separate issues. | AC-OPS-01 passed for the self-hosted foundation. Canvas metadata edit survived restart, legacy data migrated, failed migration blocked listening and live backup restored committed records. The local production stack drained open SSE on shutdown and reopened a restored canvas over TLS. Public hosting and off-host recovery remain unverified. |
 | OPS-02 | [#49](https://github.com/Akgithub2028/DesignDesk/issues/49) | M5 | P1 | CAN-04, IO-01, IO-03, IO-07. | Pending | Unrun. |
 | OPS-03 | [#74](https://github.com/Akgithub2028/DesignDesk/issues/74) | M6 | P1 | OPS-01, OPS-02. | Pending | Unrun. |
 | PRT-01 | [#31](https://github.com/Akgithub2028/DesignDesk/issues/31) | M3 | P1 | CAN-02, CAN-04. | Pending | Unrun. |

@@ -83,3 +83,7 @@ The layer fixture verifies document-order reparenting, cycle and cross-page reje
 ## CAN-02 and CAN-08 page and guide reversal
 
 The HTTP fixture verifies preservation of another editor’s page background and guide when undoing, conflicts after same-target changes, guide deletion recovery, identity-preserving frame transfers and reversal of page deletion, duplication and graphics enclosure. Access checks hide archived pages and their frames. Lint, type checking, build, 17 Node tests and 15 Chromium journeys passed.
+
+## Single-host production package
+
+Local verification for #8 and OPS-01 passed lint, type checking, build, 18 Node tests and 15 Chromium journeys. The added Node fixture holds an authorized event stream open during shutdown and confirms clean stream completion and refusal of new streams. In Docker Compose, Caddy served trusted HTTPS with a test CA, redirected HTTP, protected the secure sign-in cookie and rejected a cross-origin write. A committed canvas was still readable after an application restart and after switching to a backup restored into a different database file. Public DNS, ACME, off-host recovery and production capacity were outside this test.

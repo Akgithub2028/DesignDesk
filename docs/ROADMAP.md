@@ -25,3 +25,10 @@ M3 currently builds on authorized canvas discovery, page lifecycle, frame docume
 2. Extend revision-aware undo (CAN-08) to pages, layers and guides. Verify concurrent edits, save acknowledgment and reconnect before adding transient presence and following (COL-02).
 3. Add anchored discussion, replies and notifications (COL-03 and COL-04), and finish history replay and approval handoff (CAN-09 and COL-05) as their stream and delivery dependencies are available.
 4. Build prototype authoring and authenticated playback (PRT-01 and PRT-02). Use the resulting prototype graph to complete the CAN-01 copy/remap edge case. Verify the complete journeys before closing M3.
+
+## Free production sequence
+
+1. The #8 package uses the OPS-01 storage and startup foundation. Local HTTPS, SSE, durable restart and backup/restore passed in Compose. Confirm free hosting eligibility, public TLS and replacement-host recovery before launch.
+2. Finish COL-02 (#26) on the existing realtime workstream. Validate reconnect, save acknowledgment, scoped presence, stream ownership, and bounded capacity through the production proxy before external onboarding.
+3. Add private filesystem asset storage and quotas with IO-01 (#46), then isolated rendering with OPS-02 (#49). Establish operational limits and redacted monitoring with OPS-03 (#74).
+4. Deliver scoped MCP tools with AI-07 (#45), then build the first leased, bounded BYOK workflow across AI-01 (#41), AI-03 (#43) and AI-04 (#44). Add context roles and a user-operated runner through AI-02 (#42) and AI-05 (#50). Enable providers only after fixture and live-account verification. Subscription workers and included inference remain later paid-tier work with separate provider approval (#72, #71).

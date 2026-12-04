@@ -34,3 +34,17 @@ jobs:
             printf '::error title=Chromium test failure::%s\n' "$details"
             exit 1
           fi
+  production-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Build and validate the production package
+        run: |
+          install -m 600 deploy/production.env.example deploy/production.env
+          pilot() { docker compose --env-file deploy/production.env -f deploy/compose.yaml "$@"; }
+          trap 'pilot down -v' EXIT
+          pilot config --quiet
+          pilot build app
+          pilot up -d --wait --wait-timeout 60 app
+          pilot run --rm --no-deps proxy caddy validate --config /etc/caddy/Caddyfile
