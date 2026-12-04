@@ -121,6 +121,12 @@ Rebuild the renderer image after upgrading to enable PDF import. **Fonts and med
 
 Canvas owners can separately share a live frame image using an expiring URL. Keep `/frame-image/*` out of access logs that retain request paths and avoid intermediate caches for these URLs. The bundled Caddy configuration discards request fields from its logs.
 
+### Optional website capture
+
+Enable the isolated renderer and set `WEBSITE_CAPTURE_HOSTS` in the app environment to a comma-separated list of exact, operator-approved public DNS names. Only approve sites whose pages may be captured. The app requires direct outbound HTTPS on port 443 and public IPv4 DNS answers for these names. It checks DNS when connecting, pins the checked address for that TLS connection, and refuses redirects. The renderer stays offline. The app fetches HTML without the user's web session or proxy credentials, and runs the sanitized snapshot without remote scripts or resources. Website capture is disabled when either the host list or renderer is absent.
+
+Editors can find **Import a website** under **Fonts and media**. Discovery lists the starting page and up to 11 same-origin links from that page. Preview shows the selected viewport, which defaults to 1280 × 720, and explains what capture omits. Import places one to four selected pages on the destination page atomically. Supported markup remains editable within the source limit. Larger snapshots use private PNG assets and count toward the canvas media quota.
+
 ## Optional asset URL imports
 
 Set `ASSET_IMPORT_HOSTS` to comma-separated exact hostnames of trusted public image origins. The importer accepts HTTPS on port 443 and rejects redirects. Direct mode connects to a checked public IPv4 address while verifying TLS for the approved hostname. When the deployment needs a proxy, set `ASSET_IMPORT_USE_PROXY=true` and supply an `HTTPS_PROXY` that enforces public-address egress and prevents access to private services. Approve only hosts that serve images intended for import. File uploads and paste work without configuring URL imports.

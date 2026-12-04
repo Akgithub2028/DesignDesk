@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 website capture
+
+- **IO-03 #63** discovers pages from approved public HTTPS sites. Editors can preview a viewport and import selected pages atomically. Supported static source remains editable. The offline renderer produces private PNG assets for larger snapshots. Scoped MCP edit connections can inspect a page without placing it.
+- **Verification** the HTTP fixture covers private-address rejection, link selection, a failed second page with no partial import, sanitization, and browser and MCP preview responses. A Chromium smoke with the network-disabled Docker worker decoded a 680 × 480 screenshot and imported only the selected fixture page. The Cloud instance lacks direct public DNS, so the smoke provided site HTML through a controlled fixture.
+- **Resume** OPS-02 #49 tracks render cache and durable local object handling. CLI-03 #56 tracks active browser-tab capture and packaging. CLI-04 #57 merged in PR #122 after both GitHub CI jobs passed.
+
 ## 4 December 2026 · M5 agent-client frame previews
 
 - **CLI-04 #57** adds `preview_frame` for normal canvas-scoped connections. Clients can request an inline PNG and open the intended frame through an authenticated editor link. Text-only clients receive usable metadata and the same destination.

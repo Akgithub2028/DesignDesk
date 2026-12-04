@@ -2,7 +2,7 @@ import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-m
 import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
 import { createAgentOAuth } from './agent-oauth.js'
 import { createDesignTasks } from './design-tasks.js'
-import { agentConnectionsPage, agentConsentPage, designSkillsPage, designTasksPage, modelAccountsPage } from './ui.js'
+import { agentConnectionsPage, agentConsentPage, designSkillsPage, designTasksPage, modelAccountsPage, websiteCapturePage } from './ui.js'
 import { editTaskSkill, taskSkills } from './task-context.js'
 import { createModelAccounts, modelProvider, providerKey } from './model-accounts.js'
 import { createModelProvider } from './model-provider.js'
@@ -10,6 +10,8 @@ import { createHostedDesignWorker } from './hosted-design-worker.js'
 import { getMedia, issueMediaTicket, listMedia, mediaExtension, mediaUploadLimit, removeMedia, renderMedia, saveMedia, setFrameMedia } from './frame-media.js'
 import { createAssetImporter } from './asset-import.js'
 import type { DownloadAsset } from './asset-import.js'
+import { createWebsiteCapture, websiteCaptureNotes, websiteViewport } from './website-capture.js'
+import type { DownloadWebsite } from './website-capture.js'
 import { editableSvg, placeImportedDesigns, selectedPdfPages } from './file-import.js'
 import { componentDesign, editComponents, readComponents } from './components.js'
 import { exportSystem, readSystem, updateSystem } from './design-system.js'
@@ -110,6 +112,7 @@ function html(response: ServerResponse, text: string, status = 200) {
 export function createApp(database: DatabaseSync, config: Config, options: {
   sendVerification?: SendVerificationMail, sendPasswordReset?: SendVerificationMail, sendEmailChange?: SendVerificationMail, now?: () => number, fetchIdentityProvider?: CustomFetch,
   shutdown?: AbortSignal, sendDigest?: SendDigest, downloadAsset?: DownloadAsset, fetchModelProvider?: typeof fetch,
+  downloadWebsite?: DownloadWebsite,
 } = {}) {
   const nativeAuth = createNativeAuth(database, options.now)
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
@@ -176,19 +179,29 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const canvases = createCanvases(database)
   const renderer = createRenderer(config.renderSpool, options.shutdown)
   const assetImporter = createAssetImporter(config.assetImportHosts, config.assetImportProxy, options.downloadAsset)
+  const website = createWebsiteCapture(config.websiteCaptureHosts, options.downloadWebsite)
   const imageLinks = createImageLinks(database, options.now)
   let recentPublicImage: { frame: string, revision: number, bytes: Buffer } | undefined
 
-  async function renderPng(response: ServerResponse, snapshot: { html: string, width: number, height: number }) {
+  async function renderPng(response: ServerResponse, snapshot: { html: string, width: number, height: number }, signal?: AbortSignal) {
     const cancelled = new AbortController()
     const abort = () => cancelled.abort()
     response.once('close', abort)
     try {
       if (response.destroyed) abort()
-      return await renderer.png(snapshot.html, snapshot.width, snapshot.height, cancelled.signal)
+      return await renderer.png(snapshot.html, snapshot.width, snapshot.height,
+        signal ? AbortSignal.any([signal, cancelled.signal]) : cancelled.signal)
     } finally {
       response.off('close', abort)
     }
+  }
+
+  function websitePreview(image: Buffer, url: string, design: { title: string, width: number, height: number }) {
+    if (image.length > 2 * 1024 * 1024) {
+      throw new RequestError(413, 'PREVIEW_SIZE', 'The page image is too large to preview. Import the page to inspect it.')
+    }
+    return { url, title: design.title, width: design.width, height: design.height,
+      notes: websiteCaptureNotes, png: image.toString('base64') }
   }
 
   function sendPng(response: ServerResponse, bytes: Buffer, revision: number, filename?: string) {
@@ -317,6 +330,24 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const message = await readBody(request, 160 * 1024)
       const result = await agentTools.message(requireCredential(), message, {
         origin: config.origin, version, reauthorize: requireCredential,
+        ...(website.enabled && renderer.enabled ? {
+          async inspectWebsite(url: string, recheck: () => void) {
+            const cancelled = new AbortController()
+            const abort = () => cancelled.abort()
+            response.once('close', abort)
+            try {
+              if (response.destroyed) abort()
+              const captured = await website.run(url, cancelled.signal)
+              recheck()
+              const design = captured.snapshot()
+              const png = await renderPng(response, design, cancelled.signal)
+              recheck()
+              return websitePreview(png, captured.url, design)
+            } finally {
+              response.off('close', abort)
+            }
+          },
+        } : {}),
         async render(canvas, design) {
           const media = renderMedia(database, canvas, design.media_document)
           const document = framePreview(design.source, design.fill, design.layer_document, undefined, media, true)
@@ -939,6 +970,76 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return api ? json(response, 201, { frames }) : redirect(response, '/canvas/' + id + '?page=' + page + '&frame=' + frames[0]!.id)
     }
 
+    const websiteCapture = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/website-capture$/.exec(path)
+    if (websiteCapture && post) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to capture a website.')
+      const id = websiteCapture[1]!, actor = account.id
+      const fields = await readBody(request, 48 * 1024)
+      const { page } = fields
+      function editor() {
+        if (accounts.find(token)?.id !== actor) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const canvas = canvases.get(actor, id)
+        if (canvas.role !== 'owner' && canvas.role !== 'edit') {
+          throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot capture websites.')
+        }
+        if (typeof page !== 'string' || !canvas.pages.some(item => item.id === page)) {
+          throw new RequestError(404, 'PAGE_UNAVAILABLE', 'This page is unavailable.')
+        }
+        return canvas
+      }
+      const canvas = editor()
+      if (!renderer.enabled) throw new RequestError(503, 'WEBSITE_CAPTURE_DISABLED', 'Website capture needs a configured renderer.')
+      const viewport = websiteViewport(fields.width, fields.height)
+      const operation = fields.inspect === undefined ? fields.operation : 'preview'
+      const selected = operation === 'preview' ? [fields.inspect ?? fields.target]
+        : api ? fields.urls : Object.entries(fields).filter(([key]) => /^site:\d{1,2}$/.test(key)).map(([, value]) => value)
+      if (operation !== 'discover' && (operation !== 'preview' && operation !== 'import' || !Array.isArray(selected) ||
+        selected.length < 1 || selected.length > 4 || new Set(selected).size !== selected.length ||
+        selected.some(value => typeof value !== 'string' || value.length > 2048))) {
+        throw new RequestError(422, 'WEBSITE_SELECTION', 'Select up to four distinct discovered pages.')
+      }
+      const cancelled = new AbortController()
+      const abort = () => cancelled.abort()
+      const signal = AbortSignal.any([cancelled.signal, AbortSignal.timeout(35_000), ...(options.shutdown ? [options.shutdown] : [])])
+      response.once('close', abort)
+      try {
+        if (response.destroyed) abort()
+        const discovery = await website.run(fields.url, signal)
+        editor()
+        const { links, url: seed } = discovery
+        const notes = websiteCaptureNotes
+        if (operation === 'discover') {
+          return api ? json(response, 200, { url: seed, links, notes })
+            : html(response, websiteCapturePage(account.name, canvas, String(page), seed, notes, viewport, { links }))
+        }
+        const selection = selected as string[]
+        if (!selection.every(url => links.some(link => link.url === url))) {
+          throw new RequestError(422, 'WEBSITE_SELECTION', 'A selected page is no longer listed. Find pages again and retry.')
+        }
+        const designs = []
+        for (const url of selection) {
+          const captured = url === seed ? discovery : await website.run(url, signal)
+          editor()
+          const { html: document, ...design } = captured.snapshot(viewport)
+          const image = await renderPng(response, { ...design, html: document }, signal)
+          editor()
+          if (signal.aborted) throw new RequestError(503, 'WEBSITE_CAPTURE_TIMEOUT', 'The capture timed out. Try fewer pages.')
+          if (operation === 'preview') {
+            const preview = websitePreview(image, url, design)
+            return api ? json(response, 200, preview)
+              : send(response, 200, 'text/html', websiteCapturePage(account.name, canvas, String(page), seed, notes, viewport, preview),
+                'same-origin', { inlineImages: true })
+          }
+          designs.push(design.source === undefined ? { ...design, image } : design)
+        }
+        const frames = placeImportedDesigns(database, editor(), String(page), actor, designs, 'image/png')
+        return api ? json(response, 201, { frames, notes })
+          : redirect(response, `/canvas/${id}?page=${page}&frame=${frames[0]!.id}`)
+      } finally {
+        response.off('close', abort)
+      }
+    }
+
     const mediaDownload = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/media\/([a-f0-9-]{36})$/.exec(path)
     if (mediaDownload && method === 'GET') {
       if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access canvas media.')
@@ -966,7 +1067,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         if (api) return json(response, 200, { media: entries })
         const frames = canvas.pages.flatMap(page => canvases.frames(account.id, id, page.id))
         return html(response, mediaPage(account.name, canvas, entries, frames.map(frame => canvases.frame(account.id, id, frame.id)),
-          assetImporter.enabled, renderer.enabled))
+          assetImporter.enabled, renderer.enabled, website.enabled && renderer.enabled))
       }
       const contentType = request.headers['content-type'] ?? ''
       if (contentType.startsWith('multipart/form-data;')) {

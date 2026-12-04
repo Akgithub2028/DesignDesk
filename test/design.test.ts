@@ -15,6 +15,7 @@ import { openDatabase } from '../src/database.js'
 import { createNotifications } from '../src/notifications.js'
 import { changeLayerDocument, frameLayers, layerBounds, layerOverlay } from '../src/layers.js'
 import { createApp } from '../src/server.js'
+import { RequestError } from '../src/http.js'
 
 test('typography preserves styled runs, graphemes and safe links across range and content edits', () => {
   let document = changeLayerDocument('[]', { operation: 'add', kind: 'text', text: 'ABCDEF😀' })
@@ -1674,6 +1675,123 @@ test('PNG and PDF exports preserve selected revisions, isolate layers and rechec
   const freshLink = (await expiring.json()).path
   clock += 7 * 24 * 60 * 60 * 1000
   assert.equal((await send(freshLink)).status, 404)
+})
+
+test('website capture imports only selected static pages and commits the batch atomically', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'designdesk-website-test-'))
+  const config = readConfig({ RENDER_SPOOL: directory, WEBSITE_CAPTURE_HOSTS: 'design.example.test' })
+  const database = openDatabase(':memory:')
+  const site = 'https://design.example.test'
+  const downloads: string[] = []
+  const server = createApp(database, config, { async downloadWebsite(url) {
+    downloads.push(url.href)
+    if (url.pathname === '/') return Buffer.from(`<title>Source site</title><main>
+      <a href="/chosen#top">Chosen page</a><a href="/omitted">Omitted page</a><a href="/redirect">Redirecting page</a>
+      <a href="https://127.0.0.1/private">Private page</a><a href="https://outside.example.test/">Outside page</a></main>`)
+    if (url.pathname === '/redirect') throw new RequestError(422, 'WEBSITE_SOURCE_UNAVAILABLE', 'The selected address must return HTML directly.')
+    assert.equal(url.pathname, '/chosen')
+    return Buffer.from(`<title>Chosen page</title><style>main { color: #234567 }</style><main onclick="alert(1)">
+      <h1>Authorized source</h1><a href="/omitted">Information</a>
+      <script>alert('active script')</script><form>Private form</form><img src="https://outside.example.test/tracker.png"></main>`)
+  } })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+    rmSync(directory, { force: true, recursive: true })
+  })
+  const send = (path: string, cookie: string, body?: object | URLSearchParams) => fetch(origin + path, {
+    method: body ? 'POST' : 'GET', redirect: 'manual', headers: {
+      origin, cookie, ...(body instanceof URLSearchParams ? {} : { 'content-type': 'application/json' }),
+    }, body: body instanceof URLSearchParams ? body : body ? JSON.stringify(body) : undefined,
+  })
+  const registration = await send('/register', '', {
+    email: 'capture-editor@example.test', name: 'Capture editor', password: 'Capture fixture passphrase',
+  })
+  const cookie = registration.headers.getSetCookie()[0]!.split(';')[0]!
+  const { canvas } = await (await send('/api/v1/canvas', cookie, { title: 'Capture fixture' })).json()
+  const canvasPath = '/api/v1/canvas/' + canvas.id
+  const route = canvasPath + '/website-capture'
+  const page = canvas.pages[0].id
+  const seed = site + '/'
+  const chosen = site + '/chosen'
+  const base = { page, url: seed }
+  assert.equal((await send(route, '', { ...base, operation: 'discover' })).status, 401)
+  assert.equal((await send(route, cookie, { ...base, url: 'https://127.0.0.1/', operation: 'discover' })).status, 422)
+  assert.equal(downloads.length, 0)
+  const discovery = await send(route, cookie, { ...base, operation: 'discover' })
+  assert.equal(discovery.status, 200)
+  assert.deepEqual((await discovery.json()).links.map((link: { url: string }) => link.url), [seed, chosen, site + '/omitted', site + '/redirect'])
+  assert.deepEqual(downloads, [seed])
+
+  const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
+  png.writeUInt32BE(1280, 16)
+  png.writeUInt32BE(720, 20)
+  async function renderSnapshot() {
+    for (let index = 0; index < 100; index++) {
+      const name = readdirSync(directory)[0]
+      if (name) {
+        const job = join(directory, name)
+        try {
+          renameSync(join(job, 'request.json'), join(job, 'claimed.json'))
+          const html = readFileSync(join(job, 'frame.html'), 'utf8')
+          assert.match(html, /Authorized source/)
+          assert.match(html, /<span>Information<\/span>/)
+          assert.match(html, /Content-Security-Policy/)
+          assert.doesNotMatch(html, /active script|onclick|Private form|tracker\.png/)
+          writeFileSync(join(job, 'result.png'), png)
+          return
+        } catch (failure) {
+          if ((failure as NodeJS.ErrnoException).code !== 'ENOENT') throw failure
+        }
+      }
+      await delay(20)
+    }
+    throw new Error('The app did not submit a website render')
+  }
+  assert.equal((await send(route, cookie, { ...base, operation: 'import', urls: [site + '/not-discovered'] })).status, 422)
+  const invalid = send(route, cookie, { ...base, operation: 'import', urls: [chosen, site + '/redirect'] })
+  await renderSnapshot()
+  const invalidResult = await invalid
+  assert.equal(invalidResult.status, 422)
+  assert.equal((await invalidResult.json()).error.code, 'WEBSITE_SOURCE_UNAVAILABLE')
+  assert.equal(database.prepare('SELECT count(*) AS n FROM frames').get()?.n, 0)
+
+  const inspect = send(route.replace('/api/v1', ''), cookie, new URLSearchParams({ page, url: seed, inspect: chosen }))
+  await renderSnapshot()
+  const preview = await inspect
+  assert.equal(preview.status, 200)
+  assert.match(preview.headers.get('content-security-policy') ?? '', /img-src 'self' data:/)
+  assert.equal(preview.headers.get('referrer-policy'), 'same-origin')
+  assert.match(await preview.text(), /data:image\/png;base64,[A-Za-z0-9+/]+[=]*"/)
+
+  const issued = await send(canvasPath + '/agent-connections', cookie, { action: 'issue', label: 'Site review', scope: 'edit' })
+  assert.equal(issued.status, 201)
+  const { token } = await issued.json()
+  const agentPreview = fetch(origin + '/api/v1/mcp', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'inspect_website', arguments: { url: chosen } } }),
+  })
+  await renderSnapshot()
+  const { result: inspected } = await (await agentPreview).json()
+  assert.equal(inspected.structuredContent.url, chosen)
+  assert.equal(inspected.content[1].mimeType, 'image/png')
+
+  const importing = send(route, cookie, { ...base, operation: 'import', urls: [chosen] })
+  await renderSnapshot()
+  const imported = await importing
+  assert.equal(imported.status, 201)
+  const { frames } = await imported.json()
+  assert.equal(frames.length, 1)
+  assert.equal(frames[0].title, 'Chosen page')
+  assert.match(String(database.prepare('SELECT source FROM frames').get()?.source), /Authorized source/)
+  assert.equal(downloads.includes(site + '/omitted'), false)
+  assert.deepEqual(readdirSync(directory), [])
 })
 
 test('asset ingestion sanitizes ticketed vectors and gates URL imports by host and live editor access', async t => {

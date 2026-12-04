@@ -1248,7 +1248,7 @@ export function agentConsentPage(name: string, client: string, request: { id: st
 }
 
 export function mediaPage(name: string, canvas: Canvas & { pages: Page[] }, media: ReturnType<typeof listMedia>,
-  frames: Frame[], importEnabled: boolean, pdfEnabled: boolean) {
+  frames: Frame[], importEnabled: boolean, pdfEnabled: boolean, websiteEnabled: boolean) {
   const path = '/canvas/' + canvas.id + '/media'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const options = (kind: 'font' | 'image', selected: string | null | undefined) => media.filter(item => item.kind === kind)
@@ -1263,6 +1263,15 @@ export function mediaPage(name: string, canvas: Canvas & { pages: Page[] }, medi
       ${pdfEnabled ? '<label>PDF page numbers<input name="pages" value="1" maxlength="20" aria-describedby="pdf-pages"></label><p id="pdf-pages">Separate up to four page numbers with commas. The import places them in that order as image frames.</p>'
         : '<p>PDF import requires the configured renderer.</p>'}
       <button>Import design</button>
+    </form>` : ''}
+    ${editable && websiteEnabled ? `<form class="canvas-access" method="post" action="/canvas/${canvas.id}/website-capture">
+      <h2>Import a website</h2>
+      <label>Destination page<select name="page" required>${canvas.pages.map(page =>
+        `<option value="${page.id}">${escape(page.title)}</option>`).join('')}</select></label>
+      <label>Approved website URL<input required type="url" name="url" maxlength="2048"></label>
+      <label>Viewport width<input required type="number" name="width" min="320" max="1600" value="1280"></label>
+      <label>Viewport height<input required type="number" name="height" min="240" max="1200" value="720"></label>
+      <button name="operation" value="discover">Find pages</button>
     </form>` : ''}
     ${editable ? `<form class="canvas-access" method="post" action="${path}" enctype="multipart/form-data" data-media-upload>
       <label>Asset name<input required name="name" maxlength="80"></label><label>Kind<select name="kind">
@@ -1294,6 +1303,28 @@ export function mediaPage(name: string, canvas: Canvas & { pages: Page[] }, medi
       <a href="/canvas/${canvas.id}/frames/${frame.id}/preview">Preview</a>
       <a href="/canvas/${canvas.id}/frames/${frame.id}/preview?export=1">Export HTML</a>
     </details>`}).join('') : ''}
+  </main>`)
+}
+
+export function websiteCapturePage(name: string, canvas: Canvas, page: string, seed: string, notes: string,
+  viewport: { width: number, height: number },
+  result: { links: { url: string, title: string }[] } | { url: string, title: string, png: string }) {
+  const path = `/canvas/${canvas.id}/website-capture`
+  const fields = `<input type="hidden" name="url" value="${escape(seed)}"><input type="hidden" name="page" value="${page}">
+    <input type="hidden" name="width" value="${viewport.width}"><input type="hidden" name="height" value="${viewport.height}">`
+  return shell('Website capture', name, `<main id="main" class="gallery">
+    <h1>Website capture</h1><a href="/canvas/${canvas.id}/media">Back to fonts and media</a><p>${escape(notes)}</p>
+    ${'links' in result ? `<form class="canvas-access" method="post" action="${path}">${fields}
+      <fieldset><legend>Select up to four pages from ${escape(new URL(seed).hostname)}</legend>
+        ${result.links.map((link, index) => `<div><label><input type="checkbox" name="site:${index}" value="${escape(link.url)}">
+          ${escape(link.title)} <small>${escape(new URL(link.url).pathname)}</small></label>
+          <button name="inspect" value="${escape(link.url)}">Preview ${escape(link.title)}</button></div>`).join('')}
+      </fieldset><button name="operation" value="import">Import selected pages</button>
+    </form>` : `<h2>${escape(result.title)}</h2><img class="website-capture-image" alt="Captured viewport for ${escape(result.title)}" src="data:image/png;base64,${result.png}">
+      <form class="canvas-access" method="post" action="${path}">${fields}<input type="hidden" name="site:0" value="${escape(result.url)}">
+        <button name="operation" value="import">Import this page</button>
+        <button name="operation" value="discover">Back to discovered pages</button>
+      </form>`}
   </main>`)
 }
 

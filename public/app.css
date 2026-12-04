@@ -202,6 +202,7 @@ aside h2 { padding: 1.5rem .65rem .35rem; font-size: .9rem; }
 }
 
 .gallery-preview { display: block; width: min(100%, 30rem); min-height: 12rem; border: 1px solid var(--line); margin-block: .65rem; }
+.website-capture-image { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); }
 :root[data-theme="dark"] {
   color-scheme: dark;
   color: #f1ebe3;
