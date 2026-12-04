@@ -25,6 +25,7 @@ import type { Canvas, CanvasMember, MemberRole, Page } from './canvases.js'
 import type { Workspace, WorkspaceInvite, WorkspaceMember } from './workspaces.js'
 import { webhookEvents } from './webhooks.js'
 import type { createWebhooks } from './webhooks.js'
+import type { previewStorybook, syncStorybook } from './storybook.js'
 
 function escape(value: string) {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
@@ -991,6 +992,7 @@ export function designSystemPage(name: string, canvas: Canvas & { pages: Page[] 
     <button name="operation" value="define">${component ? 'Save definition' : 'Create component'}</button>`
   return shell('Design system', name, `<main id="main" class="gallery"><h1>Design system</h1>
     <a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
+    ${editable ? `<a href="/canvas/${canvas.id}/storybook">Import Storybook components</a>` : ''}
     <section class="canvas-access" id="tokens"><h2>Tokens and themes</h2>
       <nav aria-label="Export tokens">${['css','json','tailwind','markdown'].map(format => `<a href="${path}/export?format=${format}">${format.toUpperCase()}</a>`).join('')}</nav>
       <ul>${system.tokens.map(token => `<li><details><summary>${escape(token.name)} · ${escape(token.value)}</summary>
@@ -1308,6 +1310,26 @@ export function mediaPage(name: string, canvas: Canvas & { pages: Page[] }, medi
       <a href="/canvas/${canvas.id}/frames/${frame.id}/preview">Preview</a>
       <a href="/canvas/${canvas.id}/frames/${frame.id}/preview?export=1">Export HTML</a>
     </details>`}).join('') : ''}
+  </main>`)
+}
+
+export function storybookPage(name: string, canvas: Canvas, notes: string, result?: { source: string } & (
+  { preview: string, stories: ReturnType<typeof previewStorybook> } | ReturnType<typeof syncStorybook>)) {
+  const path = `/canvas/${canvas.id}/storybook`
+  return shell('Storybook import', name, `<main id="main" class="gallery">
+    <h1>Storybook import</h1><a href="/canvas/${canvas.id}/design-system">Back to design system</a><p>${escape(notes)}</p>
+    <form class="canvas-access" method="post" action="${path}" enctype="multipart/form-data">
+      <label>Storybook capture package<input type="file" name="package" accept=".json,application/json" required></label><button>Preview package</button>
+    </form>
+    ${result ? `<section class="canvas-access"><h2>${escape(result.source)}</h2>${'preview' in result ?
+      `<form method="post" action="${path}"><input type="hidden" name="preview" value="${result.preview}">
+        <fieldset><legend>Select stories to import or synchronize</legend>${result.stories.map(story =>
+          `<label><input type="checkbox" name="story:${story.id}" value="${story.id}"${story.status === 'conflict' ? ' disabled' : ''}>
+            ${escape(story.title)} · ${escape(story.status)}${story.detail ? ` · ${escape(story.detail)}` : ''}</label>`).join('')}
+        </fieldset><button name="operation" value="sync">Sync selected stories</button></form>` :
+      `<ul>${result.stories.map(story => `<li>${escape(story.title)} · ${escape(story.status)}${story.detail ? ` · ${escape(story.detail)}` : ''}</li>`).join('')}
+        ${result.tokens.map(token => `<li>Token ${escape(token.name)} · ${escape(token.status)}</li>`).join('')}
+        ${result.fonts.map(font => `<li>Font ${escape(font.name)} · ${escape(font.status)}</li>`).join('')}</ul>`}</section>` : ''}
   </main>`)
 }
 

@@ -15,3 +15,11 @@ For clients supporting remote HTTP and OAuth, connect to `https://your-instance.
 For clients that use local stdio, configure a server entry that runs the Node 24 executable with the absolute path to `integrations/mcp-stdio.mjs` as its sole argument. Set `DESIGNDESK_URL` to the instance origin and provide `DESIGNDESK_AGENT_KEY` through the client's protected environment settings. Issue the key in **Agent connections**. The bridge relays MCP over HTTP with the key's existing scope. A view key cannot edit designs through either transport.
 
 Use `npm test` for permission and protocol fixtures. On a Chromium installation that permits unpacked extensions, install the Playwright browser with `npx --no-install playwright-core install --no-shell chromium` and run `node --test test/extension.browser.mjs` to verify loading and the disabled send action on an ineligible tab.
+
+## Storybook capture
+
+Run a Storybook build you are permitted to capture. Use `node integrations/storybook-capture.mjs --url http://127.0.0.1:6006 --list` to list stories from its index. Select the stories and save a local package with the same command, using one or more `--story STORY_ID` flags and `--out capture.json` instead of `--list`. Set `CHROMIUM_PATH` to a compatible browser executable or install Playwright Chromium first.
+
+For one story, use `--variant compact --args 'size:small'` to name a variant and set its Storybook arguments. Reuse the same source URL, story ID and variant name to synchronize that component later. The command captures static markup and common computed styling. It includes supported color and size custom properties and accepts up to two authorized WOFF2 files with `--font`. Fonts become canvas media for reuse. Interactive behavior, external assets and complex styling may differ from Storybook.
+
+In DesignDesk, choose **Import Storybook components** from **Design system**, upload the package, and select the stories to sync. Existing local components and tokens survive name collisions. A component edited locally since its last import appears as a conflict. Upload the new capture package to repeat the same workflow after revising a story.

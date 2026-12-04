@@ -5,6 +5,7 @@ import { changeFrame, createFrameWithLayers, getFrame } from './frames.js'
 import { frameLayers } from './layers.js'
 import type { Layer } from './layers.js'
 import { RequestError } from './http.js'
+import { writeTransaction } from './database.js'
 
 export type Fields = { title: string, source: string, fill: string, layers?: string }
 export type Component = Fields & { id: string, revision: number, deleted: boolean, parts: string[] }
@@ -93,8 +94,7 @@ export function saveComponents(database: DatabaseSync, canvas: string, catalog: 
 
 export function editComponents(database: DatabaseSync, canvas: Canvas, actor: string, fields: Record<string, unknown>) {
   if (canvas.role !== 'owner' && canvas.role !== 'edit') throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot edit components.')
-  database.exec('BEGIN IMMEDIATE')
-  try {
+  return writeTransaction(database, () => {
     const catalog = readComponents(database, canvas.id)
     if (fields.revision !== catalog.revision && fields.revision !== String(catalog.revision)) {
       throw new RequestError(409, 'STALE_COMPONENTS', 'Components changed. Reload before editing.')
@@ -152,12 +152,8 @@ export function editComponents(database: DatabaseSync, canvas: Canvas, actor: st
       }
     } else throw invalid('Choose a component operation.')
     saveComponents(database, canvas.id, catalog)
-    database.exec('COMMIT')
     return { ...catalog, frame }
-  } catch (error) {
-    database.exec('ROLLBACK')
-    throw error
-  }
+  })
 }
 
 

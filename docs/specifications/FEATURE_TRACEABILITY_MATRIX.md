@@ -51,7 +51,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 | [IO-03](FEATURE_INVENTORY.md#io-03-website-capture-and-discovery) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-03 | M (HTTP fixture and browser capture with offline renderer) |
 | [IO-04](FEATURE_INVENTORY.md#io-04-live-app-design-sync) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-04 | M (scoped capture, conflict preservation and prototype playback) |
 | [IO-05](FEATURE_INVENTORY.md#io-05-repository-assisted-design-import) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-05 | C13 (app grant) |
-| [IO-06](FEATURE_INVENTORY.md#io-06-storybook-import-and-resynchronization) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-06 | C12 |
+| [IO-06](FEATURE_INVENTORY.md#io-06-storybook-import-and-resynchronization) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-06 | C12; M (local Storybook capture and conflict-safe resync) |
 | [IO-07](FEATURE_INVENTORY.md#io-07-image-pdf-and-source-export) | P1 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-10, WF-11 | AC-IO-07 | C14, M |
 | [IO-08](FEATURE_INVENTORY.md#io-08-hosted-specialist-design-file-bridges) | P3 / H | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | Outside scope | AC-IO-08 | Reported |
 | [IO-09](FEATURE_INVENTORY.md#io-09-repository-working-cards-and-authorized-source-context) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-09 | Static |

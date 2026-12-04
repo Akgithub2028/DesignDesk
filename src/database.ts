@@ -612,7 +612,29 @@ const migrations = [
   ${enqueueWebhook('webhook_frame_added', 'INSERT ON frames', 'frame.created')}
   ${enqueueWebhook('webhook_task_completed', 'UPDATE OF state ON design_tasks', 'task.completed', "WHEN OLD.state <> NEW.state AND NEW.state = 'completed'", true)}
   ${enqueueWebhook('webhook_task_failed', 'UPDATE OF state ON design_tasks', 'task.failed', "WHEN OLD.state <> NEW.state AND NEW.state = 'failed'", true)}`,
+  `CREATE TABLE storybook_components (
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    story TEXT NOT NULL,
+    component TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    digest TEXT NOT NULL,
+    PRIMARY KEY (canvas_id, source, story)
+  ) STRICT;`,
 ]
+
+export function writeTransaction<T>(database: DatabaseSync, work: () => T) {
+  const nested = database.isTransaction
+  database.exec(nested ? 'SAVEPOINT design_write' : 'BEGIN IMMEDIATE')
+  try {
+    const result = work()
+    database.exec(nested ? 'RELEASE design_write' : 'COMMIT')
+    return result
+  } catch (failure) {
+    database.exec(nested ? 'ROLLBACK TO design_write; RELEASE design_write' : 'ROLLBACK')
+    throw failure
+  }
+}
 
 export function openDatabase(path: string) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
