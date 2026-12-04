@@ -64,8 +64,9 @@ export function createHostedDesignWorker(database: DatabaseSync, tasks: ReturnTy
         if (!(error instanceof RequestError) || error.code !== 'MODEL_PROVIDER_UNAVAILABLE' || cancellation.aborted) throw error
       }
       if (cancellation.aborted) throw new RequestError(409, 'MODEL_RUN_CANCELLED', 'The model run lost its active authorization.')
-      const images = task.attachments.map(asset =>
-        Buffer.from(tasks.readAttachment(worker, { ...lease, asset }).bytes).toString('base64'))
+      const attachments = task.attachments.map(asset => tasks.readAttachment(worker, { ...lease, asset }))
+      const images = attachments.map(asset => Buffer.from(asset.bytes).toString('base64'))
+      const imageDescriptions = attachments.flatMap((asset, index) => asset.description ? [{ image: index + 1, description: asset.description }] : [])
       let handoffs: string[] = []
       let context = task.context
       for (const [step, specialist] of task.pipeline.entries()) {
@@ -76,6 +77,7 @@ export function createHostedDesignWorker(database: DatabaseSync, tasks: ReturnTy
         const feedback = 'feedback' in claimed && Array.isArray(claimed.feedback) ? claimed.feedback : []
         const input = JSON.stringify({ brief: task.brief, drafts: task.drafts, specialist, context, handoffs,
           guidance: task.guidance, suggestGuidance: task.suggestGuidance, feedback,
+          ...(imageDescriptions.length ? { imageDescriptions } : {}),
           responseContract: feedback.length ? 'Include answers as an array of {"id":"feedback ID","message":"user-facing answer"}.' : undefined })
         if (Buffer.byteLength(input) > 64 * 1024) {
           throw new RequestError(422, 'MODEL_CONTEXT_LIMIT', 'Choose fewer references or shorten the guide for this model run.')

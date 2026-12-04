@@ -742,6 +742,22 @@ const migrations = [
     FOREIGN KEY (organization_id, session_id) REFERENCES linear_delegations(organization_id, session_id) ON DELETE CASCADE
   ) STRICT;
   CREATE INDEX linear_activity_due ON linear_activities(state, next_at);`,
+  `CREATE TABLE canvas_image_descriptions (
+    asset_id TEXT PRIMARY KEY REFERENCES canvas_media(id) ON DELETE CASCADE,
+    description TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE canvas_image_requests (
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    requester_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    signature TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('pending', 'available', 'retryable')),
+    output TEXT,
+    PRIMARY KEY(canvas_id, requester_id, id)
+  ) STRICT;
+  CREATE INDEX canvas_image_request_time ON canvas_image_requests(canvas_id, created_at);
+  CREATE INDEX canvas_image_request_expiry ON canvas_image_requests(created_at);`,
 ]
 
 export function writeTransaction<T>(database: DatabaseSync, work: () => T) {

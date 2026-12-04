@@ -4,6 +4,7 @@ import type { taskSkills } from './task-context.js'
 import { modelProviders } from './model-accounts.js'
 import type { createModelAccounts } from './model-accounts.js'
 import type { createIntegrations } from './integrations.js'
+import type { createImageTools } from './image-tools.js'
 import type { createLinearDelegation } from './linear-delegation.js'
 import type { createRepositoryImport } from './repository-import.js'
 import type { createDesignTasks } from './design-tasks.js'
@@ -1177,7 +1178,7 @@ export function modelAccountsPage(name: string, settings: ReturnType<ReturnType<
       ${account.revoked_at === null ? `<form method="post" action="${path}">
         <input type="hidden" name="connection" value="${account.id}">
         <input type="hidden" name="revision" value="${account.revision}">
-        ${settings.enabled ? `<label>Model<select name="model">${account.models.map(model =>
+        ${settings.enabled && account.models.length ? `<label>Model<select name="model">${account.models.map(model =>
           `<option value="${escape(model)}">${escape(model)}</option>`).join('')}</select></label>
         <button name="action" value="default">Set hosted default</button>` : ''}
         <button name="action" value="disconnect">Disconnect</button>
@@ -1298,13 +1299,14 @@ export function agentConsentPage(name: string, client: string, request: { id: st
 }
 
 export function mediaPage(name: string, canvas: Canvas & { pages: Page[] }, media: ReturnType<typeof listMedia>,
-  frames: Frame[], importEnabled: boolean, pdfEnabled: boolean, websiteEnabled: boolean) {
+  frames: Frame[], importEnabled: boolean, pdfEnabled: boolean, websiteEnabled: boolean, imageToolsEnabled: boolean) {
   const path = '/canvas/' + canvas.id + '/media'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const options = (kind: 'font' | 'image', selected: string | null | undefined) => media.filter(item => item.kind === kind)
     .map(item => `<option value="${item.id}"${selected === item.id ? ' selected' : ''}>${escape(item.name)}</option>`).join('')
   return shell('Fonts and media', name, `<main id="main" class="gallery">
     <h1>Fonts and media</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
+    ${editable && imageToolsEnabled ? `<a href="/canvas/${canvas.id}/image-tools">Image tools</a>` : ''}
     ${editable ? `<form class="canvas-access" method="post" action="/canvas/${canvas.id}/import" enctype="multipart/form-data" data-design-import>
       <h2>Import as frames</h2>
       <label>Destination page<select name="page" required>${canvas.pages.map(page =>
@@ -1353,6 +1355,40 @@ export function mediaPage(name: string, canvas: Canvas & { pages: Page[] }, medi
       <a href="/canvas/${canvas.id}/frames/${frame.id}/preview">Preview</a>
       <a href="/canvas/${canvas.id}/frames/${frame.id}/preview?export=1">Export HTML</a>
     </details>`}).join('') : ''}
+  </main>`)
+}
+
+export function imageToolsPage(name: string, canvas: Canvas, media: ReturnType<typeof listMedia>,
+  tools: ReturnType<ReturnType<typeof createImageTools>['settings']>, matches?: { id: string, name: string, tags: string }[], query = '') {
+  const path = '/canvas/' + canvas.id + '/image-tools'
+  const pngs = media.filter(item => item.mime === 'image/png' && item.size <= 3 * 1024 * 1024)
+  const models = (capability: 'models' | 'imageModels') => tools.accounts.flatMap(account => account[capability].map(model =>
+    `<option value="${escape(account.id + ':' + model)}">${escape(account.label + ' · ' + model)}</option>`)).join('')
+  const selection = (items: string) => `<label>Model account<select name="selection" required><option value="">Choose a model</option>${items}</select></label>`
+  const descriptionModels = models('models'), generationModels = models('imageModels')
+  return shell('Image tools', name, `<main class="gallery" id="main"><h1>Image tools</h1>
+    <a href="/canvas/${canvas.id}/media">Back to fonts and media</a>
+    ${tools.enabled ? `<section class="canvas-access"><h2>Icon catalog</h2><form method="post" action="${path}">
+      <label>Search icons <input name="query" maxlength="100" value="${escape(query)}"></label>
+      <button name="action" value="search">Search</button></form>
+      ${matches?.length ? `<ul>${matches.map(icon => `<li><form method="post" action="${path}">
+        <input type="hidden" name="icon" value="${escape(icon.id)}"><button name="action" value="import">Import ${escape(icon.name)}</button>
+        <span>${escape(icon.tags)}</span></form></li>`).join('')}</ul>` : matches ? '<p>No icons matched.</p>' : ''}
+    </section>
+    ${descriptionModels || generationModels ? `<p>${tools.remaining} provider requests available for this canvas.</p>` : '<p><a href="/account/models">Connect a model account</a> to describe or generate images.</p>'}
+    ${descriptionModels && pngs.length ? `<form class="canvas-access" method="post" action="${path}"><h2>Describe an image</h2>
+      <input type="hidden" name="requestId" value="${randomUUID()}">
+      <label>Canvas image <select name="asset" required>${pngs.map(asset => `<option value="${asset.id}">${escape(asset.name)}</option>`).join('')}</select></label>
+      ${selection(descriptionModels)}<label><input type="checkbox" name="consent" required>Send this image to the selected model provider. Provider charges may apply.</label>
+      <button name="action" value="describe">Describe image</button></form>` : ''}
+    ${generationModels ? `<form class="canvas-access" method="post" action="${path}"><h2>Generate an image</h2>
+      <input type="hidden" name="requestId" value="${randomUUID()}"><label>Asset name <input name="name" maxlength="80" required></label>
+      <label>Image prompt <textarea name="prompt" maxlength="2000" required></textarea></label>
+      <label>Size <select name="size"><option>1024x1024</option><option>1024x1536</option><option>1536x1024</option></select></label>
+      ${selection(generationModels)}<label><input type="checkbox" name="consent" required>Send this prompt to the selected model provider. Provider charges may apply.</label>
+      <button name="action" value="generate">Generate image</button></form>` : ''}` : '<p>Image tools are disabled on this instance.</p>'}
+    ${Object.keys(tools.descriptions).length ? `<section class="canvas-access"><h2>Image descriptions</h2><dl>${media.filter(asset => tools.descriptions[asset.id])
+      .map(asset => `<dt>${escape(asset.name)}</dt><dd>${escape(tools.descriptions[asset.id] ?? '')}</dd>`).join('')}</dl></section>` : ''}
   </main>`)
 }
 

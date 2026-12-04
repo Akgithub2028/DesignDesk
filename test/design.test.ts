@@ -2666,3 +2666,124 @@ test('hosted model accounts isolate encrypted credentials, route explicit usage,
   assert.equal(redirected.state, 'queued')
   assert.equal(redirected.model_id, null)
 })
+
+test('canvas image tools enforce consent, capabilities, replay and quotas and keep descriptions lease-scoped', { timeout: 15_000 }, async t => {
+  const key = 'fixture-image-model-key'
+  const config = readConfig({ IMAGE_TOOLS_ENABLED: 'true',
+    MODEL_KEYRING: JSON.stringify({ active: 'fixture', keys: { fixture: 'f'.repeat(64) } }) })
+  const database = openDatabase(':memory:')
+  const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
+  let describes = 0, generations = 0
+  let entered: (() => void) | undefined
+  let release: Promise<void> | undefined
+  const fetchModelProvider: typeof fetch = async (input, options) => {
+    const url = new URL(String(input))
+    assert.equal(url.origin, 'https://api.openai.com')
+    assert.equal(options?.redirect, 'error')
+    assert.equal(new Headers(options?.headers).get('authorization'), 'Bearer ' + key)
+    if (url.pathname === '/v1/models') return Response.json({ data: [{ id: 'gpt-image-1' }, { id: 'gpt-4.1-mini' }] })
+    const body = JSON.parse(String(options?.body))
+    if (url.pathname === '/v1/images/generations') {
+      generations++
+      assert.deepEqual(body, { model: 'gpt-image-1', prompt: 'A soft background', size: '1024x1024',
+        n: 1, quality: 'low', output_format: 'png' })
+      return Response.json({ data: [{ b64_json: png.toString('base64') }] })
+    }
+    assert.equal(url.pathname, '/v1/chat/completions')
+    assert.equal(body.model, 'gpt-4.1-mini')
+    assert.equal(body.messages[0].content[1].image_url.url, 'data:image/png;base64,' + png.toString('base64'))
+    describes++
+    entered?.()
+    await release
+    return Response.json({ choices: [{ message: { content: 'A transparent background with a compact layout.' } }] })
+  }
+  async function listen(settings: typeof config) {
+    const server = createApp(database, settings, { fetchModelProvider })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    settings.origin = new URL('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+    t.after(async () => {
+      server.closeAllConnections()
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    })
+    const origin = settings.origin.origin
+    return { origin, request: (path: string, cookie: string, body?: object) => fetch(origin + path, {
+      method: body ? 'POST' : 'GET', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    }) }
+  }
+  const { origin, request } = await listen(config)
+  async function register(name: string) {
+    const response = await request('/register', '', { email: name + '@example.test', name, password: 'Image fixture passphrase' })
+    assert.equal(response.status, 303)
+    return response.headers.getSetCookie()[0]!.split(';')[0]!
+  }
+  const owner = await register('image-owner'), outsider = await register('image-outsider')
+  const { canvas } = await (await request('/api/v1/canvas', owner, { title: 'Image tools' })).json()
+  const base = '/api/v1/canvas/' + canvas.id, route = base + '/image-tools'
+  const disabled = await listen({ ...config, imageTools: false })
+  try {
+    assert.equal((await disabled.request(route, owner, { action: 'search', query: 'navigation' })).status, 503)
+    assert.equal((await disabled.request(base + '/media', owner)).status, 200)
+    const search = await request(route, owner, { action: 'search', query: 'navigation' })
+    assert.deepEqual((await search.json()).icons.map((icon: { id: string }) => icon.id), ['arrow', 'menu'])
+    const imported = await request(route, owner, { action: 'import', icon: 'arrow' })
+    assert.equal(imported.status, 200)
+    assert.ok((await imported.json()).id)
+    assert.equal((await request(route, outsider, { action: 'search', query: 'navigation' })).status, 404)
+    const connected = await request('/api/v1/model-accounts', owner, { action: 'connect', provider: 'openai', label: 'Photos', key })
+    assert.equal(connected.status, 201)
+    const connection = (await connected.json()).id
+    const generate = { action: 'generate', requestId: randomUUID(), model: 'gpt-image-1', connection,
+      consent: true, name: 'Generated background', prompt: 'A soft background', size: '1024x1024' }
+    assert.equal((await request(route, owner, { ...generate, consent: false })).status, 422)
+    assert.equal((await request(route, owner, { ...generate, model: 'gpt-4.1-mini' })).status, 422)
+    assert.equal(generations, 0)
+    const generated = await request(route, owner, generate)
+    assert.equal(generated.status, 200)
+    const { result: { id: asset } } = await generated.json()
+    assert.ok(asset)
+    assert.equal((await (await request(route, owner, generate)).json()).result.id, asset)
+    assert.equal((await request(route, owner, { ...generate, prompt: 'Different request' })).status, 409)
+    assert.equal(generations, 1)
+    const description = { action: 'describe', requestId: randomUUID(), model: 'gpt-4.1-mini', connection, consent: true, asset }
+    assert.equal((await request(route, owner, { ...description, model: 'gpt-image-1' })).status, 422)
+    const inFlight = new Promise<void>(resolve => { entered = resolve })
+    let resume!: () => void
+    release = new Promise(resolve => { resume = resolve })
+    const first = request(route, owner, description)
+    await inFlight
+    assert.equal((await request(route, owner, description)).status, 202)
+    assert.equal((await request(route, owner, { ...description, requestId: randomUUID() })).status, 429)
+    resume()
+    assert.equal((await first).status, 200)
+    const summary = 'A transparent background with a compact layout.'
+    assert.equal((await (await request(route, owner)).json()).descriptions[asset], summary)
+    assert.equal((await (await request(route, owner, { action: 'status', requestId: description.requestId })).json()).result.description, summary)
+    for (let attempt = 0; attempt < 6; attempt++) {
+      assert.equal((await request(route, owner, { ...description, requestId: randomUUID() })).status, 200)
+    }
+    assert.equal((await request(route, owner, { ...description, requestId: randomUUID() })).status, 429)
+    assert.equal(describes, 7)
+    const task = await request(base + '/design-tasks', owner, { action: 'queue', page: canvas.pages[0].id,
+      drafts: 1, brief: 'Reference this image', attachments: [asset] })
+    assert.equal(task.status, 201)
+    const worker = await request(base + '/agent-connections', owner, { action: 'issue', label: 'Image fixture worker', scope: 'edit', allowTasks: true })
+    assert.equal(worker.status, 201)
+    const token = (await worker.json()).token
+    async function tool(name: string, args: object) {
+      const response = await fetch(origin + '/api/v1/mcp', { method: 'POST', headers: {
+        authorization: 'Bearer ' + token, 'content-type': 'application/json',
+      }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })
+      assert.equal(response.status, 200)
+      return (await response.json()).result
+    }
+    const claim = (await tool('claim_design_task', {})).structuredContent.task
+    const metadata = await tool('read_task_attachment', { task: claim.id, lease: claim.lease, asset })
+    assert.deepEqual(metadata.structuredContent, { description: summary, untrusted: true })
+    assert.equal((await tool('read_task_attachment', { task: claim.id, lease: randomUUID(), asset })).isError, true)
+    assert.equal(generations, 1)
+  } finally {
+    t.after(() => database.close())
+  }
+})

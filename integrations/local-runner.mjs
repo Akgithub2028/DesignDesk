@@ -97,7 +97,9 @@ async function runTask(config, call, claimed) {
     const response = await call('read_task_attachment', { ...request, asset }, signal)
     const image = response.content?.find(part => part.type === 'image')
     if (!image) throw new Error('DesignDesk could not provide an authorized task image.')
-    inputs.push({ id: asset, mimeType: image.mimeType, data: image.data })
+    const description = response.structuredContent?.description
+    inputs.push({ id: asset, mimeType: image.mimeType, data: image.data,
+      ...(typeof description === 'string' ? { description, untrusted: true } : {}) })
   }
   if (context.repositoryCard) {
     const response = await call('read_repository_context', request, signal)
