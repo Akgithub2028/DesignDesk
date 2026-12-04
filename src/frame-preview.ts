@@ -1,7 +1,9 @@
 import type { PreviewMedia } from './frame-media.js'
 import { layerOverlay } from './layers.js'
-import { parseFragment } from 'parse5'
+import { parseFragment, serializeOuter } from 'parse5'
 import type { DefaultTreeAdapterTypes } from 'parse5'
+import { normalizeVector } from './vector-media.js'
+import { RequestError } from './http.js'
 
 const htmlNamespace = 'http://www.w3.org/1999/xhtml'
 const allowed = new Set([
@@ -20,6 +22,14 @@ function escape(value: string) {
 function render(node: DefaultTreeAdapterTypes.ChildNode, depth: number): string {
   if (depth > 40) return ''
   if ('value' in node) return escape(node.value)
+  if ('tagName' in node && node.tagName === 'svg' && node.namespaceURI === 'http://www.w3.org/2000/svg') {
+    try {
+      return normalizeVector(Buffer.from(serializeOuter(node))).bytes.toString()
+    } catch (error) {
+      if (error instanceof RequestError) return ''
+      throw error
+    }
+  }
   if (!('tagName' in node) || node.namespaceURI !== htmlNamespace || !allowed.has(node.tagName)) return ''
   if (node.tagName === 'style') {
     const css = node.childNodes.map(child => 'value' in child ? child.value : '').join('').replaceAll('<', '\\3c ')

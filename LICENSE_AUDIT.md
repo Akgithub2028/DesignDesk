@@ -29,3 +29,5 @@ parse5 8.1.1 declares MIT and its resolved entities 9.0.0 dependency declares BS
 ## Production packaging
 
 Caddy v2.11.9 declares Apache-2.0. The production stack uses digest-pinned official Caddy and Node base images and builds the application with its locked production dependencies. Docker Engine and Compose are operator tooling. Review image packages and notices before redistributing built images.
+
+The optional renderer installs Debian's Poppler utilities and invokes `pdfinfo` and `pdftocairo` as separate executables in its network-disabled container. Poppler is GPL-licensed. The application exchanges input PDFs and output PNGs with the executables and uses no Poppler library bindings. Preserve the package copyright and license files, and satisfy the applicable source-distribution requirements if distributing the renderer image.

@@ -1119,13 +1119,23 @@ export function agentConsentPage(name: string, client: string, request: { id: st
   </main>`)
 }
 
-export function mediaPage(name: string, canvas: Canvas, media: ReturnType<typeof listMedia>, frames: Frame[], importEnabled: boolean) {
+export function mediaPage(name: string, canvas: Canvas & { pages: Page[] }, media: ReturnType<typeof listMedia>,
+  frames: Frame[], importEnabled: boolean, pdfEnabled: boolean) {
   const path = '/canvas/' + canvas.id + '/media'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const options = (kind: 'font' | 'image', selected: string | null | undefined) => media.filter(item => item.kind === kind)
     .map(item => `<option value="${item.id}"${selected === item.id ? ' selected' : ''}>${escape(item.name)}</option>`).join('')
   return shell('Fonts and media', name, `<main id="main" class="gallery">
     <h1>Fonts and media</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
+    ${editable ? `<form class="canvas-access" method="post" action="/canvas/${canvas.id}/import" enctype="multipart/form-data" data-design-import>
+      <h2>Import as frames</h2>
+      <label>Destination page<select name="page" required>${canvas.pages.map(page =>
+        `<option value="${page.id}">${escape(page.title)}</option>`).join('')}</select></label>
+      <label>Design file<input name="file" type="file" accept="${pdfEnabled ? '.svg,.pdf' : '.svg'}" required></label>
+      ${pdfEnabled ? '<label>PDF page numbers<input name="pages" value="1" maxlength="20" aria-describedby="pdf-pages"></label><p id="pdf-pages">Separate up to four page numbers with commas. The import places them in that order as image frames.</p>'
+        : '<p>PDF import requires the configured renderer.</p>'}
+      <button>Import design</button>
+    </form>` : ''}
     ${editable ? `<form class="canvas-access" method="post" action="${path}" enctype="multipart/form-data" data-media-upload>
       <label>Asset name<input required name="name" maxlength="80"></label><label>Kind<select name="kind">
         <option value="font">WOFF2 font</option><option value="image">PNG or SVG image</option></select></label>

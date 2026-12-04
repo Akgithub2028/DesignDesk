@@ -117,6 +117,8 @@ The worker runs in its own read-only, resource-limited container with networking
 
 PNG export becomes available in the selected frame's review panel. Use **Export frames as PDF** in the editor's frame list to combine the selected page's frames. Browsers and API clients receive private attachments. If the worker is stopped or unavailable, ordinary editing and HTML export remain usable.
 
+Rebuild the renderer image after upgrading to enable PDF import. **Fonts and media → Import as frames** supports static SVG without the worker. With the worker, an editor can place up to four pages from an unencrypted PDF of at most 5 MiB and 100 pages. The worker uses the Debian Poppler tools offline and caps each page at 1536 pixels along its long edge. The frames retain static page images. Interactive PDF content and editable PDF text are unavailable.
+
 Canvas owners can separately share a live frame image using an expiring URL. Keep `/frame-image/*` out of access logs that retain request paths and avoid intermediate caches for these URLs. The bundled Caddy configuration discards request fields from its logs.
 
 ## Optional asset URL imports
