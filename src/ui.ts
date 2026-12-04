@@ -6,7 +6,7 @@ import type { listMedia } from './frame-media.js'
 import type { readComponents } from './components.js'
 import type { readSystem } from './design-system.js'
 import type { listLibraries } from './libraries.js'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { appearance, t } from './experience.js'
 import { frameLayers, layerBounds, layerOverlay, layerSelectionBounds } from './layers.js'
 import { designRevision } from './live-canvas.js'
@@ -1070,11 +1070,15 @@ export function agentConnectionsPage(name: string, canvas: Canvas,
 }
 
 export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] },
-  tasks: ReturnType<ReturnType<typeof createDesignTasks>['list']>, media: ReturnType<typeof listMedia>) {
+  tasks: ReturnType<ReturnType<typeof createDesignTasks>['list']>,
+  shared: ReturnType<ReturnType<typeof createDesignTasks>['sharedProgress']>, media: ReturnType<typeof listMedia>) {
   const path = '/canvas/' + canvas.id + '/design-tasks'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const images = media.filter(item => item.kind === 'image')
   const statuses: Record<string, string> = { queued: 'Queued', running: 'Running', completed: 'Completed', failed: 'Failed', stopped: 'Stopped' }
+  const preview = (id: string, saved: { attempt: number, slot: number, sequence: number, title: string }) =>
+    `<iframe sandbox loading="lazy" title="Preview of ${escape(saved.title)}"
+      src="${path}/${id}/preview?attempt=${saved.attempt}&amp;slot=${saved.slot}&amp;sequence=${saved.sequence}"></iframe>`
   return shell('Design tasks', name, `<main id="main" class="gallery">
     <h1>Design tasks</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
     ${editable ? `<p>Queued tasks run when an authorized agent claims them. <a href="/canvas/${canvas.id}/agent-connections">Manage agent access</a>.</p>
@@ -1086,22 +1090,47 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
         <label>Specialist<select name="specialist">${[...taskSpecialists].map(([value, label]) =>
           `<option value="${value}">${label}</option>`).join('')}</select></label>
         <label><input type="checkbox" name="includeGuidance"> Include this canvas’s design guidance</label>
+        <label><input type="checkbox" name="shareProgress"> Let signed-in canvas collaborators preview drafts while the task runs</label>
         ${images.length ? `<fieldset><legend>Reference images</legend><p>Select up to three images totaling 3 MiB.</p>
           ${images.map(image => `<label><input type="checkbox" name="image:${image.id}"> ${escape(image.name)}</label>`).join('')}</fieldset>` : ''}
         <button name="action" value="queue">Queue task</button>
       </form>` : ''}
-    ${tasks.length ? `<ul>${tasks.map(task => {
+    <section data-shared-progress data-shared-key="${createHash('sha256').update(JSON.stringify(shared)).digest('base64url')}">
+      ${shared.length ? `<h2>Shared drafts in progress</h2><ul>${shared.map(saved =>
+        `<li><p>${escape(saved.title)} · ${saved.stage}</p>${preview(saved.id, saved)}</li>`).join('')}</ul>` : ''}
+    </section>
+    ${tasks.length ? `<ul data-task-list>${tasks.map(task => {
       const pending = task.state === 'queued' || task.state === 'running'
       const retryable = task.state === 'failed' || task.state === 'stopped'
       const frames = task.output ? JSON.parse(task.output) as string[] : []
       const attachments = JSON.parse(task.attachments) as string[]
-      return `<li><p>${escape(task.brief)}</p><p>${statuses[task.state]} · ${taskSpecialists.get(task.specialist) ?? 'General design'}${task.failure ? ' · ' + escape(task.failure) : ''}</p>
+      const key = createHash('sha256').update(JSON.stringify(task)).digest('base64url')
+      return `<li data-task="${task.id}" data-task-key="${key}"${pending ? ' data-task-pending' : ''}>
+        <p>${escape(task.brief)}</p><p role="status">${statuses[task.state]} · ${taskSpecialists.get(task.specialist) ?? 'General design'}${task.failure ? ' · ' + escape(task.failure) : ''}</p>
         ${attachments.length ? `<p>References: ${attachments.map(id => escape(images.find(image => image.id === id)?.name ?? 'Unavailable image')).join(', ')}</p>` : ''}
         ${frames.map((id, index) => `<a href="/canvas/${canvas.id}?page=${task.page_id}&amp;frame=${id}">Open draft ${index + 1}</a>`).join(' ')}
+        ${task.checkpoints.filter(saved => task.state !== 'completed' || saved.recovered_frame).map(saved => `<section>
+          <h2>${escape(saved.title)}</h2><p>Attempt ${saved.attempt} · Draft ${saved.slot} · ${saved.stage}</p>
+          ${preview(task.id, saved)}
+          ${saved.recovered_frame ? `<a href="/canvas/${canvas.id}?frame=${saved.recovered_frame}">Open recovered draft</a>`
+            : editable && retryable ? `<form method="post" action="${path}">
+              <input type="hidden" name="task" value="${task.id}"><input type="hidden" name="attempt" value="${saved.attempt}">
+              <input type="hidden" name="slot" value="${saved.slot}"><button name="action" value="recover">Save draft to page</button>
+            </form>` : ''}
+        </section>`).join('')}
+        ${task.feedback.length ? `<ul>${task.feedback.map(feedback => `<li><p>${escape(feedback.body)}</p>
+          <p>${feedback.answer ? escape(feedback.answer) : 'Awaiting a worker response'}</p></li>`).join('')}</ul>` : ''}
+        ${editable && task.feedback.length < 20 ? `<form method="post" action="${path}">
+          <input type="hidden" name="task" value="${task.id}"><input type="hidden" name="feedback" value="${randomUUID()}">
+          <label>Feedback<textarea name="message" required maxlength="2000"></textarea></label>
+          <button name="action" value="feedback">${pending ? 'Send feedback' : 'Queue follow-up'}</button>
+        </form>` : ''}
         ${editable && (pending || retryable) ? `<form method="post" action="${path}">
           <input type="hidden" name="task" value="${task.id}"><button name="action" value="${pending ? 'stop' : 'retry'}">${pending ? 'Stop task' : 'Retry task'}</button>
+          ${pending ? `<button name="action" value="${task.share_progress ? 'hide-progress' : 'share-progress'}">${task.share_progress ? 'Make preview private' : 'Share preview with collaborators'}</button>` : ''}
         </form>` : ''}</li>`
     }).join('')}</ul>` : '<p>No tasks yet.</p>'}
+    <script src="/assets/design-tasks.js" defer></script>
   </main>`)
 }
 

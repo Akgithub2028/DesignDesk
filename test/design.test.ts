@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -1159,6 +1159,20 @@ test('design task workers cannot double-claim or commit drafts after the request
   assert.equal((await call(workers[winner]!, 'read_task_attachment', { ...reference, asset: otherAsset })).code, 'TASK_ATTACHMENT_UNAVAILABLE')
   const complete = { task: first, lease: claimed.lease, designs: [design] }
   assert.equal((await call(workers[1 - winner]!, tool.complete, complete)).code, 'DESIGN_TASK_STALE')
+  const feedback = { action: 'feedback', task: first, feedback: randomUUID(), message: 'Preserve the clear empty state.' }
+  assert.equal((await send(taskPath, collaborator, feedback)).status, 404)
+  const submitted = await Promise.all([send(taskPath, owner, feedback), send(taskPath, owner, feedback)])
+  assert.deepEqual(submitted.map(response => response.status), [200, 200])
+  assert.equal((await call(workers[winner]!, tool.complete, complete)).code, 'DESIGN_FEEDBACK_PENDING')
+  const feedbackLease = { task: first, lease: claimed.lease }
+  const answer = { ...feedbackLease, feedback: feedback.feedback, message: 'I kept the empty state visible.' }
+  assert.equal((await call(workers[winner]!, 'answer_design_feedback', answer)).code, 'DESIGN_TASK_STALE')
+  assert.equal((await call(workers[1 - winner]!, 'claim_design_feedback', feedbackLease)).code, 'DESIGN_TASK_STALE')
+  assert.deepEqual((await call(workers[winner]!, 'claim_design_feedback', feedbackLease)).feedback,
+    [{ id: feedback.feedback, body: feedback.message }])
+  assert.equal((await call(workers[winner]!, 'answer_design_feedback', answer)).answered, true)
+  assert.equal((await call(workers[winner]!, 'answer_design_feedback', answer)).answered, true)
+  assert.equal((await call(workers[winner]!, 'answer_design_feedback', { ...answer, message: 'Changed answer' })).code, 'DESIGN_TASK_STALE')
   const result = await call(workers[winner]!, tool.complete, complete)
   assert.equal(result.state, 'completed')
   const { frame } = await (await send(path + '/frames/' + result.frames[0], owner)).json()
@@ -1186,10 +1200,44 @@ test('design task workers cannot double-claim or commit drafts after the request
   assert.equal(reopened.id, stopped)
   assert.equal(reopened.specialist, 'general')
   assert.equal(reopened.guidance, undefined)
+  const checkpoint = { task: stopped, lease: reopened.lease, slot: 1, sequence: 1, stage: 'designing',
+    design: { ...design, source: '<main>Recoverable draft</main><script>untrusted</script>' } }
+  assert.equal((await call(workers[1]!, 'checkpoint_design_task', checkpoint)).code, 'DESIGN_TASK_STALE')
+  assert.equal((await call(workers[0]!, 'checkpoint_design_task', { ...checkpoint, sequence: 2 })).code, 'DESIGN_TASK_STALE')
+  assert.deepEqual(await call(workers[0]!, 'checkpoint_design_task', checkpoint), { slot: 1, sequence: 1 })
+  assert.deepEqual(await call(workers[0]!, 'checkpoint_design_task', checkpoint), { slot: 1, sequence: 1 })
+  assert.equal((await call(workers[0]!, 'checkpoint_design_task', { ...checkpoint, stage: 'reviewing' })).code, 'DESIGN_TASK_STALE')
+  const previewRoute = '/canvas/' + canvas.id + '/design-tasks/' + stopped + '/preview?attempt=' + reopened.attempt + '&slot=1'
+  const preview = await send(previewRoute, owner)
+  assert.equal(preview.status, 200)
+  assert.match(preview.headers.get('content-security-policy') ?? '', /^sandbox;/)
+  const markup = await preview.text()
+  assert.match(markup, /Recoverable draft/)
+  assert.doesNotMatch(markup, /<script|untrusted/)
+  assert.equal((await send(previewRoute, collaborator)).status, 404)
+  assert.equal((await send(taskPath, owner, { action: 'share-progress', task: stopped })).status, 200)
+  const shared = await (await send(taskPath, collaborator)).json()
+  assert.deepEqual(shared.tasks, [])
+  assert.deepEqual(shared.shared.map((entry: { title: string }) => entry.title), [design.title])
+  assert.doesNotMatch(JSON.stringify(shared), /Design an empty library|lease|Recoverable draft/)
+  assert.equal((await send(previewRoute, collaborator)).status, 200)
+  assert.equal((await send(previewRoute)).status, 401)
+  assert.equal((await send(taskPath, owner, { action: 'hide-progress', task: stopped })).status, 200)
+  assert.equal((await send(previewRoute, collaborator)).status, 404)
+  const recover = { action: 'recover', task: stopped, attempt: reopened.attempt, slot: 1 }
+  assert.equal((await send(taskPath, owner, recover)).status, 409)
   now += 5 * 60_000
   assert.equal((await call(workers[0]!, tool.complete, { task: stopped, lease: reopened.lease, designs: [design] })).code, 'DESIGN_TASK_STALE')
   const expired = (await (await send(taskPath, owner)).json()).tasks
   assert.match(expired.find((task: { id: string }) => task.id === stopped).failure, /expired/)
+  assert.equal((await call(workers[0]!, 'checkpoint_design_task', { ...checkpoint, sequence: 2 })).code, 'DESIGN_TASK_STALE')
+  const recovered = await send(taskPath, owner, recover)
+  assert.equal(recovered.status, 200)
+  const saved = (await recovered.json()).frame
+  assert.equal((await (await send(taskPath, owner, recover)).json()).frame, saved)
+  const originalDraft = (await (await send(path + '/frames/' + saved, owner)).json()).frame
+  assert.equal(originalDraft.source, checkpoint.design.source)
+  assert.equal(originalDraft.page_id, page)
   const batch = await queue(2)
   const next = (await call(workers[0]!, tool.claim)).task
   assert.equal(next.id, batch)
@@ -1198,11 +1246,19 @@ test('design task workers cannot double-claim or commit drafts after the request
   })
   assert.equal(invalid.code, 'INVALID_FRAME_NAME')
   const { frames } = await (await send(path + '/frames?page=' + page, owner)).json()
-  assert.equal(frames.length, 1)
+  assert.equal(frames.length, 2)
   const failed = await call(workers[0]!, tool.fail, { task: batch, lease: next.lease, message: 'The local provider was unavailable.' })
   assert.equal(failed.state, 'failed')
   const afterFailure = (await (await send(taskPath, owner)).json()).tasks
   assert.equal(afterFailure.find((task: { id: string }) => task.id === batch).failure, 'The local provider was unavailable.')
+  const followUp = { ...feedback, feedback: randomUUID(), message: 'Show the next action more clearly.' }
+  assert.equal((await send(taskPath, owner, followUp)).status, 422) // The original attachment has been removed.
+  const continued = await send(taskPath, owner, { ...followUp, task: stopped })
+  assert.equal(continued.status, 200)
+  const continuedTask = (await call(workers[0]!, tool.claim)).task
+  assert.equal(continuedTask.id, stopped)
+  assert.deepEqual((await call(workers[0]!, 'claim_design_feedback', { task: stopped, lease: continuedTask.lease })).feedback,
+    [{ id: followUp.feedback, body: followUp.message }])
 })
 
 test('frame CLI preserves both sides of a rename conflict and reports auth and timeout separately', async t => {

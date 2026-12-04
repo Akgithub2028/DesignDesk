@@ -3,15 +3,20 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Canvas, createCanvases } from './canvases.js'
 import { readMemory } from './design-memory.js'
 import { getMedia, listMedia } from './frame-media.js'
-import { changeFrame } from './frames.js'
+import { changeFrame, readDesign } from './frames.js'
 import { RequestError } from './http.js'
 
 type Worker = { id: string, label: string, account_id: string, canvas_id: string }
 type Task = {
   id: string, page_id: string, brief: string, drafts: number, state: string, attempt: number, updated_at: number,
   output: string | null, failure: string | null, attachments: string, specialist: string,
+  share_progress: number,
 }
-type ActiveTask = Pick<Task, 'page_id' | 'drafts' | 'attachments'>
+type ActiveTask = Pick<Task, 'page_id' | 'drafts' | 'attachments' | 'attempt'>
+type Checkpoint = { attempt: number, slot: number, sequence: number, design: string, stage: string,
+  worker_id: string, worker_label: string, recovered_frame: string | null }
+type Feedback = { id: string, body: string, claimed_attempt: number | null, answer: string | null }
+export type WorkerAction = 'claim' | 'complete' | 'fail' | 'checkpoint' | 'feedback' | 'answer'
 const leaseAge = 5 * 60_000
 const attachmentBudget = 3 * 1024 * 1024
 export const taskSpecialists = new Map([
@@ -19,6 +24,8 @@ export const taskSpecialists = new Map([
   ['accessibility', 'Accessibility'],
 ])
 const designFields = ['title', 'source', 'width', 'height', 'fill', 'x', 'y'] as const
+const stages = new Set(['designing', 'refining', 'reviewing'])
+const feedbackIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 
 function invalid(message: string) {
   return new RequestError(422, 'INVALID_DESIGN_TASK', message)
@@ -67,10 +74,93 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
   function list(requester: string, canvas: string) {
     canvases.getSummary(requester, canvas)
     expire(now())
-    return database.prepare(`
-      SELECT id, page_id, brief, drafts, state, attempt, updated_at, output, failure, attachments, specialist FROM design_tasks
+    const tasks = database.prepare(`
+      SELECT id, page_id, brief, drafts, state, attempt, updated_at, output, failure, attachments, specialist, share_progress FROM design_tasks
       WHERE requester_id = ? AND canvas_id = ? ORDER BY updated_at DESC, id LIMIT 50
     `).all(requester, canvas) as Task[]
+    const checkpoints = database.prepare(`
+      SELECT attempt, slot, sequence, stage, json_extract(design, '$.title') AS title, recovered_frame
+      FROM design_task_checkpoints WHERE task_id = ?
+      ORDER BY attempt DESC, slot
+    `)
+    return tasks.map(task => ({ ...task, checkpoints: checkpoints.all(task.id) as
+      (Pick<Checkpoint, 'attempt' | 'slot' | 'sequence' | 'stage' | 'recovered_frame'> & { title: string })[],
+    feedback: taskFeedback(task.id) }))
+  }
+
+  function sharedProgress(account: string, canvas: string) {
+    return database.prepare(`
+      SELECT task.id, saved.attempt, saved.slot, saved.sequence, saved.stage,
+        json_extract(saved.design, '$.title') AS title
+      FROM design_tasks task JOIN design_task_checkpoints saved ON saved.task_id = task.id AND saved.attempt = task.attempt
+      WHERE task.canvas_id = ? AND task.requester_id <> ? AND task.share_progress = 1 AND task.state = 'running'
+        AND task.lease_until > ?
+      ORDER BY task.updated_at DESC, saved.slot LIMIT 12
+    `).all(canvas, account, now()) as (Pick<Checkpoint, 'attempt' | 'slot' | 'sequence' | 'stage'> & { id: string, title: string })[]
+  }
+
+  function taskFeedback(task: string) {
+    return database.prepare(`
+      SELECT id, body, claimed_attempt, answer FROM design_task_feedback WHERE task_id = ? ORDER BY created_at, id
+    `).all(task) as Feedback[]
+  }
+
+  function ownedTask(requester: string, canvas: string, task: string) {
+    const record = database.prepare(`
+      SELECT id, page_id, state, attachments FROM design_tasks WHERE id = ? AND requester_id = ? AND canvas_id = ?
+    `).get(task, requester, canvas) as Pick<Task, 'id' | 'page_id' | 'state' | 'attachments'> | undefined
+    if (!record) throw new RequestError(404, 'DESIGN_TASK_UNAVAILABLE', 'This design task is unavailable.')
+    return record
+  }
+
+  function checkpoint(task: string, attempt: unknown, slot: unknown) {
+    const saved = typeof attempt === 'number' && Number.isSafeInteger(attempt) &&
+      typeof slot === 'number' && Number.isSafeInteger(slot) && database.prepare(`
+      SELECT attempt, slot, sequence, design, stage, worker_id, worker_label, recovered_frame
+      FROM design_task_checkpoints WHERE task_id = ? AND attempt = ? AND slot = ?
+    `).get(task, attempt, slot) as Checkpoint | undefined
+    if (!saved) throw new RequestError(404, 'DESIGN_CHECKPOINT_UNAVAILABLE', 'This design checkpoint is unavailable.')
+    return saved
+  }
+
+  function preview(requester: string, canvas: string, task: string, attempt: number, slot: number) {
+    canvases.getSummary(requester, canvas)
+    if (!Number.isSafeInteger(attempt) || !database.prepare(`
+      SELECT 1 FROM design_tasks WHERE id = ? AND canvas_id = ?
+        AND (requester_id = ? OR (share_progress = 1 AND state = 'running' AND attempt = ? AND lease_until > ?
+          AND EXISTS (SELECT 1 FROM pages WHERE id = design_tasks.page_id AND archived = 0)))
+    `).get(task, canvas, requester, attempt, now())) {
+      throw new RequestError(404, 'DESIGN_TASK_UNAVAILABLE', 'This design task is unavailable.')
+    }
+    return JSON.parse(checkpoint(task, attempt, slot).design) as ReturnType<typeof readDesign>
+  }
+
+  function addFeedback(task: ReturnType<typeof ownedTask>, canvas: string, requester: string, fields: Record<string, unknown>, time: number) {
+    let { state } = task
+    const id = fields.feedback
+    const body = typeof fields.message === 'string' ? fields.message.trim() : ''
+    if (typeof id !== 'string' || !feedbackIdPattern.test(id) || !body || body.length > 2000) {
+      throw invalid('Provide a feedback ID and up to 2,000 characters of feedback.')
+    }
+    const previous = taskFeedback(task.id)
+    const existing = previous.find(entry => entry.id === id)
+    if (existing) {
+      if (existing.body !== body) throw stale()
+      return { id: task.id, state, feedback: id }
+    }
+    if (previous.length >= 20) throw invalid('This task already has 20 feedback messages. Start a new task for more feedback.')
+    if (state !== 'queued' && state !== 'running') {
+      selectedImages(canvas, JSON.parse(task.attachments))
+      const queued = database.prepare(`
+        UPDATE design_tasks SET state = 'queued', failure = NULL, updated_at = ?
+        WHERE id = ? AND EXISTS (SELECT 1 FROM pages p WHERE p.id = page_id AND p.canvas_id = design_tasks.canvas_id AND p.archived = 0)
+        AND (SELECT count(*) FROM design_tasks WHERE requester_id = ? AND state IN ('queued', 'running')) < 10
+      `).run(time, task.id, requester)
+      if (!queued.changes) throw stale()
+      state = 'queued'
+    }
+    database.prepare('INSERT INTO design_task_feedback (task_id, id, body, created_at) VALUES (?, ?, ?, ?)').run(task.id, id, body, time)
+    return { id: task.id, state, feedback: id }
   }
 
   function selectedImages(canvas: string, input: unknown) {
@@ -115,12 +205,12 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
         const id = randomUUID()
         const queued = database.prepare(`
           INSERT INTO design_tasks (id, canvas_id, page_id, requester_id, brief, drafts, state, created_at, updated_at,
-            attachments, specialist, include_guidance)
-          SELECT ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ? WHERE (
+            attachments, specialist, include_guidance, share_progress)
+          SELECT ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ? WHERE (
             SELECT count(*) FROM design_tasks WHERE requester_id = ? AND state IN ('queued', 'running')
           ) < 10
         `).run(id, canvas, String(fields.page), requester, brief, drafts, time, time, JSON.stringify(attachments),
-          specialist, Number(includeGuidance), requester)
+          specialist, Number(includeGuidance), Number(fields.shareProgress === true || fields.shareProgress === 'on'), requester)
         if (!queued.changes) throw new RequestError(429, 'DESIGN_TASK_LIMIT', 'Finish or stop a queued task before creating another.')
         database.prepare(`
           DELETE FROM design_tasks WHERE id IN (
@@ -131,6 +221,24 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
         return { id, state: 'queued' }
       }
       if (typeof fields.task !== 'string') throw invalid('Select a design task.')
+      if (fields.action === 'share-progress' || fields.action === 'hide-progress') {
+        const task = ownedTask(requester, canvas, fields.task)
+        const share = fields.action === 'share-progress'
+        database.prepare('UPDATE design_tasks SET share_progress = ? WHERE id = ?').run(Number(share), task.id)
+        return { id: task.id, state: task.state, shared: share }
+      }
+      if (fields.action === 'feedback' || fields.action === 'recover') {
+        const task = ownedTask(requester, canvas, fields.task)
+        if (fields.action === 'feedback') return addFeedback(task, canvas, requester, fields, time)
+        if (task.state !== 'failed' && task.state !== 'stopped') throw stale()
+        const saved = checkpoint(task.id, Number(fields.attempt), Number(fields.slot))
+        if (saved.recovered_frame) return { id: task.id, state: task.state, frame: saved.recovered_frame }
+        const frame = commitDraft(design, requester, task.page_id, JSON.parse(saved.design), saved.worker_id, saved.worker_label)
+        database.prepare('UPDATE design_task_checkpoints SET recovered_frame = ? WHERE task_id = ? AND attempt = ? AND slot = ?')
+          .run(frame, task.id, saved.attempt, saved.slot)
+        database.prepare('UPDATE canvases SET updated_at = ? WHERE id = ?').run(time, canvas)
+        return { id: task.id, state: task.state, frame }
+      }
       if (fields.action === 'retry') {
         const previous = database.prepare(`
           SELECT attachments FROM design_tasks WHERE id = ? AND canvas_id = ? AND requester_id = ? AND state IN ('stopped', 'failed')
@@ -154,7 +262,7 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
     const { task, lease } = input
     if (typeof task !== 'string' || typeof lease !== 'string') throw invalid('Provide the task and its active worker lease.')
     const running = database.prepare(`
-      SELECT page_id, drafts, attachments FROM design_tasks WHERE id = ? AND requester_id = ? AND canvas_id = ?
+      SELECT page_id, drafts, attachments, attempt FROM design_tasks WHERE id = ? AND requester_id = ? AND canvas_id = ?
         AND state = 'running' AND lease = ? AND lease_agent = ? AND lease_until > ?
     `).get(task, worker.account_id, worker.canvas_id, lease, worker.id, time) as ActiveTask | undefined
     if (!running) throw stale()
@@ -170,7 +278,38 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
     return getMedia(database, worker.canvas_id, asset)
   }
 
-  function work(worker: Worker, action: 'claim' | 'complete' | 'fail', input: Record<string, unknown>) {
+  function recordCheckpoint(worker: Worker, task: string, running: ActiveTask, input: Record<string, unknown>, time: number) {
+    const { slot, sequence, stage, design } = input
+    if (typeof slot !== 'number' || !Number.isSafeInteger(slot) || slot < 1 || slot > running.drafts ||
+        typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence < 1 || sequence > 64 ||
+        typeof stage !== 'string' || !stages.has(stage) || !design || typeof design !== 'object' ||
+        Array.isArray(design) || typeof (design as Record<string, unknown>).source !== 'string') {
+      throw invalid('Provide a draft slot, sequence, stage and editable design.')
+    }
+    const snapshot = JSON.stringify(readDesign(Object.fromEntries(designFields.map(field => [field, (design as Record<string, unknown>)[field]]))))
+    const current = database.prepare('SELECT sequence, design, stage FROM design_task_checkpoints WHERE task_id = ? AND attempt = ? AND slot = ?')
+      .get(task, running.attempt, slot)
+    if (current?.sequence === sequence && current.design === snapshot && current.stage === stage) return { slot, sequence }
+    if (sequence !== Number(current?.sequence ?? 0) + 1) throw stale()
+    database.prepare(`
+      INSERT INTO design_task_checkpoints (task_id, attempt, slot, sequence, design, stage, worker_id, worker_label)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (task_id, attempt, slot) DO UPDATE SET sequence = excluded.sequence, design = excluded.design, stage = excluded.stage
+    `).run(task, running.attempt, slot, sequence, snapshot, stage, worker.id, worker.label)
+    database.prepare('UPDATE design_tasks SET updated_at = ? WHERE id = ?').run(time, task)
+    return { slot, sequence }
+  }
+
+  function commitDraft(canvas: Canvas, actor: string, page: string, design: Record<string, unknown>, workerId: string, label: string) {
+    const fields = Object.fromEntries(designFields.map(field => [field, design[field]]))
+    const { frame } = changeFrame(database, canvas.id, actor, canvas.role === 'owner', { ...fields, action: 'create', page })
+    if (!frame) throw new Error('Frame creation did not return a frame.')
+    database.prepare('UPDATE frame_versions SET agent_grant_id = ?, agent_label = ? WHERE frame_id = ? AND revision = ?')
+      .run(workerId, label, frame.id, frame.revision)
+    return frame.id
+  }
+
+  function work(worker: Worker, action: WorkerAction, input: Record<string, unknown>) {
     const time = now()
     expire(time)
     return transaction(() => {
@@ -190,6 +329,8 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
         `).get(time, lease, worker.id, time + leaseAge, worker.account_id, canvas.id)
         if (!claimed) return { task: null }
         const { include_guidance, attachments, ...task } = claimed
+        database.prepare('DELETE FROM design_task_checkpoints WHERE task_id = ? AND attempt < ?')
+          .run(String(task.id), Number(task.attempt) - 1)
         let guidance
         if (include_guidance === 1) {
           const memory = readMemory(database, canvas)
@@ -201,6 +342,25 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
       }
 
       const { task, running } = activeLease(worker, input, time)
+      if (action === 'checkpoint') return recordCheckpoint(worker, task, running, input, time)
+      if (action === 'feedback') {
+        database.prepare('UPDATE design_task_feedback SET claimed_attempt = ? WHERE task_id = ? AND answer IS NULL')
+          .run(running.attempt, task)
+        return { feedback: taskFeedback(task).filter(entry => entry.answer === null).map(({ id, body }) => ({ id, body })) }
+      }
+      if (action === 'answer') {
+        const { feedback } = input
+        const answer = typeof input.message === 'string' ? input.message.trim() : ''
+        if (typeof feedback !== 'string' || !answer || answer.length > 2000) {
+          throw invalid('Choose a claimed feedback message and provide an answer up to 2,000 characters.')
+        }
+        const saved = database.prepare(`
+          UPDATE design_task_feedback SET answer = ?
+          WHERE task_id = ? AND id = ? AND claimed_attempt = ? AND (answer IS NULL OR answer = ?)
+        `).run(answer, task, feedback, running.attempt, answer)
+        if (!saved.changes) throw stale()
+        return { feedback, answered: true }
+      }
       if (action === 'fail') {
         const failure = typeof input.message === 'string' ? input.message.trim() : ''
         if (!failure || failure.length > 500) throw invalid('Provide a failure reason up to 500 characters.')
@@ -210,17 +370,14 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
 
       const designs = input.designs
       if (!Array.isArray(designs) || designs.length !== running.drafts) throw invalid('Submit the requested number of drafts.')
+      if (taskFeedback(task).some(entry => entry.answer === null)) {
+        throw new RequestError(409, 'DESIGN_FEEDBACK_PENDING', 'Read and answer the task’s pending feedback before completing.')
+      }
       const frames = designs.map(design => {
         if (!design || typeof design !== 'object' || Array.isArray(design) || typeof design.source !== 'string') {
           throw invalid('Each draft needs editable markup and a title.')
         }
-        const fields = Object.fromEntries(designFields.map(field => [field, design[field]]))
-        const changed = changeFrame(database, canvas.id, worker.account_id, canvas.role === 'owner',
-          { ...fields, action: 'create', page: running.page_id })
-        if (!changed.frame) throw new Error('Frame creation did not return a frame.')
-        database.prepare('UPDATE frame_versions SET agent_grant_id = ?, agent_label = ? WHERE frame_id = ? AND revision = ?')
-          .run(worker.id, worker.label, changed.frame.id, changed.frame.revision)
-        return changed.frame.id
+        return commitDraft(canvas, worker.account_id, running.page_id, design, worker.id, worker.label)
       })
       database.prepare('UPDATE canvases SET updated_at = ? WHERE id = ?').run(time, canvas.id)
       finish(task, 'completed', time, JSON.stringify(frames), null)
@@ -230,10 +387,10 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
 
   function finish(task: string, status: 'failed' | 'completed', time: number, output: string | null, failure: string | null) {
     database.prepare(`
-      UPDATE design_tasks SET state = ?, updated_at = ?, output = ?, failure = ?, lease = NULL, lease_agent = NULL, lease_until = NULL
+      UPDATE design_tasks SET state = ?, updated_at = ?, output = coalesce(?, output), failure = ?, lease = NULL, lease_agent = NULL, lease_until = NULL
         WHERE id = ?
     `).run(status, time, output, failure, task)
   }
 
-  return { change, list, readAttachment, work }
+  return { change, list, preview, sharedProgress, readAttachment, work }
 }

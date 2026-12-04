@@ -46,6 +46,7 @@ import type { SendVerificationMail } from './mail.js'
 import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, frameReplayPage, prototypePage, designSystemPage, libraryPage, mediaPage, designMemoryPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const mediaUploadScript = readFileSync(new URL('../../public/media-upload.js', import.meta.url), 'utf8')
+const taskStatusScript = readFileSync(new URL('../../public/design-tasks.js', import.meta.url), 'utf8')
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const viewportScript = readFileSync(new URL('../../public/canvas-viewport.js', import.meta.url), 'utf8')
 const frameEditorScript = readFileSync(new URL('../../public/frame-editor.js', import.meta.url), 'utf8')
@@ -325,6 +326,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (path === '/assets/layer-tools.js') return send(response, 200, 'text/javascript', layerToolsScript)
       if (path === '/assets/canvas-live.js') return send(response, 200, 'text/javascript', liveScript)
       if (path === '/assets/media-upload.js') return send(response, 200, 'text/javascript', mediaUploadScript)
+      if (path === '/assets/design-tasks.js') return send(response, 200, 'text/javascript', taskStatusScript)
       if (path === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
     } else if (post && request.headers.origin !== config.origin.origin &&
         !(request.headers.origin === undefined && (nativePublic || nativeLogout))) {
@@ -728,6 +730,18 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return html(response, designMemoryPage(account.name, canvas, memory, history, frames))
     }
 
+    const taskPreview = /^\/canvas\/([a-f0-9-]{36})\/design-tasks\/([a-f0-9-]{36})\/preview$/.exec(path)
+    if (taskPreview && method === 'GET') {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to preview a design task.')
+      const design = taskQueue.preview(account.id, taskPreview[1]!, taskPreview[2]!,
+        Number(url.searchParams.get('attempt')), Number(url.searchParams.get('slot')))
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+        'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+        'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+      })
+      return response.end(framePreview(design.source, design.fill, '[]'))
+    }
     const taskRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/design-tasks$/.exec(path)
     if (taskRoute && (post || method === 'GET')) {
       if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access your design tasks.')
@@ -741,7 +755,9 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
       const canvas = canvases.get(account.id, id)
       const tasks = taskQueue.list(account.id, id)
-      return api ? json(response, 200, { tasks }) : html(response, designTasksPage(account.name, canvas, tasks, listMedia(database, id)))
+      const shared = taskQueue.sharedProgress(account.id, id)
+      return api ? json(response, 200, { tasks, shared })
+        : html(response, designTasksPage(account.name, canvas, tasks, shared, listMedia(database, id)))
     }
 
     const agentRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/agent-connections$/.exec(path)
