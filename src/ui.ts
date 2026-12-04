@@ -642,13 +642,14 @@ export function frameReplayPage(canvas: string, frame: Frame, revision: number, 
 }
 
 function frameReview(canvasId: string, frame: Frame, history: ReturnType<typeof frameHistory>,
-  editable: boolean, reversals?: { undo: boolean, redo: boolean }) {
+  editable: boolean, reversals?: { undo: boolean, redo: boolean }, renderPng = false) {
   const path = `/canvas/${canvasId}/frames`
   const action = `<input type="hidden" name="frame" value="${frame.id}">
     <input type="hidden" name="revision" value="${frame.revision}">`
   const label = { draft: 'Draft', approved: 'Approved', 'needs-review': 'Needs review' }
   return `<section class="canvas-access"><h2>${t('Frame review')}</h2>
     <a href="${path}/${frame.id}/preview?export=1">Export frame as HTML</a>
+    ${renderPng ? `<a href="${path}/${frame.id}/png?revision=${frame.revision}">Export frame as PNG</a>` : ''}
     <p>${label[frame.approval]}${frame.approval === 'approved' ? ` · Revision ${frame.approved_revision}` : ''}</p>
     ${editable && !frame.locked ? `<form method="post" action="${path}">${action}
       <button name="action" value="${frame.approval === 'approved' ? 'revoke-approval' : 'approve'}">
@@ -745,7 +746,7 @@ function guideTools(canvasId: string, page: Page, revision: number, guides: Guid
 export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, options: {
   error?: string, pendingTitle?: string, members?: CanvasMember[], accessOpen?: boolean,
   shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[], comments?: CanvasComment[], commentsRevision?: number, publication?: boolean,
-  activePage?: Page, pageRevision?: number, unavailableTarget?: boolean, frames?: FrameSummary[], selectedFrame?: Frame,
+  activePage?: Page, pageRevision?: number, unavailableTarget?: boolean, frames?: FrameSummary[], selectedFrame?: Frame, renderPng?: boolean,
   guides?: Guide[], pageLayers?: string, history?: Parameters<typeof frameReview>[2], reversals?: { undo: boolean, redo: boolean }, element?: string,
 } = {}) {
   const { error, pendingTitle, members, accessOpen, shareRole, shareOpen, workspaces, comments = [], publication } = options
@@ -817,7 +818,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
         <button name="action" value="approve">Approve selected frames</button>
         <button name="action" value="revoke-approval">Revoke selected approvals</button>
       </form></details>` : ''}
-    ${options.selectedFrame ? frameReview(canvas.id, options.selectedFrame, options.history ?? [], editable, options.reversals) : ''}
+    ${options.selectedFrame ? frameReview(canvas.id, options.selectedFrame, options.history ?? [], editable, options.reversals, options.renderPng) : ''}
     ${typeof options.pageRevision === 'number' && editable
       ? pageTools(canvas.id, canvas.pages, active, options.pageRevision) : ''}
     ${commentPanel(canvas, `/canvas/${canvas.id}`, comments, active && { page: active.id, frame: options.selectedFrame?.id, layer: options.element })}

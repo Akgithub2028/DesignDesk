@@ -1,0 +1,23 @@
+services:
+  app:
+    environment:
+      RENDER_SPOOL: /var/lib/designdesk-render
+    volumes:
+      - ${DESIGNDESK_RENDER_SPOOL:?Set DESIGNDESK_RENDER_SPOOL to the private renderer directory}:/var/lib/designdesk-render
+  renderer:
+    build:
+      context: ..
+      dockerfile: Renderer.Dockerfile
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    cpus: 1
+    mem_limit: 768m
+    pids_limit: 80
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m
+    volumes:
+      - ${DESIGNDESK_RENDER_SPOOL:?Set DESIGNDESK_RENDER_SPOOL to the private renderer directory}:/jobs
+    restart: unless-stopped
