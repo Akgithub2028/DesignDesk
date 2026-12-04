@@ -1340,7 +1340,7 @@ test('private PNG export snapshots the selected revision and checks access again
 
   const pending = send(pngPath + '?revision=0', viewer)
   const job = await takeRequest()
-  assert.deepEqual(JSON.parse(readFileSync(join(job, 'claimed.json'), 'utf8')), { width: 2, height: 2 })
+  assert.deepEqual(JSON.parse(readFileSync(join(job, 'claimed.json'), 'utf8')), { format: 'png', width: 2, height: 2 })
   const busy = await send(pngPath, owner)
   assert.equal(busy.status, 503)
   assert.equal((await busy.json()).error.code, 'RENDER_BUSY')
@@ -1371,4 +1371,23 @@ test('private PNG export snapshots the selected revision and checks access again
   assert.equal(failure.status, 503)
   assert.equal((await failure.json()).error.code, 'RENDER_FAILED')
   assert.equal((await send(path + '/frames/' + frame.id, owner)).status, 200)
+
+  const selection = new URLSearchParams([['frame', frame.id + ':1'], ['frame', frame.id + ':0']])
+  const pdfPath = path + '/exports/pdf?' + selection
+  assert.equal((await send(pdfPath)).status, 401)
+  assert.equal((await send(path + '/exports/pdf', owner)).status, 422)
+  const pdfPending = send(pdfPath, owner)
+  const pdfJob = await takeRequest()
+  assert.deepEqual(JSON.parse(readFileSync(join(pdfJob, 'claimed.json'), 'utf8')), { format: 'pdf' })
+  const pages = readFileSync(join(pdfJob, 'frame.html'), 'utf8')
+  assert.ok(pages.indexOf('Latest revision') >= 0)
+  assert.ok(pages.indexOf('Latest revision') < pages.indexOf('Revision zero'))
+  assert.match(pages, /iframe sandbox srcdoc=/)
+  const samplePdf = Buffer.from('%PDF-1.4\n% Response fixture intentionally contains only a header and marker\n%%EOF')
+  writeFileSync(join(pdfJob, 'result.pdf'), samplePdf)
+  const pdf = await pdfPending
+  assert.equal(pdf.status, 200)
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf')
+  assert.deepEqual(Buffer.from(await pdf.arrayBuffer()), samplePdf)
+  assert.deepEqual(readdirSync(directory), [])
 })
