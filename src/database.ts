@@ -285,6 +285,19 @@ const migrations = [
   ALTER TABLE frame_versions ADD COLUMN stream_offsets TEXT NOT NULL DEFAULT '[]';`,
   `ALTER TABLE canvas_comments ADD COLUMN anchor_x REAL;
   ALTER TABLE canvas_comments ADD COLUMN anchor_y REAL;`,
+  `ALTER TABLE gallery_listings ADD COLUMN include_content INTEGER NOT NULL DEFAULT 0 CHECK(include_content IN (0, 1));
+  ALTER TABLE accounts ADD COLUMN theme TEXT NOT NULL DEFAULT 'system';
+  ALTER TABLE accounts ADD COLUMN locale TEXT NOT NULL DEFAULT 'en';
+  ALTER TABLE accounts ADD COLUMN welcome_seen INTEGER NOT NULL DEFAULT 0 CHECK(welcome_seen IN (0, 1));
+  ALTER TABLE accounts ADD COLUMN starter_canvas_id TEXT REFERENCES canvases(id) ON DELETE SET NULL;
+  CREATE TABLE product_feedback (
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    category TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY(account_id, request_id)
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {

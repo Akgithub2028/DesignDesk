@@ -1,3 +1,4 @@
+import { listedDesign } from './gallery.js'
 import { requireIdleFrame } from './frame-streams.js'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -240,14 +241,14 @@ export function createCanvases(database: DatabaseSync) {
       }
       return get(owner, id)
     },
-    copy(accountId: string, sourceId: string) {
+    copy(accountId: string, sourceId: string, gallery = false) {
       const id = randomUUID()
       database.exec('BEGIN IMMEDIATE')
       try {
-        const source = getSummary(accountId, sourceId)
+        const source = gallery ? listedDesign(database, sourceId) : getSummary(accountId, sourceId)
         database.prepare('INSERT INTO canvases (id, owner_id, title, updated_at) VALUES (?, ?, ?, ?)')
           .run(id, accountId, source.title.slice(0, 113) + ' (copy)', Date.now())
-        copyPages(database, sourceId, id)
+        copyPages(database, sourceId, id, gallery)
         const result = get(accountId, id)
         database.exec('COMMIT')
         return result

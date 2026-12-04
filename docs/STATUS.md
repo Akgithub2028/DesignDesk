@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M4 product experience
+
+- **ACC-04 #33, APP-02 #37 and COL-06 #38** add persistent appearance and language preferences, a private editable starter canvas, idempotent local product feedback, and explicit gallery previews and copying. Title-only listings retain their previous visibility. Copy and withdrawal share the SQLite write boundary.
+- **Verification** lint, type check, build, 20 HTTP and domain tests, and 18 Chromium journeys passed. The experience fixture follows system color changes, switches dashboard and canvas chrome to Brazilian Portuguese, exercises starter and feedback, and reopens a copy after withdrawal.
+- **Next** design tokens and reusable components, followed by workspace libraries, fonts and media, and design memory. GitHub Projects access remains unavailable.
+
 ## 4 December 2026 · M3 core product acceptance
 
 - **#4 / M3** covers the editor, revision sync and stream ownership, discussion threads and digests, prototype playback, stream history replay and revision-bound approval. The final COL-03 slice adds board pins with explicit spatial coordinates or design anchors. Threads remain readable after the target disappears.

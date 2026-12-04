@@ -29,15 +29,15 @@ export function canvasPageRevision(database: DatabaseSync, canvasId: string) {
   return Number(database.prepare('SELECT pages_revision FROM canvases WHERE id = ?').get(canvasId)?.pages_revision)
 }
 
-export function copyPages(database: DatabaseSync, from: string, to: string) {
+export function copyPages(database: DatabaseSync, from: string, to: string, visibleOnly = false) {
   const pages = listPages(database, from)
   const pageIds = new Map<string, string>(), frameIds = new Map<string, string>(), layerIds = new Map<string, string>()
   const insert = database.prepare('INSERT INTO pages (id, canvas_id, title, position, background, layer_document) VALUES (?, ?, ?, ?, ?, ?)')
   for (const page of pages) {
     const id = randomUUID()
-    insert.run(id, to, page.title, page.position, page.background, copyLayerDocument(frameLayers(pageLayerDocument(database, from, page.id))))
+    insert.run(id, to, page.title, page.position, page.background, copyLayerDocument(frameLayers(pageLayerDocument(database, from, page.id)), undefined, visibleOnly))
     pageIds.set(page.id, id)
-    copyPageFrames(database, from, page.id, to, id, frameIds, layerIds)
+    copyPageFrames(database, from, page.id, to, id, frameIds, layerIds, visibleOnly)
     copyGuides(database, from, page.id, to, id)
   }
   if (!pages.length) insert.run(randomUUID(), to, 'Page 1', 0, null, '[]')
