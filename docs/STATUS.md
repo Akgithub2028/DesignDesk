@@ -1,5 +1,10 @@
 # Development status
 
+## 4 December 2026 · Comment activity digests
+
+- **COL-04 #29** adds timestamped discussion activity and opt-in email digests via the configured relay. A SQLite queue groups unread replies and rechecks verified email, preference and durable access at delivery. Uncertain relay outcomes are logged without automatically sending duplicates.
+- **Verification** the clock-controlled fixture groups multiple replies into one message and suppresses authors, viewers who read the canvas, opted-out accounts and revoked members. Live SMTP delivery remains a deployment check.
+
 ## 4 December 2026 · Prototype authoring and playback
 
 - **PRT-01 #31, PRT-02 #32 and CAN-01 #18** add revision-checked page flow starts and hotspot authoring, authorized playback, overlays, Back and Escape, and live frame refresh. Canvas copies remap eligible frame and layer targets. Deleted or hidden targets appear as broken in authoring and do not fire in playback.

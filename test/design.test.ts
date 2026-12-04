@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { readConfig } from '../src/config.js'
 import { openDatabase } from '../src/database.js'
+import { createNotifications } from '../src/notifications.js'
 import { changeLayerDocument, frameLayers, layerBounds, layerOverlay } from '../src/layers.js'
 import { createApp } from '../src/server.js'
 
@@ -530,4 +531,41 @@ test('frame streams retain the committed version, reject competing writes and co
   assert.equal(committed.frame.source, '<p>Draft</p>')
   assert.deepEqual(await (await change('stream-end', { stream, requestId })).json(), committed)
   assert.equal((await readFrame()).frame.revision, committed.frame.revision)
+})
+
+test('comment digest groups missed replies and excludes read, opted-out and revoked collaborators', async t => {
+  const database = openDatabase(':memory:')
+  t.after(() => database.close())
+  const origin = new URL('https://design.example.test')
+  let now = 0
+  const allowed = new Set(['eligible', 'reader', 'optout', 'revoked', 'author'])
+  const deliveries: { recipient: string, link: string, total: number }[] = []
+  const notifications = createNotifications(database, actor => allowed.has(actor), origin, async (recipient, link, total) => {
+    deliveries.push({ recipient, link: link.href, total })
+  }, () => now)
+  for (const account of allowed) {
+    database.prepare(`
+      INSERT INTO accounts (id, email, name, salt, password_hash, created_at, email_verified_at, comment_digest)
+      VALUES (?, ?, ?, 'fixture', 'fixture', 1, 1, 1)
+    `).run(account, account + '@example.test', account)
+  }
+  database.prepare('INSERT INTO canvases (id, title, owner_id, updated_at) VALUES (?, ?, ?, ?)').run('canvas', 'Fixture', 'author', 0)
+  for (const account of ['eligible', 'reader', 'optout', 'revoked']) {
+    database.prepare("INSERT INTO canvas_members VALUES (?, ?, 'comment')").run('canvas', account)
+  }
+  for (const body of ['One reply', 'Another reply']) {
+    const inserted = database.prepare('INSERT INTO canvas_comments (canvas_id, author_id, body) VALUES (?, ?, ?)')
+      .run('canvas', 'author', body)
+    notifications.enqueue('canvas', 'author', Number(inserted.lastInsertRowid))
+    now += 1000
+  }
+  await notifications.flush()
+  assert.deepEqual(deliveries, [])
+  notifications.seen('reader', 'canvas')
+  notifications.setEnabled('optout', false)
+  allowed.delete('revoked')
+  now = 300_000
+  await Promise.all([notifications.flush(), notifications.flush()])
+  await notifications.flush()
+  assert.deepEqual(deliveries, [{ recipient: 'eligible@example.test', link: origin.href + 'canvas/canvas#comments', total: 2 }])
 })

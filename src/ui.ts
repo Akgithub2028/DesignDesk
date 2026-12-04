@@ -62,7 +62,7 @@ export function authPage(options: {
   </div>`)
 }
 
-export function identityPage(name: string, email: string, hasAvatar: boolean, canUseOidc: boolean, canChangeEmail: boolean, sent: boolean) {
+export function identityPage(name: string, email: string, hasAvatar: boolean, canUseOidc: boolean, canChangeEmail: boolean, sent: boolean, canDigest = false, digest = false) {
   return html('Account', `<header class="topbar">${brand}</header>
     <main id="main" class="auth-form"><h1>Account</h1><p>${escape(email)}</p>
     <form method="post" action="/account">
@@ -101,7 +101,11 @@ export function identityPage(name: string, email: string, hasAvatar: boolean, ca
         <button type="submit">Delete account permanently</button>
       </form>
     </details>
-    <a href="/">Back to canvases</a></main>`)
+    <a href="/">Back to canvases</a>  ${canDigest ? `<section><h2>Notifications</h2><form method="post" action="/account">
+        <label><input type="checkbox" name="enabled"${digest ? ' checked' : ''}> Email me a digest of missed comments</label>
+        <button name="action" value="comment-digest">Save notification preference</button>
+      </form></section>` : ''}
+    </main>`)
 }
 
 export function nativeSignInPage(email: string, approved = false, error?: string) {

@@ -155,3 +155,5 @@ COL-02 and CAN-04 add an HTTP fixture for expiring frame stream ownership, draft
 COL-03 HTTP evidence covers role-scoped pinned threads, replies, moderation and a frame anchor carried across pages. A deleted target leaves its discussion accessible. Agent mentions await AI-01.
 
 PRT-01, PRT-02 and CAN-01 have Chromium evidence for configured starts, nested overlay navigation, hidden delayed actions, live content refresh, missing destinations and remapped copied links.
+
+COL-04 uses a clock-controlled digest fixture to verify one message for multiple missed replies and suppression for self, read, revoked and opted-out recipients.

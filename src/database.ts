@@ -272,6 +272,15 @@ const migrations = [
     starts TEXT NOT NULL,
     hotspots TEXT NOT NULL
   ) STRICT;`,
+  `ALTER TABLE accounts ADD COLUMN comment_digest INTEGER NOT NULL DEFAULT 0 CHECK(comment_digest IN (0, 1));
+  CREATE TABLE comment_notifications (
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    comment_id INTEGER NOT NULL REFERENCES canvas_comments(id) ON DELETE CASCADE,
+    due_at INTEGER NOT NULL,
+    PRIMARY KEY(canvas_id, account_id, comment_id)
+  ) STRICT;
+  CREATE INDEX comment_notifications_due ON comment_notifications(due_at);`,
 ]
 
 export function openDatabase(path: string) {
