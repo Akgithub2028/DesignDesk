@@ -16,10 +16,10 @@ const imageTypes = ['image/png', 'image/svg+xml']
 const hostnamePattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/
 export type DownloadAsset = (url: URL, signal: AbortSignal) => Promise<{ bytes: Buffer, type: string }>
 
-export function readAssetHosts(value = '') {
+export function readAssetHosts(value = '', setting = 'ASSET_IMPORT_HOSTS') {
   const hosts = value.toLowerCase().split(',').map(host => host.trim()).filter(Boolean)
   if (hosts.some(host => !hostnamePattern.test(host) || host.length > 253)) {
-    throw new Error('ASSET_IMPORT_HOSTS must list exact DNS hostnames without a scheme, port or wildcard.')
+    throw new Error(setting + ' must list exact DNS hostnames without a scheme, port or wildcard.')
   }
   return new Set(hosts)
 }
@@ -28,11 +28,11 @@ export function isPublicAssetAddress(address: string) {
   return isIPv4(address) && !excluded.check(address)
 }
 
-const publicLookup: LookupFunction = (host, options, done) => {
+export const publicLookup: LookupFunction = (host, options, done) => {
   lookup(host, { all: true, family: 4 }, (error, records) => {
     if (error) return done(error, '', 4)
     if (!records.length || records.some(record => !isPublicAssetAddress(record.address))) {
-      return done(new Error('Asset host resolved outside public IPv4 space'), '', 4)
+      return done(new Error('Host resolved outside public IPv4 space'), '', 4)
     }
     // Supply the checked address to this connection. TLS and Host still use the original hostname.
     if (options.all) return done(null, records)

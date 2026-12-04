@@ -53,8 +53,12 @@ const measureScript = `window.addEventListener('load', () => {
   }, '*')
 }, { once: true })`
 
+export function staticFrameMarkup(source: string) {
+  return parseFragment(source).childNodes.map(node => render(node, 0)).join('')
+}
+
 export function framePreview(source: string, fill: string, layers: string, measurementNonce?: string, media?: PreviewMedia, exportFile = false) {
-  const content = parseFragment(source).childNodes.map(node => render(node, 0)).join('')
+  const content = staticFrameMarkup(source)
   const background = /^#[a-f0-9]{6}$/.test(fill) ? fill : '#ffffff'
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     ${exportFile ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'">` : ''}

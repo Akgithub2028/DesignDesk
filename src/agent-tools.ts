@@ -14,6 +14,9 @@ type PreviewContext = {
   version: string | undefined
   render: (canvas: string, frame: AgentFrame) => Promise<Buffer>
   reauthorize: () => Credential
+  inspectWebsite?: (url: string, recheck: () => void) => Promise<{
+    url: string, title: string, width: number, height: number, notes: string, png: string,
+  }>
 }
 const grantLifetime = 24 * 60 * 60_000
 const tokenDigest = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -100,6 +103,13 @@ const intakeTool = {
   inputSchema: { type: 'object', additionalProperties: false, required: ['requestId', 'page', 'brief', 'drafts'],
     properties: { requestId: frameProperty, page: frameProperty, brief: { type: 'string', maxLength: 8000 },
       drafts: { type: 'integer', minimum: 1, maximum: 3 } } },
+}
+const websiteTool = {
+  name: 'inspect_website',
+  description: 'Render a static screenshot of an approved public HTTPS page for design reference. Requires an edit connection.',
+  inputSchema: { type: 'object', additionalProperties: false, required: ['url'],
+    properties: { url: { type: 'string', maxLength: 2048 } } },
+  annotations: { readOnlyHint: true, openWorldHint: true },
 }
 
 function object(value: unknown) {
@@ -216,7 +226,7 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     const canRun = writable && taskOnly
     if (method === 'tools/list') {
       const available = intakeOnly ? (writable ? [intakeTool] : []) : taskOnly ? (canRun ? taskTools : [])
-        : writable ? tools : tools.filter(tool => tool.annotations.readOnlyHint)
+        : writable ? [...tools, ...(preview.inspectWebsite ? [websiteTool] : [])] : tools.filter(tool => tool.annotations.readOnlyHint)
       return result({ tools: available })
     }
     if (method !== 'tools/call') return error(-32601, 'Method not found')
@@ -252,9 +262,28 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
         throw failure
       }
     }
-    if (name !== 'read_frame' && name !== 'preview_frame' && name !== 'replace_frame_source') return error(-32602, 'Unknown tool')
+    if (name !== 'read_frame' && name !== 'preview_frame' && name !== 'replace_frame_source' && name !== websiteTool.name) {
+      return error(-32602, 'Unknown tool')
+    }
     if (taskOnly || intakeOnly) return content({ code: 'AGENT_TASK_ONLY', message: 'This key is limited to its design task tools.' }, true)
     const args = object(params?.arguments)
+    if (name === websiteTool.name) {
+      if (!args || typeof args.url !== 'string' || Object.keys(args).length !== 1) return error(-32602, 'Supply a website URL')
+      if (!writable) return content({ code: 'AGENT_EDIT_REQUIRED', message: 'This connection cannot inspect websites.' }, true)
+      if (!preview.inspectWebsite) return content({ code: 'WEBSITE_CAPTURE_DISABLED', message: 'Website capture is disabled.' }, true)
+      try {
+        const { png, ...metadata } = await preview.inspectWebsite(args.url, () => {
+          const active = preview.reauthorize()
+          requireScope(canvases.getSummary(active.account_id, active.canvas_id), 'edit')
+        })
+        return result({ structuredContent: metadata, content: [
+          { type: 'text', text: JSON.stringify(metadata) }, { type: 'image', mimeType: 'image/png', data: png },
+        ] })
+      } catch (failure) {
+        if (failure instanceof RequestError) return content({ code: failure.code, message: failure.message }, true)
+        throw failure
+      }
+    }
     const frame = args?.frame
     if (!args || typeof frame !== 'string' || !/^[a-f0-9-]{36}$/.test(frame)) return error(-32602, 'Choose a frame ID')
     try {

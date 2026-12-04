@@ -48,7 +48,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 | [INT-05](FEATURE_INVENTORY.md#int-05-outbound-signed-event-subscriptions) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-14 | AC-INT-05 | C6, C16 |
 | [IO-01](FEATURE_INVENTORY.md#io-01-asset-ingestion-and-exportable-media) | P1 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-01 | Static |
 | [IO-02](FEATURE_INVENTORY.md#io-02-file-import) | P1 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-02 | Static |
-| [IO-03](FEATURE_INVENTORY.md#io-03-website-capture-and-discovery) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-03 | Static |
+| [IO-03](FEATURE_INVENTORY.md#io-03-website-capture-and-discovery) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-03 | M (HTTP fixture and browser capture with offline renderer) |
 | [IO-04](FEATURE_INVENTORY.md#io-04-live-app-design-sync) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-04 | Static |
 | [IO-05](FEATURE_INVENTORY.md#io-05-repository-assisted-design-import) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-05 | C13 (app grant) |
 | [IO-06](FEATURE_INVENTORY.md#io-06-storybook-import-and-resynchronization) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-06 | C12 |
@@ -181,6 +181,8 @@ AC-CLI-01 has child-process evidence in `frame CLI preserves both sides of a ren
 IO-07 and OPS-02 have private PNG evidence in `PNG and PDF exports preserve selected revisions, isolate layers and recheck live image grants`. The fixture verifies revision snapshotting, saturation, denial after access is revoked, and continued frame metadata access after a renderer failure. Capture and storage workflows remain under #49.
 
 IO-07 adds private multi-frame PDF verification with the offline worker. The HTTP fixture verifies selection order in the worker input. The Docker smoke confirms two actual pages follow that order, preserve distinct saved sizes, and render historical content even after a newer design was saved. Selected layers are exported as transparent PNGs. Owner-issued live image links expire and can be revoked, and the fixture checks authorization again for pending exports and cached image bytes.
+
+AC-IO-03 is exercised by `website capture imports only selected static pages and commits the batch atomically`. The HTTP fixture verifies discovery without fetching each link, rejects an unapproved host and an unlisted selection, rolls back when the second selected page fails, and checks that imported HTML omits active and remote content. The Chromium smoke supplies fixture HTML and uses the network-disabled renderer to produce a real screenshot before importing only the selected page.
 
 AC-IO-02 has HTTP evidence in `file import places editable SVG and ordered PDF pages and rolls back a failed batch`. The fixture edits validated SVG source, rejects unsupported resource references and excess pages, rolls back a batch after a damaged PNG, and verifies access at commit. A real two-page PDF imported through the network-disabled Docker worker in selected order with distinct aspect ratios and alpha channels. Out-of-range pages and corrupt PDF input yielded no additional frames.
 

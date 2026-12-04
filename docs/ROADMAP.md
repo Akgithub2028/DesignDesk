@@ -31,7 +31,7 @@ Automated design-memory distillation belongs to AI-02. Larger asset ingestion an
 
 ## M5 import and renderer sequence
 
-Validated SVG and approved image URLs are available as private canvas media through IO-01. IO-02 places SVG and selected PDF pages as frames. The isolated renderer also handles revision-bound PNG and PDF exports under IO-07. OPS-02 and IO-03 track remaining preview, storage and website capture work. Check each issue and the tracker for verification and provider or platform dependencies.
+Validated SVG and approved image URLs are available as private canvas media through IO-01. IO-02 places SVG and selected PDF pages as frames. The isolated renderer supports revision-bound PNG and PDF exports under IO-07 and static site capture under IO-03. CLI-04 opens a scoped MCP preview in the editor. OPS-02 tracks render caching and durable local object handling. CLI-03 tracks user-permitted browser-tab capture. See the tracker for provider and platform prerequisites.
 
 ## Free production sequence
 

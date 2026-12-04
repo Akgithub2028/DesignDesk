@@ -107,6 +107,7 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     databasePath,
     assetImportHosts: readAssetHosts(values.ASSET_IMPORT_HOSTS),
     assetImportProxy,
+    websiteCaptureHosts: readAssetHosts(values.WEBSITE_CAPTURE_HOSTS, 'WEBSITE_CAPTURE_HOSTS'),
     modelKeyring: readModelKeyring(values.MODEL_KEYRING),
     renderSpool,
     passwordSignup,
