@@ -249,6 +249,14 @@ const migrations = [
     PRIMARY KEY(canvas_id, author_id, request_id)
   ) STRICT;
   CREATE INDEX canvas_save_receipts_recency ON canvas_save_receipts(canvas_id, committed_at DESC);`,
+  `CREATE TABLE frame_streams (
+    frame_id TEXT PRIMARY KEY REFERENCES frames(id) ON DELETE CASCADE,
+    id TEXT NOT NULL UNIQUE,
+    author_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {

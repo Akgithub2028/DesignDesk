@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · Realtime and frame streams
+
+- **COL-02 #26 and CAN-04 #21** integrate revision snapshots, save receipts and viewport following with the production package. Frame streams use an expiring ownership lease. Partial source stays separate from the current revision until the owning editor completes it. Active streams reject competing edits, restore and approval.
+- **Verification** the HTTP stream fixture covers competing ownership, wrong offsets, settled visibility and a retry of a completed save. The collaboration browser fixture waits for the owner’s updated canvas and published zoom before following.
+- **Next** finish pinned threads (COL-03 #27), grouped notification delivery (COL-04 #29), history and approval (CAN-09 #28, COL-05 #30), and prototype authoring and playback (PRT-01 #31, PRT-02 #32). GitHub Projects access remains unavailable.
+
 ## 4 December 2026 · M3 paused with realtime work in review
 
 - **Merged and verified** [PR #95](https://github.com/Akgithub2028/DesignDesk/pull/95) closed CAN-02 #19 and CAN-08 #25. [Main CI passed](https://github.com/Akgithub2028/DesignDesk/actions/runs/47244276196). M3 has seven of 16 feature issues closed. Nine feature issues and the [milestone epic](https://github.com/Akgithub2028/DesignDesk/issues/4) remain open.

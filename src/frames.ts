@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { changeFrameStream, frameSourceLimit, requireIdleFrame } from './frame-streams.js'
 import { frameVersion, recordFrameVersion, reversalVersion } from './frame-history.js'
 import { snapCoordinate } from './guides.js'
 import { changeLayerDocument, copyLayerDocument, frameLayers } from './layers.js'
@@ -27,7 +28,6 @@ export type Frame = {
 }
 export type FrameSummary = Omit<Frame, 'source' | 'locked_by' | 'layer_document'>
 
-const sourceLimit = 24 * 1024
 const frameCapacity = 100
 const summary = 'id, page_id, title, x, y, width, height, rotation, fill, hidden, locked, revision, approval, approved_revision, approved_by'
 
@@ -83,7 +83,7 @@ function readDesign(fields: Record<string, unknown>, previous?: Frame) {
     throw new RequestError(422, 'INVALID_FRAME_FILL', 'Enter a six-digit hex fill color.')
   }
   const source = fields.source === undefined ? previous?.source ?? '' : fields.source
-  if (typeof source !== 'string' || Buffer.byteLength(source) > sourceLimit) {
+  if (typeof source !== 'string' || Buffer.byteLength(source) > frameSourceLimit) {
     throw new RequestError(422, 'FRAME_CONTENT_LIMIT', 'Keep the frame source within 24 KiB.')
   }
   return {
@@ -131,6 +131,7 @@ export function preparePageDeletion(database: DatabaseSync, canvas: string, sour
   if (!destination || destination === source) {
     throw new RequestError(409, 'PAGE_HAS_FRAMES', 'Choose another page to receive these frames before deleting this page.')
   }
+  for (const frame of frames) requireIdleFrame(database, frame.id)
   const page = requirePage(database, canvas, destination)
   requireCapacity(database, canvas, page, frames.length)
   database.prepare('UPDATE frames SET page_id = ?, revision = revision + 1 WHERE canvas_id = ? AND page_id = ?')
@@ -158,6 +159,17 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
   if (frame.locked && !review && (action !== 'unlock' || (!owner && frame.locked_by !== actor))) {
     throw new RequestError(409, 'FRAME_LOCKED', 'This frame is locked.')
   }
+
+  if (action === 'stream-begin' || action === 'stream-chunk' || action === 'stream-end' || action === 'stream-cancel') {
+    const result = changeFrameStream(database, frame, actor, fields, source => {
+      database.prepare('UPDATE frames SET source = ?, approval = ?, revision = revision + 1 WHERE id = ?')
+        .run(source, nextApproval(frame, { ...frame, source }), frame.id)
+      recordFrameVersion(database, frame.id, actor, 'stream-end')
+      return getFrame(database, canvas, frame.id)
+    })
+    return { ...result, page: frame.page_id }
+  }
+  requireIdleFrame(database, frame.id)
 
   switch (action) {
     case 'layer': {

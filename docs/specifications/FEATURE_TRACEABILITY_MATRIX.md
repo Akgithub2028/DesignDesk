@@ -149,3 +149,5 @@ AC-COL-02 has focused Chromium evidence for two authorized sessions seeing the s
 The [free production decisions](../../ARCHITECTURE.md) map OPS-01 through OPS-03 to single-host persistence and recovery, COL-02 to revision-checked HTTP and SSE, and AI-01 through AI-07 to scoped BYOK runs. Design decisions do not supply independent acceptance evidence.
 
 OPS-01 adds local evidence from the production Compose stack. A committed canvas remained available after container restart and after SQLite restore into a new database file. The authenticated SSE response completed on shutdown and the HTTPS session retained secure cookie flags. Public deployment and off-host replacement recovery remain unverified.
+
+COL-02 and CAN-04 add an HTTP fixture for expiring frame stream ownership, draft isolation, competing edit rejection and idempotent stream completion. The realtime browser fixture covers peer updates, offline reconnect and viewport following.

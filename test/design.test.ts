@@ -452,3 +452,57 @@ test('page writes are revision checked and canvas copies remain independent afte
   assert.equal((await mutate(editor, 17, { action: 'redo-page' })).status, 200)
   assert.equal((await request(changes + '/frames/' + duplicateId, editor)).status, 200)
 })
+
+test('frame streams retain the committed version, reject competing writes and commit once', async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  function post(path: string, fields: object, cookie = '') {
+    return fetch(origin + path, { method: 'POST', redirect: 'manual',
+      headers: { origin, cookie, 'content-type': 'application/json' }, body: JSON.stringify(fields) })
+  }
+  async function signUp(name: string) {
+    const response = await post('/register', { name, email: name + '@example.test', password: 'synthetic stream secret' })
+    assert.equal(response.status, 303)
+    return response.headers.get('set-cookie')!.split(';')[0]!
+  }
+  const owner = await signUp('owner')
+  const editor = await signUp('editor')
+  const { canvas } = await (await post('/api/v1/canvas', { title: 'Stream fixture' }, owner)).json()
+  const base = '/api/v1/canvas/' + canvas.id
+  assert.equal((await post(base + '/access', { action: 'grant', email: 'editor@example.test', role: 'edit' }, owner)).status, 200)
+  const created = await post(base + '/frames', { action: 'create', page: canvas.pages[0].id, title: 'Fixture', source: '<p>Saved</p>' }, owner)
+  assert.equal(created.status, 201)
+  const { frame } = await created.json()
+  const change = (action: string, fields = {}, cookie = owner) =>
+    post(base + '/frames', { action, frame: frame.id, revision: frame.revision, ...fields }, cookie)
+  const begin = await change('stream-begin')
+  assert.equal(begin.status, 200)
+  const stream = (await begin.json()).stream.id
+  assert.equal((await change('stream-begin', {}, editor)).status, 409)
+  assert.equal((await change('stream-end', { stream }, editor)).status, 409)
+  assert.equal((await change('approve', {}, editor)).status, 409)
+  assert.equal((await change('restore', { version: 0 }, editor)).status, 409)
+  assert.equal((await change('stream-chunk', { stream, offset: 4, chunk: 'Late' })).status, 409)
+  const appended = await change('stream-chunk', { stream, offset: 0, chunk: '<p>Draft</p>' })
+  assert.equal(appended.status, 200)
+  assert.equal((await appended.json()).stream.length, 12)
+  const readFrame = () => fetch(origin + base + '/frames/' + frame.id, { headers: { cookie: editor } }).then(r => r.json())
+  assert.equal((await readFrame()).frame.source, '<p>Saved</p>')
+  const requestId = 'b3eedbd1-0cf0-4fbf-a800-112233445566'
+  const finished = await change('stream-end', { stream, requestId })
+  assert.equal(finished.status, 200)
+  const committed = await finished.json()
+  assert.equal(committed.frame.revision, frame.revision + 1)
+  assert.equal(committed.frame.source, '<p>Draft</p>')
+  assert.deepEqual(await (await change('stream-end', { stream, requestId })).json(), committed)
+  assert.equal((await readFrame()).frame.revision, committed.frame.revision)
+})

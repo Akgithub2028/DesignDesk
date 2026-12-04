@@ -1271,13 +1271,17 @@ test('collaborators see committed revisions and reconnect without duplicating a 
     await viewer.locator('iframe[title="Recovered on reconnect preview"]').waitFor({ timeout: 12_000 })
     assert.equal(await viewer.locator('iframe[title="Recovered on reconnect preview"]').getAttribute('width'), '235')
 
+    await owner.locator('iframe[title="Recovered on reconnect preview"]').waitFor()
     await owner.bringToFront()
+    const publishedZoom = owner.waitForResponse(response => response.url() === base + '/presence' &&
+      response.ok() && response.request().postDataJSON().zoom === 1.25)
     await owner.getByRole('button', { name: 'Zoom in' }).click()
+    await publishedZoom
     await viewer.getByRole('combobox', { name: 'Follow editor' }).waitFor()
     const editorId = await viewer.getByRole('option', { name: 'Live owner' }).getAttribute('value')
     assert.ok(editorId)
     await viewer.getByRole('combobox', { name: 'Follow editor' }).selectOption(editorId)
-    await viewer.getByLabel('Zoom level').getByText('125%', { exact: true }).waitFor()
+    await viewer.waitForFunction(() => document.querySelector('[data-zoom-level]')?.textContent === '125%')
   } finally {
     await browser.close()
   }
