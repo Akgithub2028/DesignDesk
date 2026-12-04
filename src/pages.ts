@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { copyPageFrames, preparePageDeletion } from './frames.js'
+import { copyPageFrames, createFrameWithLayers, preparePageDeletion } from './frames.js'
 import { changeGuide, copyGuides } from './guides.js'
 import { RequestError } from './http.js'
+import { changeLayerDocument, copyLayerDocument, enclosePageLayers, frameLayers } from './layers.js'
 
 export type Page = { id: string, title: string, position: number, background: string | null }
 const capacity = 100
@@ -12,20 +13,25 @@ export function listPages(database: DatabaseSync, canvasId: string) {
     .all(canvasId) as Page[]
 }
 
+export function pageLayerDocument(database: DatabaseSync, canvasId: string, pageId: string): string {
+  const row = database.prepare('SELECT layer_document FROM pages WHERE canvas_id = ? AND id = ?').get(canvasId, pageId)
+  return typeof row?.layer_document === 'string' ? row.layer_document : '[]'
+}
+
 export function canvasPageRevision(database: DatabaseSync, canvasId: string) {
   return Number(database.prepare('SELECT pages_revision FROM canvases WHERE id = ?').get(canvasId)?.pages_revision)
 }
 
 export function copyPages(database: DatabaseSync, from: string, to: string) {
   const pages = listPages(database, from)
-  const insert = database.prepare('INSERT INTO pages (id, canvas_id, title, position, background) VALUES (?, ?, ?, ?, ?)')
+  const insert = database.prepare('INSERT INTO pages (id, canvas_id, title, position, background, layer_document) VALUES (?, ?, ?, ?, ?, ?)')
   for (const page of pages) {
     const id = randomUUID()
-    insert.run(id, to, page.title, page.position, page.background)
+    insert.run(id, to, page.title, page.position, page.background, copyLayerDocument(frameLayers(pageLayerDocument(database, from, page.id))))
     copyPageFrames(database, from, page.id, to, id)
     copyGuides(database, from, page.id, to, id)
   }
-  if (!pages.length) insert.run(randomUUID(), to, 'Page 1', 0, null)
+  if (!pages.length) insert.run(randomUUID(), to, 'Page 1', 0, null, '[]')
 }
 
 function pageTitle(value: unknown) {
@@ -60,6 +66,7 @@ export function changePages(database: DatabaseSync, canvasId: string, fields: Re
   const index = pages.findIndex(page => page.id === fields.page)
   const page = pages[index]
   let active = page?.id ?? pages[0]?.id
+  let frame: string | undefined
   switch (fields.action) {
     case 'add':
     case 'duplicate': {
@@ -68,8 +75,8 @@ export function changePages(database: DatabaseSync, canvasId: string, fields: Re
       const template = fields.action === 'duplicate' ? page : undefined
       const name = template ? template.title.slice(0, 113) + ' (copy)' : pageTitle(fields.title)
       active = randomUUID()
-      database.prepare('INSERT INTO pages (id, canvas_id, title, position, background) VALUES (?, ?, ?, ?, ?)')
-        .run(active, canvasId, name, (pages.at(-1)?.position ?? -1) + 1, template?.background ?? null)
+      database.prepare('INSERT INTO pages (id, canvas_id, title, position, background, layer_document) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(active, canvasId, name, (pages.at(-1)?.position ?? -1) + 1, template?.background ?? null, template ? copyLayerDocument(frameLayers(pageLayerDocument(database, canvasId, template.id))) : '[]')
       if (template) {
         copyPageFrames(database, canvasId, template.id, canvasId, active)
         copyGuides(database, canvasId, template.id, canvasId, active)
@@ -109,6 +116,44 @@ export function changePages(database: DatabaseSync, canvasId: string, fields: Re
       applyOrder(database, canvasId, pages, ids)
       break
     }
+    case 'enclose-layers': {
+      if (!page) throw unavailable()
+      const artwork = enclosePageLayers(pageLayerDocument(database, canvasId, page.id), fields.layers)
+      frame = createFrameWithLayers(database, canvasId, page.id, actor,
+        { ...artwork.bounds, title: fields.title ?? 'Enclosed graphics' }, artwork.selected)
+      database.prepare('UPDATE pages SET layer_document = ? WHERE canvas_id = ? AND id = ?')
+        .run(artwork.remaining, canvasId, page.id)
+      break
+    }
+    case 'layer':
+    case 'undo-layer':
+    case 'redo-layer': {
+      if (!page) throw unavailable()
+      const operation = fields.action === 'layer' ? 'edit' : fields.action === 'undo-layer' ? 'undo' : 'redo'
+      const before = pageLayerDocument(database, canvasId, page.id)
+      let document: string
+      if (operation === 'edit') {
+        document = changeLayerDocument(before, fields)
+      } else {
+        const prior = database.prepare(`
+          SELECT operation, before_document FROM page_layer_changes
+          WHERE page_id = ? AND revision = ? AND author_id = ?
+        `).get(page.id, revision, actor)
+        if (!prior || (operation === 'undo' ? prior.operation === 'undo' : prior.operation !== 'undo')) {
+          throw new RequestError(409, 'PAGE_LAYER_REVERSAL_CONFLICT', 'The latest page layer edit cannot be reversed by this account.')
+        }
+        document = String(prior.before_document)
+      }
+      if (document === before) return { pages, active, revision, frame }
+      database.prepare('UPDATE pages SET layer_document = ? WHERE canvas_id = ? AND id = ?')
+        .run(document, canvasId, page.id)
+      database.prepare(`
+        INSERT INTO page_layer_changes (page_id, revision, author_id, operation, before_document)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(page.id, revision + 1, actor, operation, before)
+      database.prepare('DELETE FROM page_layer_changes WHERE page_id = ? AND revision < ?').run(page.id, revision + 1)
+      break
+    }
     case 'add-guide':
     case 'delete-guide':
     case 'undo-guide':
@@ -129,7 +174,7 @@ export function changePages(database: DatabaseSync, canvasId: string, fields: Re
       throw new RequestError(422, 'INVALID_PAGE_ACTION', 'Choose a valid page action.')
   }
   database.prepare('UPDATE canvases SET pages_revision = pages_revision + 1, updated_at = ? WHERE id = ?').run(Date.now(), canvasId)
-  return { pages: listPages(database, canvasId), active, revision: revision + 1 }
+  return { pages: listPages(database, canvasId), active, revision: revision + 1, frame }
 }
 
 function unavailable() {

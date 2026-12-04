@@ -1,3 +1,4 @@
+import { layerOverlay } from './layers.js'
 import { parseFragment } from 'parse5'
 import type { DefaultTreeAdapterTypes } from 'parse5'
 
@@ -41,11 +42,11 @@ const measureScript = `window.addEventListener('load', () => {
   }, '*')
 }, { once: true })`
 
-export function framePreview(source: string, fill: string, measurementNonce?: string) {
+export function framePreview(source: string, fill: string, layers: string, measurementNonce?: string) {
   const content = parseFragment(source).childNodes.map(node => render(node, 0)).join('')
   const background = /^#[a-f0-9]{6}$/.test(fill) ? fill : '#ffffff'
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Frame preview</title><style>html{background:${background}}body{margin:0;font-family:system-ui,sans-serif;overflow-wrap:anywhere}</style>
     ${measurementNonce ? `<script nonce="${measurementNonce}">${measureScript}</script>` : ''}
-    </head><body>${content}</body></html>`
+    </head><body>${content}${layerOverlay(layers)}</body></html>`
 }

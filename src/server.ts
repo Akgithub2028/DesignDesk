@@ -14,6 +14,7 @@ import { json, readBody, readBytes, RequestError, send } from './http.js'
 import { createNativeAuth } from './native-auth.js'
 import type { Frame } from './frames.js'
 import { framePreview } from './frame-preview.js'
+import { pageLayerDocument } from './pages.js'
 import { createGallery } from './gallery.js'
 import { createProfiles } from './profile.js'
 import { createOidc } from './oidc.js'
@@ -617,7 +618,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
             const revision = url.searchParams.get('revision')
             const design = revision === null ? frame : canvases.version(account.id, canvasId!, frameId, revision)
             const nonce = url.searchParams.get('measure') === '1' ? randomBytes(18).toString('base64') : undefined
-            const document = framePreview(design.source, design.fill, nonce)
+            const document = framePreview(design.source, design.fill, design.layer_document, nonce)
             const sandbox = nonce ? `sandbox allow-scripts; script-src 'nonce-${nonce}'` : 'sandbox'
             response.writeHead(200, {
               'content-type': 'text/html; charset=utf-8',
@@ -656,20 +657,31 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const id = lifecycle[1]!
       if (!post) {
         const { pages, pageRevision } = canvases.get(account.id, id)
-        return json(response, 200, { pages, revision: pageRevision })
+        const page = url.searchParams.get('page')
+        if (page !== null && !pages.some(entry => entry.id === page)) {
+          throw new RequestError(404, 'PAGE_UNAVAILABLE', 'This page is unavailable.')
+        }
+        return json(response, 200, page === null ? { pages, revision: pageRevision }
+          : { pages, revision: pageRevision, layerDocument: pageLayerDocument(database, id, page) })
       }
       const fields = await readBody(request)
       if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
       if (lifecycle[2] === 'pages') {
         try {
-          const result = canvases.editPages(account.id, id, fields)
-          const path = result.active ? `/canvas/${id}?page=${result.active}` : `/canvas/${id}`
+          const operation = fields.action === 'layer' && fields.operation === 'enclose' ? { ...fields, action: 'enclose-layers' } : fields
+          const result = canvases.editPages(account.id, id, operation)
+          const focus = result.frame ? `&frame=${result.frame}` : ''
+          const path = result.active ? `/canvas/${id}?page=${result.active}${focus}` : `/canvas/${id}`
           return api ? json(response, 200, result) : redirect(response, path)
         } catch (error) {
           if (api || !(error instanceof RequestError) || (error.status !== 409 && error.status !== 422)) throw error
           const canvas = canvases.get(account.id, id)
+          const activePage = canvas.pages.find(page => page.id === fields.page) ?? canvas.pages[0]
           return html(response, canvasPage(account.name, canvas, {
-            error: error.message, activePage: canvas.pages.find(page => page.id === fields.page),
+            error: error.message, activePage,
+            frames: activePage ? canvases.frames(account.id, id, activePage.id) : [],
+            guides: activePage ? canvases.guides(account.id, id, activePage.id) : [],
+            pageLayers: activePage ? pageLayerDocument(database, id, activePage.id) : '[]',
             pageRevision: canvas.pageRevision, comments: comments.list(canvas),
           }), error.status)
         }
@@ -740,6 +752,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         }
         return html(response, canvasPage(account.name, result, {
           activePage: page, unavailableTarget, pageRevision: result.pageRevision,
+          pageLayers: page ? pageLayerDocument(database, id, page.id) : '[]',
           frames: page ? canvases.frames(account.id, id, page.id) : [], selectedFrame,
           guides: page ? canvases.guides(account.id, id, page.id) : [],
           history: selectedFrame ? canvases.history(account.id, id, selectedFrame.id) : [],

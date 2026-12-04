@@ -67,3 +67,7 @@ CAN-03 passed lint, type checking, compilation, 14 Node tests and 11 Chromium jo
 Lint, type checking, build, 14 Node tests and 12 Chromium journeys passed. The CAN-04 journey exercised drawing, moving, resizing, rotating, cancelling a local resize, fitting a fixed-size authored section and reloading. It verified that a newer saved revision rejects a stale gesture. API fixtures confirmed the measurement route retains canvas authorization, opaque sandboxing and a single nonce-bound script. Regular and historical previews remain script-free. Existing tests cover source limits and locking. Stream ownership still needs COL-02.
 
 The first combined browser run exposed a layout shift when the measurement instruction wrapped beside the new frame tools. Moving the readout into the viewport overlay kept the coordinate origin stable. Both the ruler and frame journeys passed on the full rerun.
+
+## CAN-05 structured graphics
+
+The HTTP design fixture covers invalid points and stale layer edits, sibling grouping with stable order, path reopening and closure, personal undo and redo, independent layer IDs on canvas and page copies, page scope denial and atomic enclosure preserving absolute coordinates. The Chromium journey exercises a cancelled stroke, clipping at the frame edge, saved path edits and undo, movement with the owning frame, standalone page graphics, page undo and redo, and enclosing page artwork in a new frame. Lint, type checking, build, 14 Node tests and 13 Chromium journeys passed.
