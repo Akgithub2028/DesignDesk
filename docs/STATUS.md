@@ -8,12 +8,18 @@
 | --- | --- | --- |
 | AI-04 #44 | BYOK account and hosted routing fixtures pass. | Approved OpenAI and Anthropic test credentials and outbound access for live consent, usage and revocation. |
 | AI-08 #51 | Image catalog, generation, descriptions and lease scoping in [draft PR #136](https://github.com/Akgithub2028/DesignDesk/pull/136). | Approved BYOK billing, model entitlements and outbound provider access for live vision and generation. |
-| INT-02 #59 | Signed Linear intake, task handling and reconciled replies in [draft PR #135](https://github.com/Akgithub2028/DesignDesk/pull/135). Both CI jobs and all 43 local tests passed for its revision. | Approved Linear app, test workspace, signing secret, app-actor credentials and provider access. |
+| INT-02 #59 | Signed Linear intake, task handling and reconciled replies implemented in [PR #135](https://github.com/Akgithub2028/DesignDesk/pull/135). Fixture verification covers signed intake, duplicate delivery and safe reply retries. | Approved Linear app, test workspace, signing secret, app-actor credentials and provider access. |
 | AUT-02 #53, INT-03 #60 and INT-04 #61 | Local queue, wait and handoff are merged. Slack and Meta flows and provider automation remain open. | Authorized test installations, selected Slack channel and Meta ad account, and provider access for end-to-end runs. |
 | CLI-02 #55 and MOB-01–03 #68–70 | Device login and the local runner are available. Desktop shell packaging, native editors and background status remain open. | Supported desktop and mobile build and signing environments and the specified emulator or device checks. Swift, Xcode, Java, Gradle and `adb` are unavailable in this Cloud instance. |
 | WSP-03 #71 and AI-06 #72 | Billing and isolated subscription pilots remain open. | Owner authorization for the paid pilot, provider test accounts and verified enrollment and billing terms. |
 
 Read-only connection probes from Cloud returned proxy `403` for OpenAI, Anthropic, Linear, Slack, Meta and Stripe on 5 December. Live acceptance evidence remains pending for the affected provider work.
+
+## 5 December 2026 · M5 Linear delegation
+
+- **IO-09 #67** merged in PR #134 after both GitHub CI jobs passed. GitHub closed the issue. Lint, type checking and all 42 local Node tests passed.
+- **INT-02 #59** adds connected issue lookup, selected-team delegation, private canvas creation and queued or terminal replies. The HTTP fixture verifies that concurrent signed deliveries create one canvas and one task. It also verifies that Linear can confirm an already-created result activity after its response is lost, with one mutation for each activity.
+- **Blocked verification** live Linear consent, signed event delivery and activity posting require an approved OAuth app, a test workspace, a signing secret, app-actor credentials and Cloud access to `api.linear.app`. The fixture uses controlled provider responses. Cross-provider workflows remain under AUT-02 #53.
 
 ## 5 December 2026 · M5 repository work cards
 

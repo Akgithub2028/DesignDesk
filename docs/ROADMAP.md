@@ -35,6 +35,8 @@ Validated SVG and approved image URLs are available as private canvas media thro
 
 Repository-assisted screen import and exact-revision worker context are merged under IO-05 and IO-09. The [M5 verification status](STATUS.md#5-december-2026--m5-verification-status) tracks the remaining provider, native and pilot gates.
 
+INT-02 adds scoped Linear issue and agent-session handling. Live verification needs an approved Linear installation.
+
 ## Free production sequence
 
 1. The #8 package uses the OPS-01 storage and startup foundation. Local HTTPS, SSE, durable restart and backup/restore passed in Compose. Confirm free hosting eligibility, public TLS and replacement-host recovery before launch.

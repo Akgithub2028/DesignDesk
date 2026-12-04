@@ -42,7 +42,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 | [COL-05](FEATURE_INVENTORY.md#col-05-development-approval) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-10 | AC-COL-05 | C1 |
 | [COL-06](FEATURE_INVENTORY.md#col-06-community-gallery) | P2 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-11 | AC-COL-06 | Static |
 | [INT-01](FEATURE_INVENTORY.md#int-01-connection-lifecycle-and-provider-appearance) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-01 | C13; M (GitHub and Linear consent lifecycle fixtures) |
-| [INT-02](FEATURE_INVENTORY.md#int-02-linear-issue-context-and-delegation) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-02 | C13 (fixture) |
+| [INT-02](FEATURE_INVENTORY.md#int-02-linear-issue-context-and-delegation) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-02 | C13; M (signed delegation, concurrent deduplication and reply reconciliation fixtures) |
 | [INT-03](FEATURE_INVENTORY.md#int-03-slack-design-delegation-and-posting) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-03 | C13 (fixture) |
 | [INT-04](FEATURE_INVENTORY.md#int-04-meta-ad-creative-pull) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-04 | Static |
 | [INT-05](FEATURE_INVENTORY.md#int-05-outbound-signed-event-subscriptions) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-14 | AC-INT-05 | C6, C16; M (scoped subscriptions and signed retry fixture) |
