@@ -9,6 +9,49 @@ import { frameLayers, layerOverlay, layerSelectionBounds } from './layers.js'
 const linkLifetime = 7 * 24 * 60 * 60 * 1000
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
 
+const previewCacheLifetime = 60_000
+const previewCacheLimit = 16 * 1024 * 1024
+const previewCacheEntries = 8
+
+export function frameImageSnapshotKey(frame: { id: string, revision: number, width: number, height: number }, html: string) {
+  return createHash('sha256').update(JSON.stringify([frame.id, frame.revision, frame.width, frame.height]))
+    .update(html).digest('hex')
+}
+
+export function createFrameImageCache(now = Date.now) {
+  const entries = new Map<string, { bytes: Buffer, expires: number }>()
+  let size = 0
+  function remove(key: string) {
+    const entry = entries.get(key)
+    if (!entry) return
+    size -= entry.bytes.length
+    entries.delete(key)
+  }
+
+  return {
+    get(key: string) {
+      const entry = entries.get(key)
+      if (!entry) return
+      if (entry.expires <= now()) {
+        remove(key)
+        return
+      }
+      entries.delete(key)
+      entries.set(key, entry)
+      return entry.bytes
+    },
+    set(key: string, bytes: Buffer) {
+      if (bytes.length > previewCacheLimit) return
+      remove(key)
+      while (entries.size >= previewCacheEntries || size + bytes.length > previewCacheLimit) {
+        remove(entries.keys().next().value!)
+      }
+      entries.set(key, { bytes, expires: now() + previewCacheLifetime })
+      size += bytes.length
+    },
+  }
+}
+
 export function layerExport(document: string, layer: string, frame?: { width: number, height: number }, media?: PreviewMedia) {
   // Frame layers retain their exact position and viewport for compositing over the exported frame.
   // A standalone page layer uses its laid-out bounds because a page has no fixed viewport.

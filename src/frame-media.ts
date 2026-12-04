@@ -29,13 +29,16 @@ function requireEdit(canvas: Canvas) {
 }
 
 export function listMedia(database: DatabaseSync, canvas: string) {
-  return database.prepare('SELECT id, name, kind, width, height, mime, length(bytes) AS size FROM canvas_media WHERE canvas_id = ? ORDER BY name')
+  return database.prepare(`SELECT m.id, m.name, m.kind, m.width, m.height, m.mime, length(o.bytes) AS size
+    FROM canvas_media m JOIN media_objects o ON o.id = m.object_id WHERE m.canvas_id = ? ORDER BY m.name`)
     .all(canvas) as { id: string, name: string, kind: Kind, width: number, height: number, mime: MediaType, size: number }[]
 }
 
+const readMedia = `SELECT m.id, m.name, m.kind, m.width, m.height, m.mime, o.bytes
+  FROM canvas_media m JOIN media_objects o ON o.id = m.object_id WHERE m.canvas_id = ? AND m.id = ?`
+
 export function getMedia(database: DatabaseSync, canvas: string, id: string) {
-  const asset = database.prepare('SELECT id, name, kind, width, height, mime, bytes FROM canvas_media WHERE canvas_id = ? AND id = ?')
-    .get(canvas, id) as Asset | undefined
+  const asset = database.prepare(readMedia).get(canvas, id) as Asset | undefined
   if (!asset) throw new RequestError(404, 'MEDIA_NOT_FOUND', 'This asset is unavailable.')
   return asset
 }
@@ -142,8 +145,9 @@ export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind
       throw invalid('This canvas has reached its 24-asset or 16 MiB limit.')
     }
     const id = randomUUID()
-    database.prepare('INSERT INTO canvas_media (id, canvas_id, name, kind, width, height, bytes, checksum, mime) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, canvas.id, name, kind, width, height, bytes, hash, mime)
+    database.prepare('INSERT INTO media_objects (id, bytes) VALUES (?, ?)').run(id, bytes)
+    database.prepare(`INSERT INTO canvas_media (id, canvas_id, name, kind, width, height, object_id, checksum, mime)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, canvas.id, name, kind, width, height, id, hash, mime)
     database.exec('RELEASE save_media')
     return id
   } catch (error) {
@@ -216,7 +220,7 @@ export type PreviewMedia = { head: string, image: string }
 export function renderMedia(database: DatabaseSync, canvas: string, document: string): PreviewMedia | undefined {
   const media = JSON.parse(document) as Attachment
   const load = (id: string | null, kind: Kind) => id ? database.prepare(
-    'SELECT id, name, kind, width, height, mime, bytes FROM canvas_media WHERE canvas_id = ? AND id = ? AND kind = ?',
+    readMedia + ' AND m.kind = ?',
   ).get(canvas, id, kind) as Asset | undefined : undefined
   const font = load(media.font, 'font')
   const image = load(media.image, 'image')
@@ -237,8 +241,8 @@ export function copyMedia(database: DatabaseSync, source: string, destination: s
     const id = randomUUID()
     const original = String(record.id)
     database.prepare(`
-      INSERT INTO canvas_media (id, canvas_id, name, kind, width, height, bytes, checksum, mime)
-      SELECT ?, ?, name, kind, width, height, bytes, checksum, mime FROM canvas_media WHERE canvas_id = ? AND id = ?
+      INSERT INTO canvas_media (id, canvas_id, name, kind, width, height, object_id, checksum, mime)
+      SELECT ?, ?, name, kind, width, height, object_id, checksum, mime FROM canvas_media WHERE canvas_id = ? AND id = ?
     `).run(id, destination, source, original)
     assets.set(original, id)
   }

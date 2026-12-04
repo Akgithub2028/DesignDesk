@@ -31,11 +31,11 @@ Automated design-memory distillation belongs to AI-02. Larger asset ingestion an
 
 ## M5 import and renderer sequence
 
-Validated SVG and approved image URLs are available as private canvas media through IO-01. IO-02 places SVG and selected PDF pages as frames. The isolated renderer supports revision-bound PNG and PDF exports under IO-07 and static site capture under IO-03. CLI-04 opens a scoped MCP preview in the editor. OPS-02 tracks render caching and durable local object handling. CLI-03 tracks user-permitted browser-tab capture. See the tracker for provider and platform prerequisites.
+Validated SVG and approved image URLs are available as private canvas media through IO-01. IO-02 places SVG and selected PDF pages as frames. The isolated renderer supports revision-bound PNG and PDF exports under IO-07 and static site capture under IO-03. CLI-04 opens a scoped MCP preview in the editor. OPS-02 adds bounded live image caching and durable SQLite media objects for the single-host target. CLI-03 tracks user-permitted browser-tab capture. See the tracker for provider and platform prerequisites.
 
 ## Free production sequence
 
 1. The #8 package uses the OPS-01 storage and startup foundation. Local HTTPS, SSE, durable restart and backup/restore passed in Compose. Confirm free hosting eligibility, public TLS and replacement-host recovery before launch.
 2. Finish COL-02 (#26) on the existing realtime workstream. Validate reconnect, save acknowledgment, scoped presence, stream ownership, and bounded capacity through the production proxy before external onboarding.
-3. Use IO-01 (#46) for bounded canvas ingestion, quota checks and authorized asset references. OPS-02 (#49) owns isolated rendering and the durable filesystem or object-storage adapter. Establish operational limits and redacted monitoring with OPS-03 (#74).
+3. Use IO-01 (#46) for bounded canvas ingestion, quota checks and authorized asset references. OPS-02 (#49) supplies isolated rendering and local media objects in the same SQLite backup as the design. Establish operational limits and redacted monitoring with OPS-03 (#74).
 4. Deliver scoped MCP tools with AI-07 (#45), then build the first leased, bounded BYOK workflow across AI-01 (#41), AI-03 (#43) and AI-04 (#44). Add context roles and a user-operated runner through AI-02 (#42) and AI-05 (#50). Enable providers only after fixture and live-account verification. Subscription workers and included inference remain later paid-tier work with separate provider approval (#72, #71).

@@ -35,7 +35,7 @@ import { json, readBody, readBytes, RequestError, send } from './http.js'
 import { createNativeAuth } from './native-auth.js'
 import type { Frame } from './frames.js'
 import { framePreview } from './frame-preview.js'
-import { createImageLinks, layerExport } from './frame-exports.js'
+import { createFrameImageCache, createImageLinks, frameImageSnapshotKey, layerExport } from './frame-exports.js'
 import { createRenderer, pdfDocument } from './renderer.js'
 import { frameLayers, locateLayer } from './layers.js'
 import { pageLayerDocument } from './pages.js'
@@ -181,7 +181,12 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const assetImporter = createAssetImporter(config.assetImportHosts, config.assetImportProxy, options.downloadAsset)
   const website = createWebsiteCapture(config.websiteCaptureHosts, options.downloadWebsite)
   const imageLinks = createImageLinks(database, options.now)
-  let recentPublicImage: { frame: string, revision: number, bytes: Buffer } | undefined
+  const liveImages = createFrameImageCache(options.now)
+
+  function imageSnapshot(frame: ReturnType<typeof imageLinks.current>) {
+    return framePreview(frame.source, frame.fill, frame.layer_document, undefined,
+      renderMedia(database, frame.canvas_id, frame.media_document), true)
+  }
 
   async function renderPng(response: ServerResponse, snapshot: { html: string, width: number, height: number }, signal?: AbortSignal) {
     const cancelled = new AbortController()
@@ -1350,17 +1355,16 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const imageToken = /^\/frame-image\/([a-f0-9]{64})\.png$/.exec(path)?.[1]
     if (imageToken && method === 'GET') {
       const frame = imageLinks.current(imageToken)
-      if (recentPublicImage?.frame === frame.id && recentPublicImage.revision === frame.revision) {
-        return sendPng(response, recentPublicImage.bytes, frame.revision)
-      }
-      const document = framePreview(frame.source, frame.fill, frame.layer_document, undefined,
-        renderMedia(database, frame.canvas_id, frame.media_document), true)
+      const document = imageSnapshot(frame)
+      const key = frameImageSnapshotKey(frame, document)
+      const cached = liveImages.get(key)
+      if (cached) return sendPng(response, cached, frame.revision)
       const bytes = await renderPng(response, { ...frame, html: document })
       const current = imageLinks.current(imageToken)
-      if (current.revision !== frame.revision) {
+      if (frameImageSnapshotKey(current, imageSnapshot(current)) !== key) {
         throw new RequestError(409, 'IMAGE_REVISION_CHANGED', 'The frame changed during rendering. Reload the image.')
       }
-      recentPublicImage = { frame: frame.id, revision: frame.revision, bytes }
+      liveImages.set(key, bytes)
       return sendPng(response, bytes, frame.revision)
     }
 

@@ -1659,6 +1659,12 @@ test('PNG and PDF exports preserve selected revisions, isolate layers and rechec
   assert.equal((await send(livePath)).status, 200)
   assert.deepEqual(readdirSync(directory), [])
 
+  clock += 60_001
+  const refresh = send(livePath)
+  const refreshJob = await takeRequest()
+  writeFileSync(join(refreshJob, 'result.png'), png)
+  assert.equal((await refresh).status, 200)
+
   assert.equal((await send(path + '/frames', owner, {
     action: 'edit', frame: frame.id, revision: 4, source: '<main>New live revision</main>',
   })).status, 200)

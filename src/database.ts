@@ -513,6 +513,32 @@ const migrations = [
     PRIMARY KEY(requester_id, canvas_id, request_id)
   ) STRICT;
   CREATE INDEX design_task_receipt_expiry ON design_task_receipts(expires_at);`,
+  `CREATE TABLE media_objects (
+    id TEXT PRIMARY KEY,
+    bytes BLOB NOT NULL
+  ) STRICT;
+  INSERT INTO media_objects SELECT id, bytes FROM canvas_media;
+  CREATE TABLE canvas_media_next (
+    id TEXT PRIMARY KEY,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('font', 'image')),
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    object_id TEXT NOT NULL REFERENCES media_objects(id),
+    checksum TEXT NOT NULL,
+    mime TEXT NOT NULL DEFAULT 'image/png' CHECK(mime IN ('image/png', 'image/svg+xml', 'font/woff2')),
+    UNIQUE(canvas_id, kind, checksum)
+  ) STRICT;
+  INSERT INTO canvas_media_next SELECT id, canvas_id, name, kind, width, height, id, checksum, mime FROM canvas_media;
+  DROP TABLE canvas_media;
+  ALTER TABLE canvas_media_next RENAME TO canvas_media;
+  CREATE INDEX canvas_media_object ON canvas_media(object_id);
+  CREATE TRIGGER canvas_media_release_object AFTER DELETE ON canvas_media
+  BEGIN
+    DELETE FROM media_objects WHERE id = OLD.object_id
+      AND NOT EXISTS (SELECT 1 FROM canvas_media WHERE object_id = OLD.object_id);
+  END;`,
 ]
 
 export function openDatabase(path: string) {
