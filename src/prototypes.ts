@@ -133,3 +133,41 @@ export function copyPrototype(database: DatabaseSync, source: string, destinatio
   })
   if (hotspots.length || Object.keys(starts).length) save(database, destination, { revision: 1, starts, hotspots })
 }
+
+export function syncCapturedNavigation(database: DatabaseSync, canvas: string, page: string,
+  desired: Map<string, { frame: string, target: string, label: string }>) {
+  const state = graph(database, canvas)
+  const saved = database.prepare('SELECT links FROM capture_navigation WHERE page_id = ?').get(page)?.links
+  const previous = new Map((saved ? JSON.parse(String(saved)) : []) as [string, Hotspot][])
+  const current = new Map(state.hotspots.map(item => [item.id, item]))
+  const owned: [string, Hotspot][] = []
+  let changed = false
+  let preserved = 0
+  for (const [key, original] of previous) {
+    const present = current.get(original.id)
+    if (desired.has(key)) {
+      owned.push([key, original])
+      if (JSON.stringify(present) !== JSON.stringify(original)) preserved++
+    } else if (JSON.stringify(present) === JSON.stringify(original)) {
+      current.delete(original.id)
+      changed = true
+    }
+  }
+  for (const [key, link] of desired) {
+    if (previous.has(key)) continue
+    if ([...current.values()].some(item => item.frame === link.frame && item.target === link.target &&
+      item.label === link.label && item.trigger === 'click' && item.action === 'navigate' && item.layer === null)) continue
+    if (current.size >= 100) throw invalid('Remove a hotspot before importing more captured navigation.')
+    const hotspot: Hotspot = { id: randomUUID(), ...link, action: 'navigate', trigger: 'click', layer: null,
+      url: null, delay: 0, key: '', dismiss: false, transition: 'instant' }
+    current.set(hotspot.id, hotspot)
+    owned.push([key, hotspot])
+    changed = true
+  }
+  if (changed) save(database, canvas, { ...state, revision: state.revision + 1, hotspots: [...current.values()] })
+  if (JSON.stringify([...previous]) !== JSON.stringify(owned)) {
+    database.prepare(`INSERT INTO capture_navigation (page_id, links) VALUES (?, ?)
+      ON CONFLICT(page_id) DO UPDATE SET links = excluded.links`).run(page, JSON.stringify(owned))
+  }
+  return { changed, preserved }
+}

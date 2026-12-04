@@ -1683,6 +1683,84 @@ test('PNG and PDF exports preserve selected revisions, isolate layers and rechec
   assert.equal((await send(freshLink)).status, 404)
 })
 
+test('live screen sync scopes keys, refreshes stable routes and preserves manual changes', async t => {
+  const config = readConfig({})
+  const database = openDatabase(':memory:')
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  })
+  const send = (route: string, cookie: string, body?: object) => fetch(origin + route, {
+    method: body ? 'POST' : 'GET', redirect: 'manual', headers: { origin, cookie, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  async function register(email: string) {
+    const response = await send('/register', '', { email, name: 'Capture fixture', password: 'Capture fixture passphrase' })
+    assert.equal(response.status, 303)
+    return response.headers.getSetCookie()[0]!.split(';')[0]!
+  }
+  const owner = await register('sync-owner@example.test')
+  const editor = await register('sync-editor@example.test')
+  const { canvas } = await (await send('/api/v1/canvas', owner, { title: 'Live app' })).json()
+  const path = '/api/v1/canvas/' + canvas.id
+  const page = canvas.pages[0].id
+  const keys = path + '/capture-connections'
+  assert.equal((await send(path + '/access', owner, { action: 'grant', email: 'sync-editor@example.test', role: 'edit' })).status, 200)
+  const issue = { action: 'issue', label: 'App capture runner', page }
+  assert.equal((await send(keys, editor, issue)).status, 403)
+  const response = await send(keys, owner, issue)
+  assert.equal(response.status, 201)
+  const key = await response.json()
+  assert.doesNotMatch(await (await send(keys, owner)).text(), /dd_capture_/)
+  const capture = (input: object, current = key.token) => fetch(origin + '/api/v1/capture-sync', {
+    method: 'POST', headers: { authorization: 'Bearer ' + current, 'content-type': 'application/json' }, body: JSON.stringify(input),
+  })
+  const screen = (route: string, source: string) => ({ route, title: route, source, width: 600, height: 400 })
+  const initial = { screens: [screen('/', '<main>Home</main>'), screen('/settings', '<main>Settings</main>')],
+    links: [{ from: '/', to: '/settings', label: 'Open settings' }] }
+  assert.equal((await capture(initial, 'invalid')).status, 401)
+  const created = await (await capture(initial)).json()
+  assert.equal(created.page, page)
+  assert.deepEqual(created.screens.map((result: { status: string }) => result.status), ['created', 'created'])
+  const home = created.screens[0].frame
+  const settings = created.screens[1].frame
+  const prototypeResponse = await send(path + '/prototype', owner)
+  const proto = await prototypeResponse.json()
+  assert.deepEqual(proto.hotspots.map((item: { frame: string, target: string }) => [item.frame, item.target]), [[home, settings]])
+
+  const repeated = await (await capture(initial)).json()
+  assert.deepEqual(repeated.screens.map((result: { status: string }) => result.status), ['unchanged', 'unchanged'])
+  assert.equal(repeated.navigation.changed, false)
+  assert.equal((await capture({ screens: [screen('/rollback', '<p>Rollback</p>')], links: [{ from: '/rollback', to: '/unknown', label: 'Broken' }] })).status, 422)
+  assert.equal(database.prepare('SELECT count(*) AS n FROM frames').get()?.n, 2)
+
+  const next = await (await capture({ screens: [screen('/', '<main onclick="alert(1)">New home<script>unsafe()</script></main>')] })).json()
+  assert.deepEqual(next.screens[0], { route: '/', frame: home, revision: 1, status: 'updated' })
+  const newFrame = (await (await send(path + '/frames/' + home, owner)).json()).frame
+  assert.equal(newFrame.source, '<main>New home</main>')
+  const history = (await (await send(path + '/frames/' + home + '/history', owner)).json()).history
+  assert.equal(history[0].agent, 'App capture runner')
+  assert.equal((await send(path + '/frames', editor, { action: 'edit', frame: home, revision: 1, source: '<p>Human edit</p>' })).status, 200)
+  assert.equal((await send(path + '/prototype', owner, { revision: proto.revision, operation: 'hotspot', id: proto.hotspots[0].id,
+    frame: home, label: 'Manually named', action: 'navigate', trigger: 'click', target: settings })).status, 200)
+
+  const preserved = await (await capture(initial)).json()
+  assert.deepEqual(preserved.screens[0], { route: '/', frame: home, revision: 2, status: 'skipped', reason: 'LOCAL_CHANGE' })
+  assert.equal(preserved.navigation.preserved, 1)
+  const editedPrototype = await (await send(path + '/prototype', owner)).json()
+  assert.equal(editedPrototype.hotspots[0].label, 'Manually named')
+  assert.equal((await (await send(path + '/frames/' + home, owner)).json()).frame.source, '<p>Human edit</p>')
+  assert.equal((await send(keys, owner, { action: 'revoke', id: key.id })).status, 200)
+  assert.equal((await capture({ screens: [screen('/revoked', '<p>Revoked</p>')] })).status, 401)
+  assert.equal(database.prepare('SELECT count(*) AS n FROM frames').get()?.n, 2)
+})
+
 test('website capture imports only selected static pages and commits the batch atomically', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'designdesk-website-test-'))
   const config = readConfig({ RENDER_SPOOL: directory, WEBSITE_CAPTURE_HOSTS: 'design.example.test' })
