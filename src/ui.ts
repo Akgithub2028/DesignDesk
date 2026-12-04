@@ -19,7 +19,7 @@ import type { Frame, FrameSummary } from './frames.js'
 import type { Publication } from './gallery.js'
 import type { readPrototype } from './prototypes.js'
 import { canComment } from './comments.js'
-import type { CanvasComment } from './comments.js'
+import type { CanvasComment, taskComment } from './comments.js'
 import type { DiscoveryView } from './discovery.js'
 import type { Canvas, CanvasMember, MemberRole, Page } from './canvases.js'
 import type { Workspace, WorkspaceInvite, WorkspaceMember } from './workspaces.js'
@@ -263,7 +263,9 @@ export function dashboard(name: string, canvases: Canvas[], view: DiscoveryView,
     ${view.workspaceUnavailable ? '<p role="status">That workspace is unavailable. Showing results across your accessible canvases.</p>' : ''}
     ${canvases.length ? `<ul class="cards${view.layout === 'list' ? ' cards-list' : ''}">${canvases.map(canvas => `<li><a class="card" href="/canvas/${canvas.id}">
       <div class="thumbnail" aria-hidden="true"><span></span></div><div class="card-meta"><strong>${escape(canvas.title)}</strong>
-      <small>${canvas.role === 'owner' ? '' : 'Shared · '}Edited ${date.format(canvas.updated_at)}</small></div></a></li>`).join('')}</ul>`
+      <small>${canvas.role === 'owner' ? '' : 'Shared · '}Edited ${date.format(canvas.updated_at)}</small></div></a>
+      ${canvas.role === 'owner' || canvas.role === 'edit' ?
+        `<a href="/canvas/${canvas.id}/design-tasks" aria-label="Design tasks for ${escape(canvas.title)}">Design tasks</a>` : ''}</li>`).join('')}</ul>`
     : `<div class="empty"><h2>${filtered ? 'No matching canvases' : 'Your workspace is empty'}</h2>
       ${filtered ? '<a href="/">Clear filters</a>' : '<p>Give your first canvas a title to get started.</p>'}</div>`}
   </main>`)
@@ -328,6 +330,8 @@ function commentPanel(canvas: Canvas, path: string, comments: CanvasComment[],
   target?: { page: string, frame?: string, layer?: string }) {
   const action = escape(path) + '/comments'
   const mayPost = canComment(canvas.role)
+  const delegate = (comment: number) => path.startsWith('/canvas/') && (canvas.role === 'owner' || canvas.role === 'edit')
+    ? `<a href="${escape(path)}/design-tasks?comment=${comment}">Start task from comment</a>` : ''
   const mention = '<label>Mention collaborator by email<input type="email" name="mention" maxlength="254"></label>'
   const attribution = (comment: Pick<CanvasComment, 'author' | 'mention' | 'createdAt' | 'body'>) =>
     `<strong>${escape(comment.author)}</strong>${comment.createdAt ? ` <time datetime="${new Date(comment.createdAt).toISOString()}">${escape(new Date(comment.createdAt).toLocaleString('en-GB', { timeZone: 'UTC' }))} UTC</time>` : ''}
@@ -344,10 +348,11 @@ function commentPanel(canvas: Canvas, path: string, comments: CanvasComment[],
     </form>` : ''}
     ${comments.length ? `<ul>${comments.map(comment => `<li id="thread-${comment.id}">${attribution(comment)}
       <a href="${escape(path)}#thread-${comment.id}">Thread link</a>
+      ${delegate(comment.id)}
       ${comment.anchor && path.startsWith('/canvas/') ? `<a href="${escape(path + comment.anchor)}">Go to design</a>` : ''}
       ${comment.anchorMissing ? '<p>The original design target is unavailable.</p>' : ''}
       ${comment.resolved ? '<p>Resolved</p>' : ''}
-      ${comment.replies.length ? `<ul>${comment.replies.map(reply => '<li>' + attribution(reply) + '</li>').join('')}</ul>` : ''}
+      ${comment.replies.length ? `<ul>${comment.replies.map(reply => '<li>' + attribution(reply) + delegate(reply.id) + '</li>').join('')}</ul>` : ''}
       ${mayPost && !comment.resolved ? `<form method="post" action="${action}">
         <input type="hidden" name="thread" value="${comment.id}">
         <label>Reply<textarea name="body" maxlength="2000" required></textarea></label>${mention}
@@ -820,7 +825,8 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     <a href="/canvas/${canvas.id}/media">${t('Fonts and media')}</a>
     <a href="/canvas/${canvas.id}/guidance">${t('Design guidelines')}</a>
     <a href="/canvas/${canvas.id}/agent-connections">Agent connections</a>
-    ${editable ? `<a href="/canvas/${canvas.id}/design-tasks">Design tasks</a>` : ''}
+    ${editable ? `<a href="/canvas/${canvas.id}/design-tasks${options.selectedFrame ? '?frame=' + options.selectedFrame.id
+      : active ? '?page=' + active.id : ''}">Design tasks</a>` : ''}
     ${active ? `<a href="/canvas/${canvas.id}/prototype?page=${active.id}">${t('Play prototype')}</a>` : ''}
     ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame, editable, options.pageRevision, pageLayers, comments)}
     ${editable && active && typeof options.pageRevision === 'number' ? guideTools(canvas.id, active, options.pageRevision, guides) : ''}
@@ -1048,7 +1054,8 @@ export function libraryPage(name: string, team: Workspace, releases: ReturnType<
 }
 
 export function agentConnectionsPage(name: string, canvas: Canvas,
-  connections: { id: string, label: string, scope: string, expires_at: number, oauth_client: string | null, allow_tasks: number }[], key?: string) {
+  connections: { id: string, label: string, scope: string, expires_at: number, oauth_client: string | null,
+    allow_tasks: number, allow_intake: number }[], key?: string) {
   const path = '/canvas/' + canvas.id + '/agent-connections'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const date = new Intl.DateTimeFormat(appearance().locale, { dateStyle: 'medium', timeStyle: 'short' })
@@ -1062,10 +1069,12 @@ export function agentConnectionsPage(name: string, canvas: Canvas,
       <label>Access<select name="scope"><option value="view">Read frames</option>
         ${editable ? '<option value="edit">Read and replace frame markup</option>' : ''}</select></label>
       ${editable ? '<label><input type="checkbox" name="allowTasks"> Limit this edit key to running my queued design tasks</label>' : ''}
+      ${editable ? '<label><input type="checkbox" name="allowIntake"> Limit this edit key to submitting design briefs</label>' : ''}
       <button name="action" value="issue">Create key</button>
     </form>
     <ul>${connections.map(connection => `<li><strong>${escape(connection.label)}</strong>
-      · ${connection.allow_tasks ? 'Design tasks only' : connection.scope === 'edit' ? 'Read and edit' : 'Read only'} · Expires ${date.format(connection.expires_at)}
+      · ${connection.allow_intake ? 'Task intake only' : connection.allow_tasks ? 'Design tasks only'
+        : connection.scope === 'edit' ? 'Read and edit' : 'Read only'} · Expires ${date.format(connection.expires_at)}
       <form method="post" action="${path}"><input type="hidden" name="id" value="${connection.id}">
         ${connection.oauth_client ? '' : `<button name="action" value="rotate"${connection.scope === 'edit' && !editable ? ' disabled' : ''}>Rotate key</button>`}
         <button name="action" value="revoke">Revoke key</button></form></li>`).join('')}</ul>
@@ -1136,7 +1145,8 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
   tasks: ReturnType<ReturnType<typeof createDesignTasks>['list']>,
   shared: ReturnType<ReturnType<typeof createDesignTasks>['sharedProgress']>, media: ReturnType<typeof listMedia>,
   skills: ReturnType<typeof taskSkills>, references: FrameSummary[],
-  models?: ReturnType<ReturnType<typeof createModelAccounts>['list']>) {
+  models: ReturnType<ReturnType<typeof createModelAccounts>['list']> | undefined,
+  intake: { comment?: ReturnType<typeof taskComment>, page?: string, frame?: string }) {
   const path = '/canvas/' + canvas.id + '/design-tasks'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const images = media.filter(item => item.kind === 'image')
@@ -1151,9 +1161,12 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
     <h1>Design tasks</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
     ${editable ? `<p>Queued tasks run when an authorized agent claims them. <a href="/canvas/${canvas.id}/agent-connections">Manage agent access</a>.</p>
       <form class="canvas-access" method="post" action="${path}">
+        <input type="hidden" name="requestId" value="${randomUUID()}">
+        ${intake.comment ? `<input type="hidden" name="comment" value="${intake.comment.id}">
+          <p><a href="/canvas/${canvas.id}#thread-${intake.comment.thread}">Source comment thread</a></p>` : ''}
         <label>Destination page<select name="page" required>${canvas.pages.map(page =>
-          `<option value="${page.id}">${escape(page.title)}</option>`).join('')}</select></label>
-        <label>Design brief<textarea name="brief" required maxlength="8000"></textarea></label>
+          `<option value="${page.id}"${page.id === intake.page ? ' selected' : ''}>${escape(page.title)}</option>`).join('')}</select></label>
+        <label>Design brief<textarea name="brief" required maxlength="8000">${escape(intake.comment?.body ?? '')}</textarea></label>
         <label>Drafts<input name="drafts" type="number" required value="1" min="1" max="3"></label>
         ${models?.enabled ? `<label>Runner<select name="runner"><option value="local">Local worker</option>
           ${hostedDefault ? `<option value="hosted">Hosted default · ${escape(hostedDefault)}</option>` : ''}</select></label>
@@ -1167,12 +1180,12 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
         <label><input type="checkbox" name="includeTokens"> Include design tokens</label>
         <label><input type="checkbox" name="suggestGuidance"> Let the worker suggest guidance for review</label>
         <label><input type="checkbox" name="shareProgress"> Let signed-in canvas collaborators preview drafts while the task runs</label>
-        <details><summary>Skills and frame references</summary>
+        <details${intake.frame ? ' open' : ''}><summary>Skills and frame references</summary>
           <a href="/canvas/${canvas.id}/design-skills">Manage skills</a>
           ${skills.length ? `<fieldset><legend>Choose up to four skills</legend>${skills.map(skill =>
             `<label><input type="checkbox" name="skill:${skill.id}"> ${escape(skill.title)} · ${skill.scope}</label>`).join('')}</fieldset>` : ''}
           ${references.length ? `<fieldset><legend>Choose up to three frame references</legend>${references.map(frame =>
-            `<label><input type="checkbox" name="context-frame:${frame.id}"> ${escape(frame.title)}</label>`).join('')}</fieldset>` : ''}
+            `<label><input type="checkbox" name="context-frame:${frame.id}"${frame.id === intake.frame ? ' checked' : ''}> ${escape(frame.title)}</label>`).join('')}</fieldset>` : ''}
         </details>
         ${images.length ? `<fieldset><legend>Reference images</legend><p>Select up to three images totaling 3 MiB.</p>
           ${images.map(image => `<label><input type="checkbox" name="image:${image.id}"> ${escape(image.name)}</label>`).join('')}</fieldset>` : ''}
@@ -1191,6 +1204,7 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
       const key = createHash('sha256').update(JSON.stringify(task)).digest('base64url')
       return `<li data-task="${task.id}" data-task-key="${key}"${pending ? ' data-task-pending' : ''}>
         <p>${escape(task.brief)}</p><p role="status">${statuses[task.state]} · ${taskSpecialists.get(pipeline[task.pipeline_step] ?? '') ?? 'General design'}${pipeline.length > 1 ? ` · Stage ${task.pipeline_step + 1} of ${pipeline.length}` : ''}${task.model_id ? ' · ' + escape(task.model_id) : ''}${task.failure ? ' · ' + escape(task.failure) : ''}</p>
+        ${task.source_thread ? `<a href="/canvas/${canvas.id}#thread-${task.source_thread}">Source comment thread</a>` : task.intake === 'integration' ? '<p>Submitted by an integration</p>' : ''}
         ${attachments.length ? `<p>References: ${attachments.map(id => escape(images.find(image => image.id === id)?.name ?? 'Unavailable image')).join(', ')}</p>` : ''}
         ${frames.map((id, index) => `<a href="/canvas/${canvas.id}?page=${task.page_id}&amp;frame=${id}">Open draft ${index + 1}</a>`).join(' ')}
         ${task.checkpoints.filter(saved => task.state !== 'completed' || saved.recovered_frame).map(saved => `<section>

@@ -22,7 +22,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isIP } from 'node:net'
 import type { DatabaseSync } from 'node:sqlite'
 import { createAccounts } from './accounts.js'
-import { createComments } from './comments.js'
+import { createComments, taskComment } from './comments.js'
 import { createLiveCanvases, designRevision } from './live-canvas.js'
 import { createPresence } from './canvas-presence.js'
 import { createCanvases } from './canvases.js'
@@ -813,17 +813,24 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         const references = Object.keys(fields).filter(key => key.startsWith('context-frame:')).map(key => key.slice(14))
         const pipeline = [fields.stage2, fields.stage3, fields.stage4].filter(Boolean)
         const result = taskQueue.change(account.id, id, api ? fields : { ...fields, attachments, skills, references, pipeline })
-        return api ? json(response, fields.action === 'queue' ? 201 : 200, result) : redirect(response, '/canvas/' + id + '/design-tasks')
+        return api ? json(response, fields.action === 'queue' && !('repeated' in result) ? 201 : 200, result)
+          : redirect(response, '/canvas/' + id + '/design-tasks')
       }
       const canvas = canvases.get(account.id, id)
       const tasks = taskQueue.list(account.id, id)
       const shared = taskQueue.sharedProgress(account.id, id)
       if (api) return json(response, 200, { tasks, shared })
       const editable = canvas.role === 'owner' || canvas.role === 'edit'
+      const comment = editable && url.searchParams.has('comment') ? taskComment(database, canvas, url.searchParams.get('comment')) : undefined
+      const frameId = url.searchParams.get('frame') ?? comment?.frame
+      const selectedFrame = editable && frameId ? canvases.frame(account.id, id, frameId) : undefined
+      const requestedPage = selectedFrame?.page_id ?? comment?.page ?? url.searchParams.get('page')
+      const selectedPage = canvas.pages.find(page => page.id === requestedPage)
+      const references = editable ? canvas.pages.flatMap(page => canvases.frames(account.id, id, page.id)).slice(0, 100) : []
+      if (selectedFrame && !references.some(frame => frame.id === selectedFrame.id)) references.unshift(selectedFrame)
       return html(response, designTasksPage(account.name, canvas, tasks, shared, listMedia(database, id),
         editable ? taskSkills(database, id, account.id) : [],
-        editable ? canvas.pages.flatMap(page => canvases.frames(account.id, id, page.id)).slice(0, 100) : [],
-        editable ? modelAccounts.list(account.id) : undefined))
+        references, editable ? modelAccounts.list(account.id) : undefined, { comment, frame: selectedFrame?.id, page: selectedPage?.id }))
     }
 
     const agentRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/agent-connections$/.exec(path)

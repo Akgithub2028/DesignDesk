@@ -5,7 +5,8 @@ import type { createDesignTasks, WorkerAction } from './design-tasks.js'
 import { RequestError } from './http.js'
 
 type Scope = 'view' | 'edit'
-type Grant = { id: string, label: string, scope: Scope, expires_at: number, oauth_client: string | null, allow_tasks: number }
+type Grant = { id: string, label: string, scope: Scope, expires_at: number, oauth_client: string | null,
+  allow_tasks: number, allow_intake: number }
 type Credential = Grant & { account_id: string, canvas_id: string }
 const grantLifetime = 24 * 60 * 60_000
 const tokenDigest = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -80,6 +81,13 @@ const taskActions = new Map<string, WorkerAction>([
   ['checkpoint_design_task', 'checkpoint'], ['claim_design_feedback', 'feedback'], ['answer_design_feedback', 'answer'],
   ['advance_design_pipeline', 'advance'],
 ] as const)
+const intakeTool = {
+  name: 'queue_design_task',
+  description: 'Queue a brief on this connection’s canvas for a local worker. Reuse the submission UUID if delivery is retried.',
+  inputSchema: { type: 'object', additionalProperties: false, required: ['requestId', 'page', 'brief', 'drafts'],
+    properties: { requestId: frameProperty, page: frameProperty, brief: { type: 'string', maxLength: 8000 },
+      drafts: { type: 'integer', minimum: 1, maximum: 3 } } },
+}
 
 function object(value: unknown) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
@@ -101,7 +109,7 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     const token = /^Bearer (dd_agent_[a-f0-9]{64})$/i.exec(authorization ?? '')?.[1]
     if (!token) return undefined
     return database.prepare(`
-      SELECT g.id, g.label, g.scope, g.expires_at, g.account_id, g.canvas_id, g.allow_tasks, r.client_id AS oauth_client
+      SELECT g.id, g.label, g.scope, g.expires_at, g.account_id, g.canvas_id, g.allow_tasks, g.allow_intake, r.client_id AS oauth_client
       FROM agent_grants g LEFT JOIN agent_oauth_refresh r ON r.grant_id = g.id
       WHERE g.token_digest = ? AND g.expires_at > ?
     `).get(tokenDigest(token), now()) as Credential | undefined
@@ -109,7 +117,7 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
 
   function list(account: string, canvas: string) {
     return database.prepare(`
-      SELECT g.id, g.label, g.scope, coalesce(r.expires_at, g.expires_at) AS expires_at, r.client_id AS oauth_client, g.allow_tasks
+      SELECT g.id, g.label, g.scope, coalesce(r.expires_at, g.expires_at) AS expires_at, r.client_id AS oauth_client, g.allow_tasks, g.allow_intake
       FROM agent_grants g LEFT JOIN agent_oauth_refresh r ON r.grant_id = g.id
       WHERE g.account_id = ? AND g.canvas_id = ? AND coalesce(r.expires_at, g.expires_at) > ? ORDER BY g.label, g.id
     `).all(account, canvas, now()) as Grant[]
@@ -145,7 +153,9 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     }
     requireScope(canvas, scope)
     const allowTasks = fields.allowTasks === true || fields.allowTasks === 'on'
-    if (allowTasks && scope !== 'edit') throw invalidGrant('Task access requires an edit key.')
+    const allowIntake = fields.allowIntake === true || fields.allowIntake === 'on'
+    if ((allowTasks || allowIntake) && scope !== 'edit') throw invalidGrant('Task access requires an edit key.')
+    if (allowIntake && allowTasks) throw invalidGrant('Choose an intake key or a worker key.')
     database.prepare(`
       DELETE FROM agent_grants WHERE account_id = ? AND expires_at <= ? AND NOT EXISTS (
         SELECT 1 FROM agent_oauth_refresh WHERE grant_id = agent_grants.id AND expires_at > ?
@@ -153,10 +163,10 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     `).run(account, time, time)
     const grantId = randomUUID()
     const added = database.prepare(`
-      INSERT INTO agent_grants (id, account_id, canvas_id, label, scope, token_digest, expires_at, allow_tasks)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?
+      INSERT INTO agent_grants (id, account_id, canvas_id, label, scope, token_digest, expires_at, allow_tasks, allow_intake)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE (SELECT count(*) FROM agent_grants WHERE account_id = ?) < 20
-    `).run(grantId, account, canvasId, label, scope, tokenDigest(token), expiresAt, Number(allowTasks), account)
+    `).run(grantId, account, canvasId, label, scope, tokenDigest(token), expiresAt, Number(allowTasks), Number(allowIntake), account)
     if (!added.changes) throw new RequestError(429, 'AGENT_GRANT_LIMIT', 'Revoke an existing connection before adding another.')
     return { id: grantId, token, expiresAt }
   }
@@ -181,8 +191,12 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     if (method === 'ping') return result({})
     const writable = credential.scope === 'edit' && canEdit(canvas)
     const taskOnly = credential.allow_tasks === 1
+    const intakeOnly = credential.allow_intake === 1
     const canRun = writable && taskOnly
-    if (method === 'tools/list') return result({ tools: taskOnly ? (canRun ? taskTools : []) : writable ? tools : tools.slice(0, 1) })
+    if (method === 'tools/list') {
+      const available = intakeOnly ? (writable ? [intakeTool] : []) : taskOnly ? (canRun ? taskTools : []) : writable ? tools : tools.slice(0, 1)
+      return result({ tools: available })
+    }
     if (method !== 'tools/call') return error(-32601, 'Method not found')
 
     const name = params?.name
@@ -190,6 +204,20 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     const content = (payload: object, isError = false) => result({
       content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload, isError,
     })
+    if (name === intakeTool.name) {
+      if (!intakeOnly || !writable) return content({ code: 'AGENT_INTAKE_REQUIRED', message: 'This key cannot queue design tasks.' }, true)
+      try {
+        const args = object(params?.arguments) ?? {}
+        if (Object.keys(args).some(key => !['brief', 'page', 'drafts', 'requestId'].includes(key))) {
+          return error(-32602, 'Supply only the brief, target page, draft count and submission UUID')
+        }
+        const { brief, page, drafts, requestId } = args
+        return content(designTasks.change(credential.account_id, canvas.id, { action: 'queue', brief, page, drafts, requestId }, true))
+      } catch (failure) {
+        if (failure instanceof RequestError) return content({ code: failure.code, message: failure.message }, true)
+        throw failure
+      }
+    }
     if (taskAction || name === 'read_task_attachment') {
       if (!canRun) return content({ code: 'AGENT_TASK_REQUIRED', message: 'This key cannot run design tasks.' }, true)
       try {
@@ -203,7 +231,7 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
       }
     }
     if (name !== 'read_frame' && name !== 'replace_frame_source') return error(-32602, 'Unknown tool')
-    if (taskOnly) return content({ code: 'AGENT_TASK_ONLY', message: 'This key is limited to its design task tools.' }, true)
+    if (taskOnly || intakeOnly) return content({ code: 'AGENT_TASK_ONLY', message: 'This key is limited to its design task tools.' }, true)
     const args = object(params?.arguments)
     const frame = args?.frame
     if (!args || typeof frame !== 'string' || !/^[a-f0-9-]{36}$/.test(frame)) return error(-32602, 'Choose a frame ID')

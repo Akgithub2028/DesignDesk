@@ -23,6 +23,22 @@ function threadId(value: unknown) {
   return id
 }
 
+export function taskComment(database: DatabaseSync, canvas: Canvas, value: unknown) {
+  if (canvas.role !== 'owner' && canvas.role !== 'edit') {
+    throw new RequestError(403, 'TASK_EDIT_REQUIRED', 'Only a canvas editor can start a design task from a comment.')
+  }
+  const comment = database.prepare(`
+    SELECT message.id, message.body, thread.id AS thread, frame.id AS frame, page.id AS page
+    FROM canvas_comments message
+    JOIN canvas_comments thread ON thread.id = coalesce(message.parent_id, message.id) AND thread.canvas_id = message.canvas_id
+    LEFT JOIN frames frame ON frame.id = thread.frame_id AND frame.canvas_id = thread.canvas_id
+    LEFT JOIN pages page ON page.id = coalesce(frame.page_id, thread.page_id) AND page.canvas_id = thread.canvas_id AND page.archived = 0
+    WHERE message.id = ? AND message.canvas_id = ?
+  `).get(threadId(value), canvas.id) as { id: number, body: string, thread: number, frame: string | null, page: string | null } | undefined
+  if (!comment) throw new RequestError(404, 'THREAD_UNAVAILABLE', 'This comment is unavailable.')
+  return { ...comment, frame: comment.page ? comment.frame : null }
+}
+
 export function createComments(database: DatabaseSync, canReadCanvas: (actor: string, canvas: string) => boolean,
   enqueue?: (canvas: string, actor: string, comment: number) => void) {
   function anchor(canvas: Canvas, target: { page: unknown, frame: unknown, layer: unknown, x?: number | null, y?: number | null }) {

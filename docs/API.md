@@ -168,6 +168,10 @@ With a configured model keyring, `GET /api/v1/model-accounts` returns only the r
 
 Tasks use local workers by default. For hosted dispatch use `runner:"hosted"` and optionally `connection` and `model` together. Without an explicit pair, the hosted path uses only the requester's saved default. The task records the selected credential revision. A withdrawn model, replaced credential or provider rejection fails visibly. `retry-local` queues a stopped or failed hosted task for a local worker without sending the task to a provider.
 
+Pass an optional `requestId` UUID when queuing a task to get idempotent submission for seven days. Repeating the same request returns the original task ID and its current state with `repeated:true`. Reusing the UUID for different inputs returns 409. A comment-derived task may include the same-canvas `comment` ID in addition to the confirmed brief and destination page. DesignDesk records the original thread.
+
+An edit key explicitly issued with `allowIntake:true` can call `queue_design_task` with `{requestId, page, brief, drafts}` on its own canvas. Intake keys cannot claim tasks, access frame markup or route a run through a hosted provider. Integrations verify their own inbound events before submitting and reuse the same submission UUID when retrying delivery.
+
 Set `specialist` to `general`, `ux`, `copy`, `brand` or `accessibility`. Set `includeGuidance: true` to include the current guide, its revision and up to ten accepted proposals from the destination canvas in the claim. Workers receive reference material as design data. The worker's access remains limited to the queued task and its attached images regardless of the brief or guidance text.
 
 ## Frame CLI

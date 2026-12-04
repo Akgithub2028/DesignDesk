@@ -1308,6 +1308,56 @@ test('design task workers cannot double-claim or commit drafts after the request
   assert.deepEqual((await (await send(skillsPath, collaborator)).json()).skills, [])
   assert.equal((await send(taskPath, collaborator, { action: 'queue', page, drafts: 1, brief: 'Viewer tries to queue' })).status, 403)
   assert.equal((await call(otherAccount, tool.claim)).code, 'AGENT_TASK_REQUIRED')
+  assert.equal((await send(taskPath, owner, { action: 'stop', task: stopped })).status, 200)
+
+  const anchored = await send(path + '/comments', owner, { page, frame: referenceFrame.id, body: 'Design the lighter empty state.' })
+  assert.equal(anchored.status, 201)
+  const { root } = await anchored.json()
+  const replied = await send(path + '/comments', owner, { action: 'reply', thread: root, body: 'Use the shorter headline.' })
+  assert.equal(replied.status, 201)
+  const replyId = (await replied.json()).id
+  const browserTask = '/canvas/' + canvas.id + '/design-tasks?comment=' + replyId
+  const prefilled = await send(browserTask, owner)
+  assert.equal(prefilled.status, 200)
+  const form = await prefilled.text()
+  assert.match(form, /Use the shorter headline\.<\/textarea>/)
+  assert.ok(form.includes('name="context-frame:' + referenceFrame.id + '" checked'))
+  assert.match(form, new RegExp('#thread-' + root))
+  assert.doesNotMatch(await (await send(browserTask, collaborator)).text(), /Use the shorter headline/)
+  const otherComment = await send('/api/v1/canvas/' + unrelated.id + '/comments', owner, { body: 'Private outside discussion' })
+  const otherThread = (await otherComment.json()).root
+  const fromComment = { action: 'queue', page, drafts: 1, comment: replyId, brief: 'Use the shorter headline.', requestId: randomUUID() }
+  assert.equal((await send(taskPath, owner, { ...fromComment, comment: otherThread })).status, 404)
+  const received = await Promise.all([send(taskPath, owner, fromComment), send(taskPath, owner, fromComment)])
+  assert.deepEqual(received.map(result => result.status).sort(), [200, 201])
+  const firstId = (await received[0]!.json()).id
+  assert.equal((await received[1]!.json()).id, firstId)
+  assert.equal((await send(taskPath, owner, { ...fromComment, brief: 'Changed submission' })).status, 409)
+  const intake = await send(management, owner, { action: 'issue', label: 'Integration fixture', scope: 'edit', allowIntake: true })
+  assert.equal(intake.status, 201)
+  const intakeKey = (await intake.json()).token
+  const intakeArgs = { requestId: randomUUID(), page, drafts: 1, brief: 'Design an integration draft.' }
+  assert.equal((await call(workers[0]!, 'queue_design_task', intakeArgs)).code, 'AGENT_INTAKE_REQUIRED')
+  assert.equal((await call(intakeKey, tool.claim)).code, 'AGENT_TASK_REQUIRED')
+  assert.equal((await call(intakeKey, 'read_frame', { frame: referenceFrame.id })).code, 'AGENT_TASK_ONLY')
+  assert.equal((await call(intakeKey, 'queue_design_task', { ...intakeArgs, page: unrelated.pages[0].id })).code, 'INVALID_DESIGN_TASK')
+  const integration = await call(intakeKey, 'queue_design_task', intakeArgs)
+  assert.equal(integration.state, 'queued')
+  const replay = await call(intakeKey, 'queue_design_task', intakeArgs)
+  assert.equal(replay.id, integration.id)
+  assert.equal(replay.repeated, true)
+  const backlog = (await (await send(taskPath, owner)).json()).tasks
+  assert.deepEqual(backlog.filter((entry: { id: string }) => entry.id === firstId).map((entry: { intake: string, source_thread: number }) =>
+    [entry.intake, entry.source_thread]), [['comment', root]])
+  assert.equal(backlog.filter((entry: { intake: string }) => entry.intake === 'integration').length, 1)
+  assert.equal((await send(taskPath, owner, { action: 'stop', task: firstId })).status, 200)
+  const intakeClaim = (await call(workers[1]!, tool.claim)).task
+  assert.equal(intakeClaim.id, integration.id)
+  const intakeOutput = await call(workers[1]!, tool.complete, { task: integration.id, lease: intakeClaim.lease, designs: [design] })
+  assert.equal(intakeOutput.state, 'completed')
+  const importedDraft = (await (await send(path + '/frames/' + intakeOutput.frames[0], owner)).json()).frame
+  assert.equal(importedDraft.page_id, page)
+  assert.equal((await call(intakeKey, 'queue_design_task', intakeArgs)).state, 'completed')
 })
 
 test('frame CLI preserves both sides of a rename conflict and reports auth and timeout separately', async t => {
