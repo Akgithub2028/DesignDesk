@@ -355,6 +355,18 @@ const migrations = [
   ) STRICT;
   CREATE INDEX canvas_media_tickets_expiry ON canvas_media_tickets(expires_at);
   CREATE INDEX canvas_media_tickets_account ON canvas_media_tickets(account_id);`,
+  `CREATE TABLE agent_grants (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    scope TEXT NOT NULL CHECK(scope IN ('view', 'edit')),
+    token_digest TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX agent_grants_account ON agent_grants(account_id);
+  ALTER TABLE frame_versions ADD COLUMN agent_grant_id TEXT;
+  ALTER TABLE frame_versions ADD COLUMN agent_label TEXT;`,
 ]
 
 export function openDatabase(path: string) {

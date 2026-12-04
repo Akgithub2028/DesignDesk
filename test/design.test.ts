@@ -821,3 +821,106 @@ test('asset tickets bind file size, canvas and editor; one concurrent upload com
   assert.equal((await request(canvas + '/access', owner, { action: 'revoke', member: viewerId })).status, 200)
   assert.equal((await request(canvas + '/media/' + id, viewer)).status, 404)
 })
+
+test('canvas agent credentials enforce scope, current membership, rotation and revocation', async t => {
+  const config = readConfig({})
+  const database = openDatabase(':memory:')
+  let now = Date.now()
+  const server = createApp(database, config, { now: () => now })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  config.origin = new URL('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+  t.after(async () => {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  })
+
+  const send = (path: string, cookie: string, body?: object) => fetch(config.origin.origin + path, {
+    method: body ? 'POST' : 'GET', redirect: 'manual',
+    headers: { origin: config.origin.origin, cookie, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  async function register(email: string) {
+    const response = await send('/register', '', { email, name: 'Agent fixture', password: 'fixture agent passphrase' })
+    assert.equal(response.status, 303)
+    const cookie = response.headers.getSetCookie()[0]?.split(';')[0]
+    assert.ok(cookie)
+    return cookie
+  }
+  async function createFixture(cookie: string, title: string) {
+    const created = await send('/api/v1/canvas', cookie, { title })
+    assert.equal(created.status, 201)
+    const { canvas } = await created.json()
+    const path = '/api/v1/canvas/' + canvas.id
+    const response = await send(path + '/frames', cookie, {
+      action: 'create', page: canvas.pages[0].id, title: 'Workbench', width: 360, height: 240, source: '<main>Original</main>',
+    })
+    assert.equal(response.status, 201)
+    const { frame } = await response.json()
+    return { path, frame: String(frame.id) }
+  }
+  async function grant(path: string, cookie: string, scope: string) {
+    const response = await send(path + '/agent-connections', cookie, { action: 'issue', label: 'Design Client', scope })
+    assert.equal(response.status, 201)
+    return await response.json() as { id: string, token: string }
+  }
+  const invoke = (token: string, method: string, params?: object, origin?: string) => fetch(config.origin.origin + '/api/v1/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token, ...(origin ? { origin } : {}) },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  })
+  async function call(token: string, name: string, args: object) {
+    const reply = await invoke(token, 'tools/call', { name, arguments: args })
+    assert.equal(reply.status, 200)
+    const { result } = await reply.json()
+    return result
+  }
+
+  const owner = await register('agent-owner@example.test')
+  const viewer = await register('agent-viewer@example.test')
+  const { path, frame } = await createFixture(owner, 'Agent scope')
+  const other = await createFixture(owner, 'Unrelated scope')
+  const invite = await send(path + '/access', owner, { action: 'grant', email: 'agent-viewer@example.test', role: 'view' })
+  assert.equal(invite.status, 200)
+  const { members } = await invite.json()
+  assert.equal((await send(path + '/agent-connections', viewer, { action: 'issue', label: 'Invalid', scope: 'edit' })).status, 403)
+
+  const read = await grant(path, viewer, 'view')
+  const ownerRead = await grant(path, owner, 'view')
+  const edit = await grant(path, owner, 'edit')
+  const ready = await invoke(read.token, 'initialize', { protocolVersion: '2025-11-25' })
+  assert.equal(ready.status, 200)
+  assert.equal((await ready.json()).result.protocolVersion, '2025-11-25')
+  assert.equal((await invoke(read.token, 'tools/list', {}, 'https://outside.example.test')).status, 403)
+  const listing = (await (await invoke(read.token, 'tools/list')).json()).result.tools
+  assert.deepEqual(listing.map((tool: { name: string }) => tool.name), ['read_frame'])
+  assert.equal((await call(read.token, 'read_frame', { frame })).structuredContent.frame.source, '<main>Original</main>')
+  assert.equal((await call(ownerRead.token, 'read_frame', { frame: other.frame })).structuredContent.code, 'FRAME_UNAVAILABLE')
+  const replacement = { frame, revision: 0, source: '<main>Agent update</main>' }
+  assert.equal((await call(read.token, 'replace_frame_source', replacement)).structuredContent.code, 'AGENT_EDIT_REQUIRED')
+
+  const replaced = await call(edit.token, 'replace_frame_source', replacement)
+  assert.equal(replaced.isError, false)
+  assert.equal(replaced.structuredContent.revision, 1)
+  assert.equal((await call(edit.token, 'replace_frame_source', replacement)).structuredContent.code, 'STALE_FRAME')
+  assert.equal((await call(read.token, 'read_frame', { frame })).structuredContent.frame.source, replacement.source)
+  const history = await (await send(path + '/frames/' + frame + '/history', owner)).json()
+  assert.equal(history.history[0].agent, 'Design Client')
+
+  const management = path + '/agent-connections'
+  const stored = await (await send(management, owner)).text()
+  assert.doesNotMatch(stored, /dd_agent_/)
+  assert.equal((await send(management, viewer, { action: 'revoke', id: edit.id })).status, 404)
+  const rotation = await send(management, owner, { action: 'rotate', id: edit.id })
+  assert.equal(rotation.status, 201)
+  const { token: rotated } = await rotation.json()
+  assert.equal((await invoke(edit.token, 'tools/list')).status, 401)
+  assert.equal((await invoke(rotated, 'tools/list')).status, 200)
+  assert.equal((await send(management, owner, { action: 'revoke', id: edit.id })).status, 200)
+  assert.equal((await invoke(rotated, 'tools/list')).status, 401)
+
+  assert.equal((await send(path + '/access', owner, { action: 'revoke', member: members[0].id })).status, 200)
+  assert.equal((await invoke(read.token, 'tools/list')).status, 404)
+  now += 24 * 60 * 60_000
+  assert.equal((await invoke(ownerRead.token, 'tools/list')).status, 401)
+})

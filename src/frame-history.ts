@@ -19,10 +19,10 @@ export function recordFrameVersion(database: DatabaseSync, frameId: string, acto
 
 export function frameHistory(database: DatabaseSync, frameId: string) {
   return database.prepare(`
-    SELECT v.revision, v.timestamp, v.operation, a.name AS author, json_array_length(v.stream_offsets) AS steps
+    SELECT v.revision, v.timestamp, v.operation, a.name AS author, v.agent_label AS agent, json_array_length(v.stream_offsets) AS steps
     FROM frame_versions AS v LEFT JOIN accounts AS a ON a.id = v.author_id
     WHERE v.frame_id = ? ORDER BY v.revision DESC
-  `).all(frameId) as { revision: number, timestamp: number, operation: string, author: string | null, steps: number }[]
+  `).all(frameId) as { revision: number, timestamp: number, operation: string, author: string | null, agent: string | null, steps: number }[]
 }
 
 export function frameVersion(database: DatabaseSync, frameId: string, value: unknown) {

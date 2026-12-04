@@ -123,3 +123,9 @@ For a single-use upload, post JSON `{kind, size}` to `/api/v1/canvas/:id/media/t
 Use `GET /api/v1/canvas/:id/media/:assetId` to download the original bytes. The request requires a signed-in account with current access to that canvas. The attachment uses the detected media type and private, noncacheable delivery.
 
 Use `/api/v1/canvas/:id/guidance` for the active guide, pinned examples, and reviewed memory. Editors can propose and review suggestions with the current guide revision. Markdown export with `?format=markdown` includes accepted guidance.
+
+## Scoped agent connections
+
+Use **Agent connections** on a canvas, or authenticate with a browser session and post `{action: "issue", label, scope}` to `/api/v1/canvas/:id/agent-connections`. A `view` key reads visible frames. An `edit` key can also replace markup if its issuing user still has edit access. The response shows the secret once. Keys expire after 24 hours. The management endpoint lists current connections without secrets and accepts `{action: "rotate", id}` and `{action: "revoke", id}`.
+
+Configure an MCP client that supports a custom bearer token to send JSON-RPC by HTTP POST to `/api/v1/mcp`. Send `Authorization: Bearer <key>`. The endpoint responds with JSON and supports `initialize`, `ping`, `tools/list` and `tools/call`. Discover the connection's tools with `tools/list`. `read_frame` takes a `frame` ID. `replace_frame_source` takes `frame`, `revision`, and `source`. Stale revisions fail without changing the design. History records the issuing account and the connection label. Revocation and rotation invalidate the old key immediately. OAuth consent and automatic refresh remain separate work under #45.
