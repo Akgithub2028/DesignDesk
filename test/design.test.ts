@@ -259,7 +259,25 @@ test('page writes are revision checked and canvas copies remain independent afte
   assert.equal(deletion.status, 200)
   assert.equal((await request(framePath, editor, { action: 'transfer', frame: frame.id, page: third.active, revision: 10 })).status, 404)
 
-  assert.equal((await request(source + '/comments', editor, { body: 'Do not copy discussion' })).status, 201)
+  const commenter = await register('commenter@example.test')
+  assert.equal((await request(source + '/access', owner, { action: 'grant', email: 'commenter@example.test', role: 'comment' })).status, 200)
+  const discussion = source + '/comments'
+  const opened = await request(discussion, editor, {
+    body: 'Do not copy discussion', page: second, frame: frame.id, mention: 'commenter@example.test',
+  })
+  assert.equal(opened.status, 201)
+  const { root } = await opened.json()
+  assert.equal((await request(discussion, commenter, { action: 'reply', thread: root, body: 'Shared thread reply' })).status, 201)
+  assert.equal((await request(discussion, commenter, { action: 'resolve', thread: root })).status, 403)
+  assert.equal((await request(discussion, owner, { action: 'resolve', thread: root })).status, 201)
+  assert.equal((await request(discussion, commenter, { action: 'reply', thread: root, body: 'Closed thread reply' })).status, 409)
+  assert.equal((await request(discussion, editor, { action: 'reopen', thread: root })).status, 201)
+  const { comments: threads } = await (await request(discussion, commenter)).json()
+  assert.equal(threads[0].replies[0].body, 'Shared thread reply')
+  assert.match(threads[0].anchor, new RegExp(frame.id))
+  assert.equal((await request(discussion)).status, 401)
+  assert.equal((await request('/api/v1/canvas/' + unrelated.id + '/comments', outsider,
+    { action: 'reply', thread: root, body: 'Cross-canvas reply' })).status, 404)
   const copied = await request(source + '/duplicate', editor, {})
   assert.equal(copied.status, 201)
   const { canvas: copy } = await copied.json()
@@ -280,6 +298,13 @@ test('page writes are revision checked and canvas copies remain independent afte
   assert.equal(surviving.frame.id, frame.id)
   assert.equal(surviving.frame.page_id, first)
   assert.equal(surviving.frame.width, 512)
+  const movedThread = (await (await request(discussion, commenter)).json()).comments[0]
+  assert.match(movedThread.anchor, new RegExp(first))
+  const deleteFrame = await request(framePath, owner, { action: 'delete', frame: frame.id, revision: surviving.frame.revision, confirm: true })
+  assert.equal(deleteFrame.status, 200)
+  const staleThread = (await (await request(discussion, commenter)).json()).comments[0]
+  assert.equal(staleThread.anchorMissing, true)
+  assert.equal(staleThread.replies[0].body, 'Shared thread reply')
   assert.equal((await request(source + '/delete', editor, { confirm: true })).status, 403)
   assert.equal((await request(source + '/delete', owner, {})).status, 422)
   assert.equal((await request(source + '/delete', owner, { confirm: true })).status, 200)

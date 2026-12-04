@@ -142,7 +142,14 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     return true
   }
   const canvases = createCanvases(database)
-  const comments = createComments(database)
+  const comments = createComments(database, (actor, id) => {
+    try {
+      return Boolean(canvases.getSummary(actor, id))
+    } catch (error) {
+      if (error instanceof RequestError && error.status === 404) return false
+      throw error
+    }
+  })
   const gallery = createGallery(database)
   const streamCanvas = createLiveCanvases(options.shutdown)
   const presence = createPresence()
@@ -536,7 +543,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           const requested = url.searchParams.get('page')
           const page = canvas.pages.find(item => item.id === requested) ?? canvas.pages[0]
           const frames = page ? canvases.frames(viewer.id, id, page.id) : []
-          return { ...canvas, revision: designRevision(page?.id, canvas.pageRevision, frames), presence: presence.visible(id, viewer.id) }
+          return { ...canvas, revision: designRevision(page?.id, canvas.pageRevision, frames, comments.revision(id)), presence: presence.visible(id, viewer.id) }
         } catch (error) {
           if (!(error instanceof RequestError) || error.status !== 404) throw error
           if (viewer && sharedCanvasId) {
@@ -560,16 +567,16 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const fields = post ? await readBody(request) : undefined
       if (!accounts.find(token)) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access comments.')
       const canvas = kind === 'share' ? canvases.getSharedSummary(id, account.id) : canvases.getSummary(account.id, id)
-      const commentId = fields && comments.add(canvas, account.id, fields.body)
-      if (!api) return redirect(response, '/' + discussion + '#comments')
-      return fields ? json(response, 201, { id: commentId }) : json(response, 200, { comments: comments.list(canvas) })
+      const thread = fields && comments.change(canvas, account.id, fields)
+      if (!api) return redirect(response, '/' + discussion + (thread ? '#thread-' + thread.root : '#comments'))
+      return thread ? json(response, 201, thread) : json(response, 200, { comments: comments.list(canvas, account.id) })
     }
 
     const shareToken = shareRoute.exec(path)?.[1]
     if (shareToken && (method === 'GET' || post)) {
       if (!post) {
         const canvas = canvases.getShared(shareToken, account?.id)
-        return html(response, sharedCanvasPage(canvas, path, Boolean(account), undefined, account ? comments.list(canvas) : []))
+        return html(response, sharedCanvasPage(canvas, path, Boolean(account), undefined, account ? comments.list(canvas, account.id) : []))
       }
       if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to edit a shared canvas.')
       const fields = await readBody(request)
@@ -579,7 +586,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       } catch (error) {
         if (!(error instanceof RequestError) || error.status !== 422) throw error
         const canvas = canvases.getShared(shareToken, account.id)
-        return html(response, sharedCanvasPage(canvas, path, true, error.message, comments.list(canvas)), 422)
+        return html(response, sharedCanvasPage(canvas, path, true, error.message, comments.list(canvas, account.id)), 422)
       }
     }
 
@@ -722,7 +729,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
             frames: activePage ? canvases.frames(account.id, id, activePage.id) : [],
             guides: activePage ? canvases.guides(account.id, id, activePage.id) : [],
             pageLayers: activePage ? pageLayerDocument(database, id, activePage.id) : '[]',
-            pageRevision: canvas.pageRevision, comments: comments.list(canvas),
+            pageRevision: canvas.pageRevision, comments: comments.list(canvas, account.id), commentsRevision: comments.revision(id),
           }), error.status)
         }
       }
@@ -806,7 +813,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           shareRole: result.role === 'owner' ? canvases.getShareRole(account.id, id) : undefined,
           shareOpen: url.searchParams.get('share') === '1',
           workspaces: result.role === 'owner' ? workspaces.list(account.id) : undefined,
-          comments: comments.list(result),
+          comments: comments.list(result, account.id), commentsRevision: comments.revision(id),
           publication: result.role === 'owner' ? gallery.isPublished(result.id) : undefined,
         }))
       }

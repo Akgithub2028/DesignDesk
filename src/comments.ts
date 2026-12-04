@@ -1,26 +1,134 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Canvas } from './canvases.js'
 import { RequestError } from './http.js'
+import { frameLayers, locateLayer } from './layers.js'
 
-export type CanvasComment = { id: number, body: string, author: string }
+type CommentEntry = { id: number, body: string, author: string, mention: string | null, createdAt: number }
+export type CanvasComment = CommentEntry & {
+  replies: CommentEntry[], resolved: boolean, canResolve: boolean, anchor?: string, anchorMissing: boolean,
+}
+type Row = CommentEntry & {
+  authorId: string | null, parent: number | null, page: string | null, frame: string | null, layer: string | null, resolved: number,
+}
+
 export const canComment = (role: Canvas['role']) => role === 'owner' || role === 'edit' || role === 'comment'
 
-export function createComments(database: DatabaseSync) {
+function mayResolve(role: Canvas['role'], viewer: string, author: unknown) {
+  return role === 'owner' || role === 'edit' || role === 'comment' && author === viewer
+}
+
+function threadId(value: unknown) {
+  const id = typeof value === 'string' && /^\d+$/.test(value) || typeof value === 'number' ? Number(value) : NaN
+  if (!Number.isSafeInteger(id) || id < 1) throw new RequestError(422, 'INVALID_THREAD', 'Choose a comment thread.')
+  return id
+}
+
+export function createComments(database: DatabaseSync, canReadCanvas: (actor: string, canvas: string) => boolean) {
+  function anchor(canvas: Canvas, target: { page: unknown, frame: unknown, layer: unknown }) {
+    const query = new URLSearchParams()
+    let page = typeof target.page === 'string' ? target.page : ''
+    let document: unknown
+    if (target.frame) {
+      if (typeof target.frame !== 'string') return
+      const frame = database.prepare('SELECT page_id, hidden, layer_document FROM frames WHERE canvas_id = ? AND id = ?')
+        .get(canvas.id, target.frame)
+      if (!frame || frame.hidden && canvas.role !== 'owner' && canvas.role !== 'edit') return
+      page = String(frame.page_id)
+      query.set('frame', target.frame)
+      document = frame.layer_document
+    }
+    const entry = database.prepare('SELECT layer_document FROM pages WHERE canvas_id = ? AND id = ? AND archived = 0')
+      .get(canvas.id, page)
+    if (!entry) return
+    query.set('page', page)
+    if (target.layer) {
+      if (typeof target.layer !== 'string' || !locateLayer(frameLayers(String(document ?? entry.layer_document)), target.layer)) return
+      query.set('element', target.layer)
+    }
+    return '?' + query
+  }
+
+  function mention(canvas: Canvas, value: unknown) {
+    if (!value) return null
+    if (typeof value === 'string' && value.length <= 254) {
+      const member = database.prepare('SELECT id FROM accounts WHERE email = ?').get(value.trim().toLowerCase())
+      if (member && canReadCanvas(String(member.id), canvas.id)) return String(member.id)
+    }
+    throw new RequestError(422, 'MENTION_UNAVAILABLE', 'That collaborator cannot be mentioned here.')
+  }
+
   return {
-    list(canvas: Canvas) {
-      return database.prepare(`
-        SELECT c.id, c.body, coalesce(a.name, 'Deleted account') AS author
-        FROM canvas_comments AS c LEFT JOIN accounts AS a ON a.id = c.author_id
-        WHERE canvas_id = ? ORDER BY c.id DESC LIMIT 100
-      `).all(canvas.id) as CanvasComment[]
+    revision(canvasId: string) {
+      return Number(database.prepare('SELECT comments_revision FROM canvases WHERE id = ?').get(canvasId)?.comments_revision ?? 0)
     },
-    add(canvas: Canvas, accountId: string, value: unknown) {
+    list(canvas: Canvas, viewer: string) {
+      const rows = database.prepare(`
+        WITH roots AS (
+          SELECT id FROM canvas_comments WHERE canvas_id = ? AND parent_id IS NULL ORDER BY id DESC LIMIT 100
+        )
+        SELECT c.id, c.body, coalesce(a.name, 'Deleted account') AS author, a.id AS authorId, m.name AS mention,
+          c.created_at AS createdAt, c.parent_id AS parent, c.page_id AS page, c.frame_id AS frame, c.layer_id AS layer, c.resolved
+        FROM canvas_comments c LEFT JOIN accounts a ON a.id = c.author_id LEFT JOIN accounts m ON m.id = c.mention_id
+        WHERE c.canvas_id = ? AND (c.id IN roots OR c.parent_id IN roots)
+        ORDER BY c.id DESC
+      `).all(canvas.id, canvas.id) as Row[]
+      const grouped = new Map<number, CommentEntry[]>()
+      for (const row of rows) {
+        if (row.parent === null) continue
+        const { id, body, author, mention, createdAt } = row
+        const replies = grouped.get(row.parent) ?? []
+        replies.push({ id, body, author, mention, createdAt })
+        grouped.set(row.parent, replies)
+      }
+      return rows.filter(row => row.parent === null).map((row): CanvasComment => {
+        const { id, body, author, mention, createdAt } = row
+        const href = row.page || row.frame ? anchor(canvas, row) : undefined
+        return { id, body, author, mention, createdAt, resolved: Boolean(row.resolved), replies: grouped.get(id)?.reverse() ?? [],
+          canResolve: mayResolve(canvas.role, viewer, row.authorId), anchor: href, anchorMissing: Boolean((row.page || row.frame) && !href) }
+      })
+    },
+    change(canvas: Canvas, accountId: string, fields: Record<string, unknown>) {
       if (!canComment(canvas.role)) throw new RequestError(403, 'CANVAS_COMMENT_REQUIRED', 'Your canvas role cannot post comments.')
-      const body = typeof value === 'string' ? value.trim() : ''
-      if (!body || body.length > 2000) throw new RequestError(422, 'INVALID_COMMENT', 'Enter a comment of 1–2,000 characters.')
-      const result = database.prepare('INSERT INTO canvas_comments (canvas_id, author_id, body) VALUES (?, ?, ?)')
-        .run(canvas.id, accountId, body)
-      return Number(result.lastInsertRowid)
+      const action = fields.action ?? 'add'
+      const parent = action !== 'add' ? threadId(fields.thread) : null
+      const thread = parent === null ? undefined : database.prepare(`
+        SELECT author_id, resolved FROM canvas_comments WHERE id = ? AND canvas_id = ? AND parent_id IS NULL
+      `).get(parent, canvas.id)
+      if (parent !== null && !thread) throw new RequestError(404, 'THREAD_UNAVAILABLE', 'This thread is unavailable.')
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        let id = parent
+        if (action === 'resolve' || action === 'reopen') {
+          if (!mayResolve(canvas.role, accountId, thread?.author_id)) throw new RequestError(403, 'THREAD_MANAGE_REQUIRED', 'You cannot change this thread status.')
+          database.prepare('UPDATE canvas_comments SET resolved = ? WHERE canvas_id = ? AND id = ?')
+            .run(Number(action === 'resolve'), canvas.id, parent)
+        } else {
+          if (action !== 'add' && action !== 'reply') throw new RequestError(422, 'INVALID_THREAD_ACTION', 'Choose a thread action.')
+          if (thread?.resolved) throw new RequestError(409, 'THREAD_RESOLVED', 'Reopen this thread before replying.')
+          const body = typeof fields.body === 'string' ? fields.body.trim() : ''
+          if (!body || body.length > 2000) throw new RequestError(422, 'INVALID_COMMENT', 'Enter a comment of 1–2,000 characters.')
+          const target = parent === null ? { page: fields.page, frame: fields.frame, layer: fields.layer } : {}
+          if ((target.page || target.frame || target.layer) && !anchor(canvas, { page: target.page, frame: target.frame, layer: target.layer })) {
+            throw new RequestError(422, 'ANCHOR_UNAVAILABLE', 'Choose a visible design target on this canvas.')
+          }
+          if (parent !== null && Number(database.prepare('SELECT count(*) AS total FROM canvas_comments WHERE parent_id = ?').get(parent)?.total) >= 30) {
+            throw new RequestError(409, 'THREAD_CAPACITY', 'This thread has reached its reply limit.')
+          }
+          const result = database.prepare(`
+            INSERT INTO canvas_comments (canvas_id, author_id, body, parent_id, page_id, frame_id, layer_id, mention_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `).run(canvas.id, accountId, body, parent,
+            typeof target.page === 'string' ? target.page : null, typeof target.frame === 'string' ? target.frame : null,
+            typeof target.layer === 'string' ? target.layer : null, mention(canvas, fields.mention), Date.now())
+          id = Number(result.lastInsertRowid)
+        }
+        database.prepare('UPDATE canvases SET comments_revision = comments_revision + 1 WHERE id = ?').run(canvas.id)
+        database.exec('COMMIT')
+        return { id, root: parent ?? id }
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
     },
   }
 }

@@ -257,6 +257,15 @@ const migrations = [
     source TEXT NOT NULL,
     expires_at INTEGER NOT NULL
   ) STRICT;`,
+  `ALTER TABLE canvases ADD COLUMN comments_revision INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE canvas_comments ADD COLUMN parent_id INTEGER REFERENCES canvas_comments(id) ON DELETE CASCADE;
+  ALTER TABLE canvas_comments ADD COLUMN page_id TEXT;
+  ALTER TABLE canvas_comments ADD COLUMN frame_id TEXT;
+  ALTER TABLE canvas_comments ADD COLUMN layer_id TEXT;
+  ALTER TABLE canvas_comments ADD COLUMN mention_id TEXT REFERENCES accounts(id) ON DELETE SET NULL;
+  ALTER TABLE canvas_comments ADD COLUMN resolved INTEGER NOT NULL DEFAULT 0 CHECK(resolved IN (0, 1));
+  ALTER TABLE canvas_comments ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX canvas_comments_thread ON canvas_comments(parent_id, id);`,
 ]
 
 export function openDatabase(path: string) {

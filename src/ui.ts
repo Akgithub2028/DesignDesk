@@ -288,15 +288,36 @@ export function shareCreatedPage(link: string, canvas: string) {
     </main>`)
 }
 
-function commentPanel(canvas: Canvas, path: string, comments: CanvasComment[]) {
+function commentPanel(canvas: Canvas, path: string, comments: CanvasComment[],
+  target?: { page: string, frame?: string, layer?: string }) {
+  const action = escape(path) + '/comments'
+  const mayPost = canComment(canvas.role)
+  const mention = '<label>Mention collaborator by email<input type="email" name="mention" maxlength="254"></label>'
+  const attribution = (comment: Pick<CanvasComment, 'author' | 'mention' | 'createdAt' | 'body'>) =>
+    `<strong>${escape(comment.author)}</strong>${comment.createdAt ? ` <time datetime="${new Date(comment.createdAt).toISOString()}">${escape(new Date(comment.createdAt).toLocaleString('en-GB', { timeZone: 'UTC' }))} UTC</time>` : ''}
+      <p>${escape(comment.body)}</p>${comment.mention ? `<p>Mentioned ${escape(comment.mention)}</p>` : ''}`
   return `<section class="canvas-access" id="comments"><h2>Comments</h2>
-    ${canComment(canvas.role) ? `<form method="post" action="${escape(path)}/comments">
+    ${mayPost ? `<form method="post" action="${action}">
+      ${target ? `<input type="hidden" name="page" value="${escape(target.page)}">${target.frame ? `<input type="hidden" name="frame" value="${escape(target.frame)}">` : ''}${target.layer ? `<input type="hidden" name="layer" value="${escape(target.layer)}">` : ''}` : ''}
       <label>Comment<textarea name="body" maxlength="2000" required></textarea></label>
-      <button type="submit">Post comment</button>
+      ${mention}<button type="submit">Post comment</button>
     </form>` : ''}
-    ${comments.length ? `<ul>${comments.map(comment =>
-      `<li><strong>${escape(comment.author)}</strong><p>${escape(comment.body)}</p></li>`).join('')}</ul>`
-      : '<p>No comments yet.</p>'}
+    ${comments.length ? `<ul>${comments.map(comment => `<li id="thread-${comment.id}">${attribution(comment)}
+      <a href="${escape(path)}#thread-${comment.id}">Thread link</a>
+      ${comment.anchor && path.startsWith('/canvas/') ? `<a href="${escape(path + comment.anchor)}">Go to design</a>` : ''}
+      ${comment.anchorMissing ? '<p>The original design target is unavailable.</p>' : ''}
+      ${comment.resolved ? '<p>Resolved</p>' : ''}
+      ${comment.replies.length ? `<ul>${comment.replies.map(reply => '<li>' + attribution(reply) + '</li>').join('')}</ul>` : ''}
+      ${mayPost && !comment.resolved ? `<form method="post" action="${action}">
+        <input type="hidden" name="thread" value="${comment.id}">
+        <label>Reply<textarea name="body" maxlength="2000" required></textarea></label>${mention}
+        <button name="action" value="reply">Post reply</button>
+      </form>` : ''}
+      ${comment.canResolve ? `<form method="post" action="${action}">
+        <input type="hidden" name="thread" value="${comment.id}">
+        <button name="action" value="${comment.resolved ? 'reopen' : 'resolve'}">${comment.resolved ? 'Reopen thread' : 'Resolve thread'}</button>
+      </form>` : ''}
+    </li>`).join('')}</ul>` : '<p>No comments yet.</p>'}
   </section>`
 }
 
@@ -608,7 +629,7 @@ function guideTools(canvasId: string, page: Page, revision: number, guides: Guid
 
 export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, options: {
   error?: string, pendingTitle?: string, members?: CanvasMember[], accessOpen?: boolean,
-  shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[], comments?: CanvasComment[], publication?: boolean,
+  shareRole?: MemberRole | null, shareOpen?: boolean, workspaces?: Workspace[], comments?: CanvasComment[], commentsRevision?: number, publication?: boolean,
   activePage?: Page, pageRevision?: number, unavailableTarget?: boolean, frames?: FrameSummary[], selectedFrame?: Frame,
   guides?: Guide[], pageLayers?: string, history?: Parameters<typeof frameReview>[2], reversals?: { undo: boolean, redo: boolean }, element?: string,
 } = {}) {
@@ -623,7 +644,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
       ${escape(frame.title)}${frame.hidden ? ' (hidden)' : ''}</a></li>`).join('')}</ul>` : ''
   const sidebar = `<h2>Pages</h2><ul class="pages">${canvas.pages.map(page =>
     `<li><a href="/canvas/${canvas.id}?page=${page.id}"${page.id === active?.id ? ' aria-current="page"' : ''}>${escape(page.title)}</a></li>`).join('')}</ul>${frameList}`
-  const liveRevision = designRevision(active?.id, options.pageRevision ?? 0, frames)
+  const liveRevision = designRevision(active?.id, options.pageRevision ?? 0, frames, options.commentsRevision)
   return shell(canvas.title, name, `<main id="main" class="canvas" data-live-canvas="${canvas.role}"
     data-design-revision="${escape(liveRevision)}" data-live-page="${active?.id ?? ''}" aria-label="${escape(canvas.title)}">
     <div class="canvas-toolbar">
@@ -669,7 +690,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     ${options.selectedFrame ? frameReview(canvas.id, options.selectedFrame, options.history ?? [], editable, options.reversals) : ''}
     ${typeof options.pageRevision === 'number' && editable
       ? pageTools(canvas.id, canvas.pages, active, options.pageRevision) : ''}
-    ${commentPanel(canvas, `/canvas/${canvas.id}`, comments)}
+    ${commentPanel(canvas, `/canvas/${canvas.id}`, comments, active && { page: active.id, frame: options.selectedFrame?.id, layer: options.element })}
     <details class="canvas-access"><summary>Canvas actions</summary>
       <form method="post" action="/canvas/${canvas.id}/duplicate"><button type="submit">Duplicate canvas</button></form>
       ${canvas.role === 'owner' ? `<details><summary>Delete canvas</summary>

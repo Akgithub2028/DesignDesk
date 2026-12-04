@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · Pinned discussion threads
+
+- **COL-03 #27** adds page, frame and element anchors, replies, collaborator mentions and resolve/reopen controls. Frame anchors follow transfers and inaccessible or removed design targets leave the conversation readable. Anonymous viewers cannot read discussions. Agent mentions require the AI-01 runner.
+- **Verification** the HTTP design fixture covers replies across roles, thread moderation, cross-canvas denial, anchor transfer and access after target deletion.
+- **Next** add queued activity digests under COL-04 #29 and continue prototype authoring and playback.
+
 ## 4 December 2026 · Realtime and frame streams
 
 - **COL-02 #26 and CAN-04 #21** integrate revision snapshots, save receipts and viewport following with the production package. Frame streams use an expiring ownership lease. Partial source stays separate from the current revision until the owning editor completes it. Active streams reject competing edits, restore and approval.
