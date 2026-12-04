@@ -127,6 +127,12 @@ Enable the isolated renderer and set `WEBSITE_CAPTURE_HOSTS` in the app environm
 
 Editors can find **Import a website** under **Fonts and media**. Discovery lists the starting page and up to 11 same-origin links from that page. Preview shows the selected viewport, which defaults to 1280 × 720, and explains what capture omits. Import places one to four selected pages on the destination page atomically. Supported markup remains editable within the source limit. Larger snapshots use private PNG assets and count toward the canvas media quota.
 
+### Optional outbound webhooks
+
+Set `WEBHOOK_HOSTS` to exact public HTTPS hostnames approved for delivery. Provide a private 32-byte hexadecimal `WEBHOOK_KEY` in the app environment. DesignDesk uses this key to encrypt subscription signing secrets in SQLite. Retain the same protection key in secure operator storage for recovery. Rotating an individual subscription secret uses the application UI or API. Replacing the protection key makes previously encrypted secrets unreadable until the subscriptions are rotated.
+
+The app needs direct public IPv4 DNS and HTTPS access to approved hosts. It pins the checked address for each TLS request and never follows redirects. Keep the destination restricted to a receiver authorized for that canvas. DesignDesk records delivery status and retry counts without retaining receiver response bodies.
+
 ## Optional asset URL imports
 
 Set `ASSET_IMPORT_HOSTS` to comma-separated exact hostnames of trusted public image origins. The importer accepts HTTPS on port 443 and rejects redirects. Direct mode connects to a checked public IPv4 address while verifying TLS for the approved hostname. When the deployment needs a proxy, set `ASSET_IMPORT_USE_PROXY=true` and supply an `HTTPS_PROXY` that enforces public-address egress and prevents access to private services. Approve only hosts that serve images intended for import. File uploads and paste work without configuring URL imports.

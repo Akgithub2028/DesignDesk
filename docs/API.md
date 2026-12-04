@@ -148,6 +148,16 @@ Use `GET /api/v1/canvas/:id/exports/pdf` with one to 40 repeated `frame=<frameId
 
 Use `/api/v1/canvas/:id/guidance` for the active guide, pinned examples, and reviewed memory. Editors can propose and review suggestions with the current guide revision. Markdown export with `?format=markdown` includes accepted guidance.
 
+## Outbound signed webhooks
+
+When an operator enables outbound delivery, a canvas owner can use **Webhooks** or `GET` and `POST /api/v1/canvas/:id/webhooks`. A normal canvas-scoped MCP edit connection can call `manage_webhooks` for its own subscriptions. Link-only visitors and read-only agent connections cannot subscribe. Owners and agents manage subscriptions separately with live scope checks before delivery.
+
+Create with `{action:"create", target, events}`. The response contains the subscription `id` and signing `secret` once. Use `update` with `id` and optional `target`, `events` and `enabled`. Use `rotate` to receive a new secret, `test` to queue a test event and `delete` to cancel the subscription. MCP also supports `list`. Delivery targets are operator-approved HTTPS endpoints without URL credentials, query strings or fragments.
+
+Supported events are `comment.created`, `comment.replied`, `comment.resolved`, `frame.created`, `task.completed` and `task.failed`. Task events go only to subscriptions owned by the task requester. Payloads contain `id`, `type`, `canvas`, `resource` and `occurredAt` in Unix milliseconds. Test events use `webhook.test`. The `X-DesignDesk-Event-Id` and `X-DesignDesk-Delivery-Id` headers stay stable across retries. Other headers are `X-DesignDesk-Timestamp` in Unix seconds and `X-DesignDesk-Signature` in the form `sha256=<hex HMAC>`. Verify the HMAC over the exact bytes of `timestamp + "." + rawBody`, using the issued secret as UTF-8 text. Check timestamp freshness and deduplicate by delivery ID before applying side effects.
+
+The worker treats 2xx as delivered and makes up to four attempts. Rotation signs a later attempt with the current secret. A revoked key, paused subscription or disallowed destination suppresses pending delivery. Each subscription holds up to 64 pending events and reports how many additional events exceeded capacity.
+
 ## Scoped agent connections
 
 Use **Agent connections** on a canvas, or authenticate with a browser session and post `{action: "issue", label, scope}` to `/api/v1/canvas/:id/agent-connections`. A `view` key reads visible frames. An `edit` key can also replace markup if its issuing user still has edit access. The response shows the secret once. Keys expire after 24 hours. The management endpoint lists current connections without secrets and accepts `{action: "rotate", id}` and `{action: "revoke", id}`.

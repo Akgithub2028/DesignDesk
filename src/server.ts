@@ -2,8 +2,10 @@ import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-m
 import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
 import { createAgentOAuth } from './agent-oauth.js'
 import { createDesignTasks } from './design-tasks.js'
-import { agentConnectionsPage, agentConsentPage, captureConnectionsPage, designSkillsPage, designTasksPage, modelAccountsPage, websiteCapturePage } from './ui.js'
+import { agentConnectionsPage, agentConsentPage, captureConnectionsPage, designSkillsPage, designTasksPage, modelAccountsPage, websiteCapturePage, webhooksPage } from './ui.js'
 import { createCaptureSync } from './capture-sync.js'
+import { createWebhooks } from './webhooks.js'
+import type { WebhookSend } from './webhooks.js'
 import { editTaskSkill, taskSkills } from './task-context.js'
 import { createModelAccounts, modelProvider, providerKey } from './model-accounts.js'
 import { createModelProvider } from './model-provider.js'
@@ -114,6 +116,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   sendVerification?: SendVerificationMail, sendPasswordReset?: SendVerificationMail, sendEmailChange?: SendVerificationMail, now?: () => number, fetchIdentityProvider?: CustomFetch,
   shutdown?: AbortSignal, sendDigest?: SendDigest, downloadAsset?: DownloadAsset, fetchModelProvider?: typeof fetch,
   downloadWebsite?: DownloadWebsite,
+  sendWebhook?: WebhookSend,
 } = {}) {
   const nativeAuth = createNativeAuth(database, options.now)
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
@@ -179,6 +182,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   }
   const canvases = createCanvases(database)
   const captureSync = createCaptureSync(database, canvases, options.now)
+  const webhooks = createWebhooks(database, canvases, config, { send: options.sendWebhook, now: options.now, shutdown: options.shutdown })
   const renderer = createRenderer(config.renderSpool, options.shutdown)
   const assetImporter = createAssetImporter(config.assetImportHosts, config.assetImportProxy, options.downloadAsset)
   const website = createWebsiteCapture(config.websiteCaptureHosts, options.downloadWebsite)
@@ -352,6 +356,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const message = await readBody(request, 160 * 1024)
       const result = await agentTools.message(requireCredential(), message, {
         origin: config.origin, version, reauthorize: requireCredential,
+        ...(webhooks.enabled ? { webhooks } : {}),
         ...(website.enabled && renderer.enabled ? {
           async inspectWebsite(url: string, recheck: () => void) {
             const cancelled = new AbortController()
@@ -990,6 +995,25 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const frames = placeImportedDesigns(database, canvases.getSummary(account.id, id), page, account.id,
         designs, isPdf ? 'image/png' : 'image/svg+xml')
       return api ? json(response, 201, { frames }) : redirect(response, '/canvas/' + id + '?page=' + page + '&frame=' + frames[0]!.id)
+    }
+
+    const webhookRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/webhooks$/.exec(path)
+    if (webhookRoute && (method === 'GET' || post)) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage webhooks.')
+      const id = webhookRoute[1]!
+      const access = { account: account.id, canvas: id }
+      if (post) {
+        const fields = await readBody(request)
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const result = webhooks.manage(access, fields)
+        if (api) return json(response, fields.action === 'create' ? 201 : 200, result)
+        if (result.secret) return html(response, webhooksPage(account.name, canvases.getSummary(account.id, id),
+          webhooks.list(access), webhooks.enabled, result.secret))
+        return redirect(response, `/canvas/${id}/webhooks`)
+      }
+      const subscriptions = webhooks.list(access)
+      return api ? json(response, 200, { enabled: webhooks.enabled, subscriptions })
+        : html(response, webhooksPage(account.name, canvases.getSummary(account.id, id), subscriptions, webhooks.enabled))
     }
 
     const captureKeys = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/capture-connections$/.exec(path)
@@ -1669,6 +1693,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         return html(response, canvasPage(account.name, result, {
           activePage: page, unavailableTarget, pageRevision: result.pageRevision,
           pageLayers, element, renderPng: renderer.enabled,
+          webhooks: webhooks.enabled,
           imageLink: selectedFrame ? imageLinks.info(result, selectedFrame.id) : undefined,
           frames: page ? canvases.frames(account.id, id, page.id) : [], selectedFrame,
           guides: page ? canvases.guides(account.id, id, page.id) : [],
@@ -1747,6 +1772,16 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     server.once('close', () => {
       clearInterval(timer)
       hostedWorker.stop()
+    })
+  }
+  if (webhooks.enabled) {
+    const timer = setInterval(() => void webhooks.tick().catch(() => {
+      console.error(JSON.stringify({ event: 'webhook_delivery_tick_failed' }))
+    }), 1000)
+    timer.unref()
+    server.once('close', () => {
+      clearInterval(timer)
+      webhooks.stop()
     })
   }
   return server

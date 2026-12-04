@@ -45,7 +45,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 | [INT-02](FEATURE_INVENTORY.md#int-02-linear-issue-context-and-delegation) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-02 | C13 (fixture) |
 | [INT-03](FEATURE_INVENTORY.md#int-03-slack-design-delegation-and-posting) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-03 | C13 (fixture) |
 | [INT-04](FEATURE_INVENTORY.md#int-04-meta-ad-creative-pull) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-04 | Static |
-| [INT-05](FEATURE_INVENTORY.md#int-05-outbound-signed-event-subscriptions) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-14 | AC-INT-05 | C6, C16 |
+| [INT-05](FEATURE_INVENTORY.md#int-05-outbound-signed-event-subscriptions) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-14 | AC-INT-05 | C6, C16; M (scoped subscriptions and signed retry fixture) |
 | [IO-01](FEATURE_INVENTORY.md#io-01-asset-ingestion-and-exportable-media) | P1 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-01 | Static |
 | [IO-02](FEATURE_INVENTORY.md#io-02-file-import) | P1 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-02 | Static |
 | [IO-03](FEATURE_INVENTORY.md#io-03-website-capture-and-discovery) | P2 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-03 | M (HTTP fixture and browser capture with offline renderer) |
@@ -185,6 +185,8 @@ IO-07 adds private multi-frame PDF verification with the offline worker. The HTT
 AC-IO-03 is exercised by `website capture imports only selected static pages and commits the batch atomically`. The HTTP fixture verifies discovery without fetching each link, rejects an unapproved host and an unlisted selection, rolls back when the second selected page fails, and checks that imported HTML omits active and remote content. The Chromium smoke supplies fixture HTML and uses the network-disabled renderer to produce a real screenshot before importing only the selected page.
 
 AC-IO-04 is exercised by `live screen sync scopes keys, refreshes stable routes and preserves manual changes`. It verifies replay on the same frame, a clean update and a subsequent refusal to overwrite an editor's change, current capture-key permissions, navigation preservation and batch rollback. Chromium verifies the key management form and generated prototype navigation.
+
+AC-INT-05 is exercised by `signed webhook retries keep event identity and recheck scope, target and secret rotation`. It verifies link-only denial, rejection of a private host, stable event and delivery IDs across a failed attempt, signature rotation, current egress policy and revoked agent subscriptions with a controlled receiver.
 
 AC-IO-02 has HTTP evidence in `file import places editable SVG and ordered PDF pages and rolls back a failed batch`. The fixture edits validated SVG source, rejects unsupported resource references and excess pages, rolls back a batch after a damaged PNG, and verifies access at commit. A real two-page PDF imported through the network-disabled Docker worker in selected order with distinct aspect ratios and alpha channels. Out-of-range pages and corrupt PDF input yielded no additional frames.
 

@@ -3,17 +3,19 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Canvas, createCanvases } from './canvases.js'
 import type { createDesignTasks, WorkerAction } from './design-tasks.js'
 import { RequestError } from './http.js'
+import type { createWebhooks } from './webhooks.js'
 
 type Scope = 'view' | 'edit'
 type Grant = { id: string, label: string, scope: Scope, expires_at: number, oauth_client: string | null,
   allow_tasks: number, allow_intake: number }
 type Credential = Grant & { account_id: string, canvas_id: string }
 type AgentFrame = ReturnType<ReturnType<typeof createCanvases>['frame']>
-type PreviewContext = {
+type AgentToolContext = {
   origin: URL
   version: string | undefined
   render: (canvas: string, frame: AgentFrame) => Promise<Buffer>
   reauthorize: () => Credential
+  webhooks?: Pick<ReturnType<typeof createWebhooks>, 'list' | 'manage'>
   inspectWebsite?: (url: string, recheck: () => void) => Promise<{
     url: string, title: string, width: number, height: number, notes: string, png: string,
   }>
@@ -111,6 +113,16 @@ const websiteTool = {
     properties: { url: { type: 'string', maxLength: 2048 } } },
   annotations: { readOnlyHint: true, openWorldHint: true },
 }
+const webhookTool = {
+  name: 'manage_webhooks',
+  description: 'List, create, update, rotate, test or delete signed event subscriptions owned by this canvas edit connection.',
+  inputSchema: { type: 'object', required: ['action'], additionalProperties: false, properties: {
+    action: { enum: ['list', 'create', 'update', 'rotate', 'test', 'delete'] }, id: frameProperty,
+    target: { type: 'string', maxLength: 2048 }, events: { type: 'array', maxItems: 6, items: { type: 'string' } },
+    enabled: { type: 'boolean' },
+  } },
+  annotations: { readOnlyHint: false, openWorldHint: true, destructiveHint: true },
+}
 
 function object(value: unknown) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
@@ -202,7 +214,7 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     return design
   }
 
-  async function message(credential: Credential, body: Record<string, unknown>, preview: PreviewContext) {
+  async function message(credential: Credential, body: Record<string, unknown>, preview: AgentToolContext) {
     const { id, method } = body
     const response = { jsonrpc: '2.0', id: id ?? null }
     const error = (code: number, message: string) => ({ ...response, error: { code, message } })
@@ -226,7 +238,8 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     const canRun = writable && taskOnly
     if (method === 'tools/list') {
       const available = intakeOnly ? (writable ? [intakeTool] : []) : taskOnly ? (canRun ? taskTools : [])
-        : writable ? [...tools, ...(preview.inspectWebsite ? [websiteTool] : [])] : tools.filter(tool => tool.annotations.readOnlyHint)
+        : writable ? [...tools, ...(preview.inspectWebsite ? [websiteTool] : []), ...(preview.webhooks ? [webhookTool] : [])]
+          : tools.filter(tool => tool.annotations.readOnlyHint)
       return result({ tools: available })
     }
     if (method !== 'tools/call') return error(-32601, 'Method not found')
@@ -262,11 +275,26 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
         throw failure
       }
     }
-    if (name !== 'read_frame' && name !== 'preview_frame' && name !== 'replace_frame_source' && name !== websiteTool.name) {
+    if (name !== 'read_frame' && name !== 'preview_frame' && name !== 'replace_frame_source' &&
+        name !== websiteTool.name && name !== webhookTool.name) {
       return error(-32602, 'Unknown tool')
     }
     if (taskOnly || intakeOnly) return content({ code: 'AGENT_TASK_ONLY', message: 'This key is limited to its design task tools.' }, true)
     const args = object(params?.arguments)
+    if (name === webhookTool.name) {
+      if (!writable) return content({ code: 'AGENT_EDIT_REQUIRED', message: 'This connection cannot manage webhooks.' }, true)
+      if (!preview.webhooks) return content({ code: 'WEBHOOKS_DISABLED', message: 'This instance has no webhook destination configured.' }, true)
+      if (!args || Object.keys(args).some(key => !Object.hasOwn(webhookTool.inputSchema.properties, key))) {
+        return error(-32602, 'Choose a webhook action and supply only supported fields')
+      }
+      const access = { account: credential.account_id, canvas: canvas.id, grant: credential.id }
+      try {
+        return content(args.action === 'list' ? { subscriptions: preview.webhooks.list(access) } : preview.webhooks.manage(access, args))
+      } catch (failure) {
+        if (failure instanceof RequestError) return content({ code: failure.code, message: failure.message }, true)
+        throw failure
+      }
+    }
     if (name === websiteTool.name) {
       if (!args || typeof args.url !== 'string' || Object.keys(args).length !== 1) return error(-32602, 'Supply a website URL')
       if (!writable) return content({ code: 'AGENT_EDIT_REQUIRED', message: 'This connection cannot inspect websites.' }, true)

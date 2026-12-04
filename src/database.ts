@@ -2,6 +2,21 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
+function enqueueWebhook(trigger: string, action: string, event: string, condition = '', requesterOnly = false) {
+  // Triggers run inside the design write, so a rollback cannot enqueue an event.
+  const time = "CAST(unixepoch('subsec') * 1000 AS INTEGER)"
+  const subscriptions = `canvas_id = NEW.canvas_id AND enabled = 1 ${requesterOnly ? 'AND account_id = NEW.requester_id' : ''}
+    AND EXISTS (SELECT 1 FROM json_each(events) WHERE value = '${event}')`
+  const full = `(SELECT count(*) FROM webhook_deliveries WHERE subscription_id = webhook_subscriptions.id AND state = 'queued') >= 64`
+  return `CREATE TRIGGER ${trigger} AFTER ${action} ${condition}
+  BEGIN
+    UPDATE webhook_subscriptions SET dropped = dropped + 1 WHERE ${subscriptions} AND ${full};
+    INSERT INTO webhook_deliveries (id, event_id, subscription_id, event, resource_id, occurred_at, available_at)
+    SELECT lower(hex(randomblob(16))), lower(hex(randomblob(16))), id, '${event}', CAST(NEW.id AS TEXT), ${time}, ${time}
+    FROM webhook_subscriptions WHERE ${subscriptions} AND NOT ${full};
+  END;`
+}
+
 const migrations = [
   `CREATE TABLE instance_metadata (
     key TEXT PRIMARY KEY,
@@ -564,6 +579,39 @@ const migrations = [
     page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
     links TEXT NOT NULL CHECK(json_valid(links))
   ) STRICT;`,
+  `CREATE TABLE webhook_subscriptions (
+    id TEXT PRIMARY KEY,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    grant_id TEXT REFERENCES agent_grants(id) ON DELETE CASCADE,
+    target TEXT NOT NULL,
+    events TEXT NOT NULL CHECK(json_valid(events)),
+    secret BLOB NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1)),
+    dropped INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE INDEX webhook_subscriptions_canvas ON webhook_subscriptions(canvas_id);
+  CREATE INDEX webhook_subscriptions_grant ON webhook_subscriptions(grant_id);
+  CREATE TABLE webhook_deliveries (
+    id TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    subscription_id TEXT NOT NULL REFERENCES webhook_subscriptions(id) ON DELETE CASCADE,
+    event TEXT NOT NULL,
+    resource_id TEXT NOT NULL,
+    occurred_at INTEGER NOT NULL,
+    available_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'queued' CHECK(state IN ('queued', 'delivered', 'failed', 'cancelled')),
+    detail TEXT
+  ) STRICT;
+  CREATE INDEX webhook_deliveries_subscription ON webhook_deliveries(subscription_id, state);
+  CREATE INDEX webhook_deliveries_due ON webhook_deliveries(state, available_at);
+  ${enqueueWebhook('webhook_comment_added', 'INSERT ON canvas_comments', 'comment.created', 'WHEN NEW.parent_id IS NULL')}
+  ${enqueueWebhook('webhook_reply_added', 'INSERT ON canvas_comments', 'comment.replied', 'WHEN NEW.parent_id IS NOT NULL')}
+  ${enqueueWebhook('webhook_comment_resolved', 'UPDATE OF resolved ON canvas_comments', 'comment.resolved', 'WHEN OLD.resolved = 0 AND NEW.resolved = 1')}
+  ${enqueueWebhook('webhook_frame_added', 'INSERT ON frames', 'frame.created')}
+  ${enqueueWebhook('webhook_task_completed', 'UPDATE OF state ON design_tasks', 'task.completed', "WHEN OLD.state <> NEW.state AND NEW.state = 'completed'", true)}
+  ${enqueueWebhook('webhook_task_failed', 'UPDATE OF state ON design_tasks', 'task.failed', "WHEN OLD.state <> NEW.state AND NEW.state = 'failed'", true)}`,
 ]
 
 export function openDatabase(path: string) {

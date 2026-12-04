@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 outbound signed subscriptions
+
+- **INT-05 #62** adds owner and scoped-agent subscriptions, encrypted signing secrets, transactional events and bounded delivery retries. Each attempt rechecks permission and the destination allowlist. Task events are scoped to the requester.
+- **Verification** lint, type check and all 36 Node tests passed. The HTTP fixture verifies denial to a link-only visitor, a rejected private address, an encrypted one-time secret, stable retry IDs after a 503, new HMAC verification after rotation, and suppression after target access changes. The controlled receiver verifies the signed body and headers. A live operator endpoint was outside the fixture.
+- **Resume** CLI-01 #54 merged in PR #127 after both GitHub CI jobs passed. AUT-01 #52 and AUT-02 #53 remain open for workflow triggers and execution. INT-01 #58 and provider-specific delegation still need configured integrations and live verification.
+
 ## 4 December 2026 · M5 shell client device sign-in and delivery
 
 - **CLI-01 #54** adds device login/logout, canvas and frame project links, metadata inspection, revision waits, generic scoped MCP calls, and PNG/source export. The project link excludes credentials and tracks the last successful source synchronization.

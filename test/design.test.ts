@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomUUID } from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -1736,6 +1736,102 @@ test('PNG and PDF exports preserve selected revisions, isolate layers and rechec
   const freshLink = (await expiring.json()).path
   clock += 7 * 24 * 60 * 60 * 1000
   assert.equal((await send(freshLink)).status, 404)
+})
+
+test('signed webhook retries keep event identity and recheck scope, target and secret rotation', async t => {
+  const config = readConfig({ WEBHOOK_HOSTS: 'hooks.example.test', WEBHOOK_KEY: 'f'.repeat(64) })
+  const database = openDatabase(':memory:')
+  const sent: { url: string, body: string, headers: Record<string, string> }[] = []
+  let clock = Date.now() + 1000
+  const server = createApp(database, config, { now: () => clock, async sendWebhook(url, body, headers) {
+    sent.push({ url: url.href, body, headers })
+    return sent.length === 1 ? 503 : 204
+  } })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  })
+  const send = (route: string, cookie: string, body?: object) => fetch(origin + route, {
+    method: body ? 'POST' : 'GET', redirect: 'manual', headers: { origin, cookie, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  async function register(email: string) {
+    const response = await send('/register', '', { email, name: 'Webhook fixture', password: 'Webhook fixture passphrase' })
+    assert.equal(response.status, 303)
+    return response.headers.getSetCookie()[0]!.split(';')[0]!
+  }
+  const owner = await register('hook-owner@example.test')
+  const visitor = await register('hook-visitor@example.test')
+  const { canvas } = await (await send('/api/v1/canvas', owner, { title: 'Webhook fixture' })).json()
+  const path = '/api/v1/canvas/' + canvas.id
+  const hookPath = path + '/webhooks'
+  const settings = { action: 'create', target: 'https://hooks.example.test/events', events: ['frame.created'] }
+  const shared = await send(path + '/share', owner, { action: 'generate', role: 'edit' })
+  assert.equal(shared.status, 201)
+  const shareLink = new URL((await shared.json()).link).pathname
+  assert.equal((await send(shareLink, visitor)).status, 200)
+  assert.equal((await send(hookPath, visitor, settings)).status, 404)
+  assert.equal((await send(hookPath, owner, { ...settings, target: 'https://127.0.0.1/events' })).status, 422)
+  const create = await send(hookPath, owner, settings)
+  assert.equal(create.status, 201)
+  const subscription = await create.json()
+  assert.match(subscription.secret, /^[a-f0-9]{64}$/)
+  assert.doesNotMatch(await (await send(hookPath, owner)).text(), new RegExp(subscription.secret))
+  const stored = database.prepare('SELECT secret FROM webhook_subscriptions WHERE id = ?').get(subscription.id)?.secret
+  assert.ok(stored instanceof Uint8Array)
+  assert.equal(Buffer.from(stored).includes(Buffer.from(subscription.secret)), false)
+  const frameWrite = await send(path + '/frames', owner, { action: 'create', page: canvas.pages[0].id,
+    title: 'Private content', source: '<main>Do not deliver this source</main>' })
+  assert.equal(frameWrite.status, 201)
+  clock = Date.now() + 1000
+  async function waitFor(count: number) {
+    for (let tries = 0; tries < 100 && sent.length < count; tries++) await delay(30)
+    assert.equal(sent.length, count)
+  }
+  function signature(delivery: typeof sent[number], secret: string) {
+    return 'sha256=' + createHmac('sha256', secret).update(delivery.headers['x-designdesk-timestamp'] + '.' + delivery.body).digest('hex')
+  }
+  await waitFor(1)
+  const first = sent[0]!
+  assert.equal(first.url, settings.target)
+  assert.equal(first.headers['x-designdesk-signature'], signature(first, subscription.secret))
+  assert.equal(JSON.parse(first.body).type, 'frame.created')
+  assert.doesNotMatch(first.body, /Private content|Do not deliver/)
+  const rotate = await send(hookPath, owner, { action: 'rotate', id: subscription.id })
+  assert.equal(rotate.status, 200)
+  const rotated = (await rotate.json()).secret
+  assert.notEqual(rotated, subscription.secret)
+  clock += 31_000
+  await waitFor(2)
+  const retry = sent[1]!
+  assert.equal(retry.body, first.body)
+  assert.equal(retry.headers['x-designdesk-delivery-id'], first.headers['x-designdesk-delivery-id'])
+  assert.equal(retry.headers['x-designdesk-event-id'], first.headers['x-designdesk-event-id'])
+  assert.equal(retry.headers['x-designdesk-signature'], signature(retry, rotated))
+  assert.notEqual(retry.headers['x-designdesk-signature'], signature(retry, subscription.secret))
+
+  const issued = await send(path + '/agent-connections', owner, { action: 'issue', label: 'Agent hook', scope: 'edit' })
+  const grant = await issued.json()
+  const agent = await fetch(origin + '/api/v1/mcp', { method: 'POST', headers: {
+    authorization: 'Bearer ' + grant.token, 'content-type': 'application/json',
+  }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'manage_webhooks', arguments: settings } }) })
+  const { result } = await agent.json()
+  assert.equal(result.isError, false)
+  assert.match(result.structuredContent.secret, /^[a-f0-9]{64}$/)
+  assert.equal((await send(path + '/agent-connections', owner, { action: 'revoke', id: grant.id })).status, 200)
+  assert.equal(database.prepare('SELECT count(*) AS n FROM webhook_subscriptions').get()?.n, 1)
+
+  assert.equal((await send(hookPath, owner, { action: 'test', id: subscription.id })).status, 200)
+  config.webhookHosts.delete('hooks.example.test')
+  await delay(1200)
+  assert.equal(sent.length, 2)
+  const { subscriptions } = await (await send(hookPath, owner)).json()
+  assert.ok(subscriptions[0].deliveries.some((item: { state: string }) => item.state === 'cancelled'))
 })
 
 test('live screen sync scopes keys, refreshes stable routes and preserves manual changes', async t => {
