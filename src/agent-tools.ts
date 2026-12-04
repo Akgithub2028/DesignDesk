@@ -1,10 +1,11 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Canvas, createCanvases } from './canvases.js'
+import type { createDesignTasks } from './design-tasks.js'
 import { RequestError } from './http.js'
 
 type Scope = 'view' | 'edit'
-type Grant = { id: string, label: string, scope: Scope, expires_at: number, oauth_client: string | null }
+type Grant = { id: string, label: string, scope: Scope, expires_at: number, oauth_client: string | null, allow_tasks: number }
 type Credential = Grant & { account_id: string, canvas_id: string }
 const grantLifetime = 24 * 60 * 60_000
 const tokenDigest = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -25,6 +26,25 @@ const tools = [{
   }, required: ['frame', 'revision', 'source'], additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
 }]
+const taskLease = { task: frameProperty, lease: frameProperty }
+const taskTools = [{
+  name: 'claim_design_task',
+  description: 'Claim one queued design brief from the authorizing user on this canvas. An empty result means there is no claim available.',
+  inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+}, {
+  name: 'complete_design_task',
+  description: 'Create the requested draft frames on the task’s original page and complete its active lease.',
+  inputSchema: { type: 'object', additionalProperties: false, required: ['task', 'lease', 'designs'],
+    properties: { ...taskLease, designs: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'object',
+      required: ['title', 'source'], properties: { title: { type: 'string', maxLength: 120 }, source: { type: 'string', maxLength: 24576 },
+        width: { type: 'number' }, height: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, fill: { type: 'string' } },
+      additionalProperties: false } } } },
+}, {
+  name: 'fail_design_task',
+  description: 'End the active task without creating frames and show an actionable failure to the requester.',
+  inputSchema: { type: 'object', additionalProperties: false, required: ['task', 'lease', 'message'],
+    properties: { ...taskLease, message: { type: 'string', maxLength: 500 } } },
+}]
 
 function object(value: unknown) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
@@ -40,12 +60,13 @@ function requireScope(canvas: Canvas, scope: Scope) {
   }
 }
 
-export function createAgentTools(database: DatabaseSync, canvases: ReturnType<typeof createCanvases>, now = Date.now) {
+export function createAgentTools(database: DatabaseSync, canvases: ReturnType<typeof createCanvases>,
+  designTasks: ReturnType<typeof createDesignTasks>, now = Date.now) {
   function find(authorization: string | undefined) {
     const token = /^Bearer (dd_agent_[a-f0-9]{64})$/i.exec(authorization ?? '')?.[1]
     if (!token) return undefined
     return database.prepare(`
-      SELECT g.id, g.label, g.scope, g.expires_at, g.account_id, g.canvas_id, r.client_id AS oauth_client
+      SELECT g.id, g.label, g.scope, g.expires_at, g.account_id, g.canvas_id, g.allow_tasks, r.client_id AS oauth_client
       FROM agent_grants g LEFT JOIN agent_oauth_refresh r ON r.grant_id = g.id
       WHERE g.token_digest = ? AND g.expires_at > ?
     `).get(tokenDigest(token), now()) as Credential | undefined
@@ -53,7 +74,7 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
 
   function list(account: string, canvas: string) {
     return database.prepare(`
-      SELECT g.id, g.label, g.scope, coalesce(r.expires_at, g.expires_at) AS expires_at, r.client_id AS oauth_client
+      SELECT g.id, g.label, g.scope, coalesce(r.expires_at, g.expires_at) AS expires_at, r.client_id AS oauth_client, g.allow_tasks
       FROM agent_grants g LEFT JOIN agent_oauth_refresh r ON r.grant_id = g.id
       WHERE g.account_id = ? AND g.canvas_id = ? AND coalesce(r.expires_at, g.expires_at) > ? ORDER BY g.label, g.id
     `).all(account, canvas, now()) as Grant[]
@@ -88,6 +109,8 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
       throw invalidGrant('Choose a connection label and an access scope.')
     }
     requireScope(canvas, scope)
+    const allowTasks = fields.allowTasks === true || fields.allowTasks === 'on'
+    if (allowTasks && scope !== 'edit') throw invalidGrant('Task access requires an edit key.')
     database.prepare(`
       DELETE FROM agent_grants WHERE account_id = ? AND expires_at <= ? AND NOT EXISTS (
         SELECT 1 FROM agent_oauth_refresh WHERE grant_id = agent_grants.id AND expires_at > ?
@@ -95,9 +118,10 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     `).run(account, time, time)
     const grantId = randomUUID()
     const added = database.prepare(`
-      INSERT INTO agent_grants SELECT ?, ?, ?, ?, ?, ?, ?
+      INSERT INTO agent_grants (id, account_id, canvas_id, label, scope, token_digest, expires_at, allow_tasks)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?
       WHERE (SELECT count(*) FROM agent_grants WHERE account_id = ?) < 20
-    `).run(grantId, account, canvasId, label, scope, tokenDigest(token), expiresAt, account)
+    `).run(grantId, account, canvasId, label, scope, tokenDigest(token), expiresAt, Number(allowTasks), account)
     if (!added.changes) throw new RequestError(429, 'AGENT_GRANT_LIMIT', 'Revoke an existing connection before adding another.')
     return { id: grantId, token, expiresAt }
   }
@@ -121,17 +145,29 @@ export function createAgentTools(database: DatabaseSync, canvases: ReturnType<ty
     }
     if (method === 'ping') return result({})
     const writable = credential.scope === 'edit' && canEdit(canvas)
-    if (method === 'tools/list') return result({ tools: writable ? tools : tools.slice(0, 1) })
+    const canRun = writable && credential.allow_tasks === 1
+    if (method === 'tools/list') return result({ tools: canRun ? [...tools, ...taskTools] : writable ? tools : tools.slice(0, 1) })
     if (method !== 'tools/call') return error(-32601, 'Method not found')
 
     const name = params?.name
+    const taskAction = name === 'claim_design_task' ? 'claim' : name === 'complete_design_task' ? 'complete'
+      : name === 'fail_design_task' ? 'fail' : undefined
+    const content = (payload: object, isError = false) => result({
+      content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload, isError,
+    })
+    if (taskAction) {
+      if (!canRun) return content({ code: 'AGENT_TASK_REQUIRED', message: 'This key cannot run design tasks.' }, true)
+      try {
+        return content(designTasks.work(credential, taskAction, object(params?.arguments) ?? {}))
+      } catch (failure) {
+        if (failure instanceof RequestError) return content({ code: failure.code, message: failure.message }, true)
+        throw failure
+      }
+    }
     if (name !== 'read_frame' && name !== 'replace_frame_source') return error(-32602, 'Unknown tool')
     const args = object(params?.arguments)
     const frame = args?.frame
     if (!args || typeof frame !== 'string' || !/^[a-f0-9-]{36}$/.test(frame)) return error(-32602, 'Choose a frame ID')
-    const content = (payload: object, isError = false) => result({
-      content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload, isError,
-    })
     try {
       if (name === 'read_frame') {
         if (Object.keys(args).length !== 1) return error(-32602, 'Supply only the frame ID')

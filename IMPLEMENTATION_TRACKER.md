@@ -14,7 +14,7 @@ The free production launch design is tracked in [#8](https://github.com/Akgithub
 | ACC-04 | [#33](https://github.com/Akgithub2028/DesignDesk/issues/33) | M4 | P1 | APP-01. | Persistent system, light and dark themes and English or Brazilian Portuguese application chrome. | Chromium verified OS theme changes and persisted dashboard and editor settings. |
 | ADM-01 | [#73](https://github.com/Akgithub2028/DesignDesk/issues/73) | M6 | P1 | ACC-01, WSP-01, OPS-03. | Pending | Unrun. |
 | ADM-02 | [#75](https://github.com/Akgithub2028/DesignDesk/issues/75) | M6 | P2 | ADM-01, OPS-01. | Pending | Unrun. |
-| AI-01 | [#41](https://github.com/Akgithub2028/DesignDesk/issues/41) | M5 | P1 | COL-02, COL-03, AI-02, AI-04. | Pending | Unrun. |
+| AI-01 | [#41](https://github.com/Akgithub2028/DesignDesk/issues/41) | M5 | P1 | COL-02, COL-03, AI-02, AI-04. | Page briefs, durable task queue, local MCP worker leases, stop/retry, draft commit and failure reporting. Comment and integration intake, attachments, specialist pipelines and hosted routing remain open. | HTTP verified one concurrent claim, a stop racing competing workers, expiry, private briefs and atomic rollback of a draft batch. |
 | AI-02 | [#42](https://github.com/Akgithub2028/DesignDesk/issues/42) | M5 | P1 | AI-01, LIB-05, AI-07. | Pending | Unrun. |
 | AI-03 | [#43](https://github.com/Akgithub2028/DesignDesk/issues/43) | M5 | P1 | AI-01, COL-02, CAN-09. | Pending | Unrun. |
 | AI-04 | [#44](https://github.com/Akgithub2028/DesignDesk/issues/44) | M5 | P1 | AI-01, OPS-01. | Free-tier BYOK and separate credential custody designed. Provider integration pending. | Unrun. |

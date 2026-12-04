@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 queued design tasks
+
+- **AI-01 #41** adds page-scoped design briefs with a durable queue, local MCP worker claims, stop, retry, failure reporting and committed draft links. Only a worker with explicit task permission can claim the original requester's jobs.
+- **Verification** the HTTP fixture exercises two competing claims, a stop racing the workers, stale and mismatched leases, expiry, an invalid batch that rolls back the first draft, and an actionable failure. The completed draft is saved to the requested page.
+- **Resume** add other intake points, attachment context and provider dispatch under #41, #42 and #44. The current cloud Chromium cannot start with its sandbox enabled. Renderer work under #49 needs a separate isolated worker before using authored designs.
+
 ## 4 December 2026 · M5 OAuth consent and refresh for MCP
 
 - **AI-07 #45** adds OAuth discovery for registered public clients, explicit canvas and scope consent, single-use S256 PKCE codes, capped credential lifetimes, refresh rotation and replay revocation. Operators configure exact redirect URLs. Manual agent keys remain available.

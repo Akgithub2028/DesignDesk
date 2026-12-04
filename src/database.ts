@@ -398,6 +398,26 @@ const migrations = [
     grant_id TEXT NOT NULL REFERENCES agent_oauth_refresh(grant_id) ON DELETE CASCADE
   ) STRICT;
   CREATE INDEX agent_oauth_used_refresh_grant ON agent_oauth_used_refresh(grant_id);`,
+  `ALTER TABLE agent_grants ADD COLUMN allow_tasks INTEGER NOT NULL DEFAULT 0 CHECK(allow_tasks IN (0, 1));
+  CREATE TABLE design_tasks (
+    id TEXT PRIMARY KEY,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    page_id TEXT NOT NULL,
+    requester_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    brief TEXT NOT NULL,
+    drafts INTEGER NOT NULL CHECK(drafts BETWEEN 1 AND 3),
+    state TEXT NOT NULL CHECK(state IN ('queued', 'running', 'completed', 'failed', 'stopped')),
+    attempt INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    lease_agent TEXT,
+    lease TEXT,
+    lease_until INTEGER,
+    output TEXT,
+    failure TEXT
+  ) STRICT;
+  CREATE INDEX design_tasks_requester ON design_tasks(requester_id, canvas_id, created_at);
+  CREATE INDEX design_tasks_state ON design_tasks(state, lease_until);`,
 ]
 
 export function openDatabase(path: string) {

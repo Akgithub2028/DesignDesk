@@ -1,7 +1,8 @@
 import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-memory.js'
 import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
 import { createAgentOAuth } from './agent-oauth.js'
-import { agentConnectionsPage, agentConsentPage } from './ui.js'
+import { createDesignTasks } from './design-tasks.js'
+import { agentConnectionsPage, agentConsentPage, designTasksPage } from './ui.js'
 import { getMedia, issueMediaTicket, listMedia, mediaUploadLimit, removeMedia, renderMedia, saveMedia, setFrameMedia } from './frame-media.js'
 import { componentDesign, editComponents, readComponents } from './components.js'
 import { exportSystem, readSystem, updateSystem } from './design-system.js'
@@ -163,7 +164,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     return true
   }
   const canvases = createCanvases(database)
-  const agentTools = createAgentTools(database, canvases, options.now)
+  const taskQueue = createDesignTasks(database, canvases, options.now)
+  const agentTools = createAgentTools(database, canvases, taskQueue, options.now)
   const agentOAuth = createAgentOAuth(database, canvases, () => config.origin, config.agentOAuthClients, options.now)
   function canReadCanvas(actor: string, id: string) {
     try {
@@ -690,6 +692,21 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const history = editable ? memoryHistory(database, id) : []
       if (api) return json(response, 200, { memory, history })
       return html(response, designMemoryPage(account.name, canvas, memory, history, frames))
+    }
+
+    const taskRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/design-tasks$/.exec(path)
+    if (taskRoute && (post || method === 'GET')) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access your design tasks.')
+      const id = taskRoute[1]!
+      if (post) {
+        const fields = await readBody(request, 64 * 1024)
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const result = taskQueue.change(account.id, id, fields)
+        return api ? json(response, fields.action === 'queue' ? 201 : 200, result) : redirect(response, '/canvas/' + id + '/design-tasks')
+      }
+      const canvas = canvases.get(account.id, id)
+      const tasks = taskQueue.list(account.id, id)
+      return api ? json(response, 200, { tasks }) : html(response, designTasksPage(account.name, canvas, tasks))
     }
 
     const agentRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/agent-connections$/.exec(path)
