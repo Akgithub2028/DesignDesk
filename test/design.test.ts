@@ -1046,3 +1046,117 @@ test('registered MCP clients exchange PKCE consent and lose refresh access after
   assert.equal((await tokenRequest(rotateAgain)).status, 400)
   assert.equal((await mcp(live.access_token)).status, 401)
 })
+
+test('design task workers cannot double-claim or commit drafts after the requester stops a run', async t => {
+  const config = readConfig({})
+  const database = openDatabase(':memory:')
+  let now = Date.now()
+  const server = createApp(database, config, { now: () => now })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  config.origin = new URL('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+  t.after(async () => {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  })
+
+  const origin = config.origin.origin
+  const send = (path: string, cookie = '', body?: object) => fetch(origin + path, {
+    method: body ? 'POST' : 'GET', redirect: 'manual',
+    headers: { origin, cookie, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  async function register(email: string) {
+    const response = await send('/register', '', { email, name: 'Task fixture', password: 'task fixture passphrase' })
+    assert.equal(response.status, 303)
+    const cookie = response.headers.getSetCookie()[0]?.split(';')[0]
+    assert.ok(cookie)
+    return cookie
+  }
+  const owner = await register('task-owner@example.test')
+  const collaborator = await register('task-editor@example.test')
+  const { canvas } = await (await send('/api/v1/canvas', owner, { title: 'Design task target' })).json()
+  const path = '/api/v1/canvas/' + canvas.id
+  const page = String(canvas.pages[0].id)
+  assert.equal((await send(path + '/access', owner, { action: 'grant', role: 'edit', email: 'task-editor@example.test' })).status, 200)
+  const taskPath = path + '/design-tasks'
+  const management = path + '/agent-connections'
+
+  async function queue(drafts: number) {
+    const response = await send(taskPath, owner, { action: 'queue', brief: 'Design an empty library', drafts, page })
+    assert.equal(response.status, 201)
+    const { id } = await response.json()
+    return String(id)
+  }
+  async function agent(cookie: string, label: string, allowTasks: boolean) {
+    const response = await send(management, cookie, { action: 'issue', label, scope: 'edit', allowTasks })
+    assert.equal(response.status, 201)
+    return String((await response.json()).token)
+  }
+  async function call(token: string, name: string, args: object = {}) {
+    const response = await fetch(origin + '/api/v1/mcp', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    })
+    assert.equal(response.status, 200)
+    return (await response.json()).result.structuredContent
+  }
+  const tool = { claim: 'claim_design_task', complete: 'complete_design_task', fail: 'fail_design_task' }
+  const design = { title: 'Library', source: '<main>No items</main>', width: 400, height: 280 }
+  const first = await queue(1)
+  const workers = [await agent(owner, 'Worker A', true), await agent(owner, 'Worker B', true)]
+  const ordinaryKey = await agent(owner, 'Frame only', false)
+  const otherAccount = await agent(collaborator, 'Other account', true)
+  assert.equal((await call(ordinaryKey, tool.claim)).code, 'AGENT_TASK_REQUIRED')
+  assert.equal((await call(otherAccount, tool.claim)).task, null)
+  assert.deepEqual((await (await send(taskPath, collaborator)).json()).tasks, [])
+
+  const attempts = await Promise.all(workers.map(token => call(token, tool.claim)))
+  assert.equal(attempts.filter(entry => entry.task).length, 1)
+  const winner = attempts.findIndex(entry => entry.task)
+  const { task: claimed } = attempts[winner]
+  assert.equal(claimed.id, first)
+  const complete = { task: first, lease: claimed.lease, designs: [design] }
+  assert.equal((await call(workers[1 - winner]!, tool.complete, complete)).code, 'DESIGN_TASK_STALE')
+  const result = await call(workers[winner]!, tool.complete, complete)
+  assert.equal(result.state, 'completed')
+  const { frame } = await (await send(path + '/frames/' + result.frames[0], owner)).json()
+  assert.equal(frame.page_id, page)
+  assert.equal(frame.source, design.source)
+  assert.equal((await call(workers[winner]!, tool.complete, complete)).code, 'DESIGN_TASK_STALE')
+
+  const stopped = await queue(1)
+  const [raceA, raceB, cancellation] = await Promise.all([
+    call(workers[0]!, tool.claim), call(workers[1]!, tool.claim), send(taskPath, owner, { action: 'stop', task: stopped }),
+  ])
+  assert.equal(cancellation.status, 200)
+  assert.ok([raceA, raceB].filter(result => result.task).length <= 1)
+  for (const [index, attempt] of [raceA, raceB].entries()) {
+    if (attempt.task) {
+      assert.equal((await call(workers[index]!, tool.complete, { task: stopped, lease: attempt.task.lease, designs: [design] })).code, 'DESIGN_TASK_STALE')
+    }
+  }
+  const beforeRetry = (await (await send(taskPath, owner)).json()).tasks
+  assert.equal(beforeRetry.find((task: { id: string }) => task.id === stopped).state, 'stopped')
+  assert.equal((await send(taskPath, owner, { action: 'retry', task: stopped })).status, 200)
+  const reopened = (await call(workers[0]!, tool.claim)).task
+  assert.equal(reopened.id, stopped)
+  now += 5 * 60_000
+  assert.equal((await call(workers[0]!, tool.complete, { task: stopped, lease: reopened.lease, designs: [design] })).code, 'DESIGN_TASK_STALE')
+  const expired = (await (await send(taskPath, owner)).json()).tasks
+  assert.match(expired.find((task: { id: string }) => task.id === stopped).failure, /expired/)
+  const batch = await queue(2)
+  const next = (await call(workers[0]!, tool.claim)).task
+  assert.equal(next.id, batch)
+  const invalid = await call(workers[0]!, tool.complete, {
+    task: batch, lease: next.lease, designs: [design, { ...design, title: '' }],
+  })
+  assert.equal(invalid.code, 'INVALID_FRAME_NAME')
+  const { frames } = await (await send(path + '/frames?page=' + page, owner)).json()
+  assert.equal(frames.length, 1)
+  const failed = await call(workers[0]!, tool.fail, { task: batch, lease: next.lease, message: 'The local provider was unavailable.' })
+  assert.equal(failed.state, 'failed')
+  const afterFailure = (await (await send(taskPath, owner)).json()).tasks
+  assert.equal(afterFailure.find((task: { id: string }) => task.id === batch).failure, 'The local provider was unavailable.')
+})

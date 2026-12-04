@@ -1,4 +1,5 @@
 import type { frameHistory } from './frame-history.js'
+import type { createDesignTasks } from './design-tasks.js'
 import type { memoryHistory, readMemory } from './design-memory.js'
 import type { listMedia } from './frame-media.js'
 import type { readComponents } from './components.js'
@@ -797,6 +798,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     <a href="/canvas/${canvas.id}/media">${t('Fonts and media')}</a>
     <a href="/canvas/${canvas.id}/guidance">${t('Design guidelines')}</a>
     <a href="/canvas/${canvas.id}/agent-connections">Agent connections</a>
+    ${editable ? `<a href="/canvas/${canvas.id}/design-tasks">Design tasks</a>` : ''}
     ${active ? `<a href="/canvas/${canvas.id}/prototype?page=${active.id}">${t('Play prototype')}</a>` : ''}
     ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame, editable, options.pageRevision, pageLayers, comments)}
     ${editable && active && typeof options.pageRevision === 'number' ? guideTools(canvas.id, active, options.pageRevision, guides) : ''}
@@ -1023,7 +1025,7 @@ export function libraryPage(name: string, team: Workspace, releases: ReturnType<
 }
 
 export function agentConnectionsPage(name: string, canvas: Canvas,
-  connections: { id: string, label: string, scope: string, expires_at: number, oauth_client: string | null }[], key?: string) {
+  connections: { id: string, label: string, scope: string, expires_at: number, oauth_client: string | null, allow_tasks: number }[], key?: string) {
   const path = '/canvas/' + canvas.id + '/agent-connections'
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const date = new Intl.DateTimeFormat(appearance().locale, { dateStyle: 'medium', timeStyle: 'short' })
@@ -1036,13 +1038,41 @@ export function agentConnectionsPage(name: string, canvas: Canvas,
       <label>Connection label<input required name="label" maxlength="80"></label>
       <label>Access<select name="scope"><option value="view">Read frames</option>
         ${editable ? '<option value="edit">Read and replace frame markup</option>' : ''}</select></label>
+      ${editable ? '<label><input type="checkbox" name="allowTasks"> Allow this edit key to run my queued design tasks</label>' : ''}
       <button name="action" value="issue">Create key</button>
     </form>
     <ul>${connections.map(connection => `<li><strong>${escape(connection.label)}</strong>
-      · ${connection.scope === 'edit' ? 'Read and edit' : 'Read only'} · Expires ${date.format(connection.expires_at)}
+      · ${connection.scope === 'edit' ? 'Read and edit' : 'Read only'}${connection.allow_tasks ? ' and design tasks' : ''} · Expires ${date.format(connection.expires_at)}
       <form method="post" action="${path}"><input type="hidden" name="id" value="${connection.id}">
         ${connection.oauth_client ? '' : `<button name="action" value="rotate"${connection.scope === 'edit' && !editable ? ' disabled' : ''}>Rotate key</button>`}
         <button name="action" value="revoke">Revoke key</button></form></li>`).join('')}</ul>
+  </main>`)
+}
+
+export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }, tasks: ReturnType<ReturnType<typeof createDesignTasks>['list']>) {
+  const path = '/canvas/' + canvas.id + '/design-tasks'
+  const editable = canvas.role === 'owner' || canvas.role === 'edit'
+  const statuses: Record<string, string> = { queued: 'Queued', running: 'Running', completed: 'Completed', failed: 'Failed', stopped: 'Stopped' }
+  return shell('Design tasks', name, `<main id="main" class="gallery">
+    <h1>Design tasks</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
+    ${editable ? `<p>Queued tasks run when an authorized agent claims them. <a href="/canvas/${canvas.id}/agent-connections">Manage agent access</a>.</p>
+      <form class="canvas-access" method="post" action="${path}">
+        <label>Destination page<select name="page" required>${canvas.pages.map(page =>
+          `<option value="${page.id}">${escape(page.title)}</option>`).join('')}</select></label>
+        <label>Design brief<textarea name="brief" required maxlength="8000"></textarea></label>
+        <label>Drafts<input name="drafts" type="number" required value="1" min="1" max="3"></label>
+        <button name="action" value="queue">Queue task</button>
+      </form>` : ''}
+    ${tasks.length ? `<ul>${tasks.map(task => {
+      const pending = task.state === 'queued' || task.state === 'running'
+      const retryable = task.state === 'failed' || task.state === 'stopped'
+      const frames = task.output ? JSON.parse(task.output) as string[] : []
+      return `<li><p>${escape(task.brief)}</p><p>${statuses[task.state]}${task.failure ? ' · ' + escape(task.failure) : ''}</p>
+        ${frames.map((id, index) => `<a href="/canvas/${canvas.id}?page=${task.page_id}&amp;frame=${id}">Open draft ${index + 1}</a>`).join(' ')}
+        ${editable && (pending || retryable) ? `<form method="post" action="${path}">
+          <input type="hidden" name="task" value="${task.id}"><button name="action" value="${pending ? 'stop' : 'retry'}">${pending ? 'Stop task' : 'Retry task'}</button>
+        </form>` : ''}</li>`
+    }).join('')}</ul>` : '<p>No tasks yet.</p>'}
   </main>`)
 }
 

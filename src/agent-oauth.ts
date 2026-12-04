@@ -174,7 +174,7 @@ export function createAgentOAuth(database: DatabaseSync, canvases: ReturnType<ty
         `).run(code.account_id, time, time)
         const id = randomUUID()
         const added = database.prepare(`
-          INSERT INTO agent_grants SELECT ?, ?, ?, ?, ?, ?, ? WHERE (
+          INSERT INTO agent_grants (id, account_id, canvas_id, label, scope, token_digest, expires_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (
             SELECT count(*) FROM agent_grants g LEFT JOIN agent_oauth_refresh r ON r.grant_id = g.id
             WHERE g.account_id = ? AND coalesce(r.expires_at, g.expires_at) > ?
           ) < 20
