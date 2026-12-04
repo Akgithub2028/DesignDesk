@@ -108,3 +108,11 @@ Configure an HTTPS issuer, client ID and protected client secret using `OIDC_ISS
 Users sign in with their password first, open Account, confirm their password and connect an identity with the same verified email. Future browser sign-ins can use that issuer and subject. The integration has deterministic signed-provider fixture coverage. Live provider setup and native handoff still need verification.
 
 Email changes use the same SMTP config. Keep query strings for `/account/confirm-email` out of proxy and observability logs.
+
+## Optional private PNG renderer
+
+Enable PNG rendering by adding `-f deploy/renderer.compose.yaml` to the existing Compose invocation. Set `DESIGNDESK_RENDER_SPOOL` in `deploy/production.env` to a dedicated absolute host directory writable by the container's `node` user (UID/GID 1000 inside each container). On a rootful Docker host, prepare it with owner 1000:1000 and mode 0700. For rootless Docker, use the mapped UID/GID. Keep this directory separate from app data, configuration and backups.
+
+The worker runs in its own read-only, resource-limited container with networking disabled. The only shared mount contains transient render jobs and output and must be kept private. Do not bind the app database, secrets or Docker socket into the worker. The app builds a self-contained snapshot, submits one render at a time and removes the job after serving the PNG or after timeout. On an unclean app shutdown, clear orphaned jobs from the dedicated directory while both services are stopped.
+
+PNG export becomes available in the selected frame's review panel. Browsers and API clients receive a private attachment. If the worker is stopped or unavailable, ordinary editing and HTML export remain usable.

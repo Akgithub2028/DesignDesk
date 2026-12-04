@@ -8,3 +8,5 @@
 !public/**
 !test/
 !test/**
+!deploy/
+!deploy/renderer-worker.mjs

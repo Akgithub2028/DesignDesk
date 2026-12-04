@@ -1,4 +1,5 @@
 import { readAgentOAuthClients } from './agent-oauth.js'
+import { isAbsolute } from 'node:path'
 
 function readMailConfig(values: NodeJS.ProcessEnv, production: boolean) {
   const rawUrl = values.SMTP_URL
@@ -71,6 +72,8 @@ export function readConfig(values: NodeJS.ProcessEnv) {
   if (production && databasePath === ':memory:') {
     throw new Error('Production requires a persistent database path')
   }
+  const renderSpool = values.RENDER_SPOOL || undefined
+  if (renderSpool && !isAbsolute(renderSpool)) throw new Error('RENDER_SPOOL must be an absolute path')
 
   const passwordSignup = signup ? signup === 'true' : !production
   const mail = readMailConfig(values, production)
@@ -87,6 +90,7 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     origin,
     trustProxy: values.TRUST_PROXY === 'true',
     databasePath,
+    renderSpool,
     passwordSignup,
     signupDomains: new Set((values.SIGNUP_DOMAINS ?? '').toLowerCase().split(',')
       .map(domain => domain.trim()).filter(Boolean)),

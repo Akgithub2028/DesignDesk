@@ -122,6 +122,8 @@ For a single-use upload, post JSON `{kind, size}` to `/api/v1/canvas/:id/media/t
 
 Use `GET /api/v1/canvas/:id/media/:assetId` to download the original bytes. The request requires a signed-in account with current access to that canvas. The attachment uses the detected media type and private, noncacheable delivery.
 
+Use `GET /api/v1/canvas/:id/frames/:frameId/png?revision=:revision` for a PNG of an accessible saved frame. Omitting the revision captures the current design when the request begins. The response includes `X-DesignDesk-Frame-Revision`. The PNG is private and noncacheable, and frame access is verified again before serving it. This route needs the optional isolated worker and accepts whole-pixel frame dimensions up to 2048 × 2048. A disabled, full or failed renderer returns 503 with a distinct error code.
+
 Use `/api/v1/canvas/:id/guidance` for the active guide, pinned examples, and reviewed memory. Editors can propose and review suggestions with the current guide revision. Markdown export with `?format=markdown` includes accepted guidance.
 
 ## Scoped agent connections

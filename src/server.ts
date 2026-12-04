@@ -26,6 +26,7 @@ import { json, readBody, readBytes, RequestError, send } from './http.js'
 import { createNativeAuth } from './native-auth.js'
 import type { Frame } from './frames.js'
 import { framePreview } from './frame-preview.js'
+import { createRenderer } from './renderer.js'
 import { frameLayers, locateLayer } from './layers.js'
 import { pageLayerDocument } from './pages.js'
 import { createGallery } from './gallery.js'
@@ -53,7 +54,7 @@ const presenceRoute = /^\/api\/v1\/canvas\/([a-f0-9-]{36})\/presence$/
 const prototypeRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/prototype$/
 const publicationRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/publication$/
 const approvalsRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/approvals$/
-const frameRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/frames(?:\/([a-f0-9-]{36})(?:\/(preview|history|replay|handoff))?)?$/
+const frameRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/frames(?:\/([a-f0-9-]{36})(?:\/(preview|history|replay|handoff|png))?)?$/
 const lifecycleRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/(duplicate|delete|pages)$/
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
 const accessRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/access$/
@@ -164,6 +165,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     return true
   }
   const canvases = createCanvases(database)
+  const renderer = createRenderer(config.renderSpool, options.shutdown)
   const taskQueue = createDesignTasks(database, canvases, options.now)
   const agentTools = createAgentTools(database, canvases, taskQueue, options.now)
   const agentOAuth = createAgentOAuth(database, canvases, () => config.origin, config.agentOAuthClients, options.now)
@@ -1057,6 +1059,32 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           if (operation === 'handoff' && api) {
             return json(response, 200, { frame: canvases.approvedVersion(account.id, canvasId!, frameId, url.searchParams.get('revision') ?? '') })
           }
+          if (operation === 'png') {
+            const requested = url.searchParams.get('revision')
+            const design = requested === null ? frame : canvases.version(account.id, canvasId!, frameId, requested)
+            const cancelled = new AbortController()
+            const abort = () => cancelled.abort()
+            response.once('close', abort)
+            try {
+              const isolated = framePreview(design.source, design.fill, design.layer_document, undefined,
+                renderMedia(database, canvasId!, design.media_document), true)
+              const bytes = await renderer.png(isolated, design.width, design.height, cancelled.signal)
+              if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to download this frame.')
+              canvases.frame(account.id, canvasId!, frameId)
+              response.writeHead(200, {
+                'cache-control': 'private, no-store',
+                'content-disposition': 'attachment; filename="designdesk-frame.png"',
+                'content-type': 'image/png',
+                'content-length': bytes.length,
+                'x-content-type-options': 'nosniff',
+                'cross-origin-resource-policy': 'same-origin',
+                'x-designdesk-frame-revision': design.revision,
+              })
+              return response.end(bytes)
+            } finally {
+              response.off('close', abort)
+            }
+          }
           if (operation === 'replay' && !api) {
             const version = canvases.version(account.id, canvasId!, frameId, url.searchParams.get('revision'))
             const steps = (JSON.parse(version.stream_offsets) as number[]).length
@@ -1222,7 +1250,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         if (sendDigest) notifications.seen(account.id, id)
         return html(response, canvasPage(account.name, result, {
           activePage: page, unavailableTarget, pageRevision: result.pageRevision,
-          pageLayers, element,
+          pageLayers, element, renderPng: renderer.enabled,
           frames: page ? canvases.frames(account.id, id, page.id) : [], selectedFrame,
           guides: page ? canvases.guides(account.id, id, page.id) : [],
           history: selectedFrame ? canvases.history(account.id, id, selectedFrame.id) : [],

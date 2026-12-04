@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { readConfig } from '../src/config.js'
 import { openDatabase } from '../src/database.js'
 import { createNotifications } from '../src/notifications.js'
@@ -1277,4 +1278,97 @@ test('frame CLI preserves both sides of a rename conflict and reports auth and t
   assert.equal(badKey.exit, 3)
   const slow = await cli(['status', '--timeout', '25'], { DESIGNDESK_URL: 'http://127.0.0.1:' + (hanging.address() as AddressInfo).port })
   assert.equal(slow.exit, 6)
+})
+
+test('private PNG export snapshots the selected revision and checks access again after rendering', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'designdesk-render-test-'))
+  const config = readConfig({ RENDER_SPOOL: directory })
+  const database = openDatabase(':memory:')
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+    rmSync(directory, { force: true, recursive: true })
+  })
+  const send = (route: string, cookie = '', fields?: object) => fetch(origin + route, {
+    method: fields ? 'POST' : 'GET', redirect: 'manual',
+    headers: { origin, cookie, 'content-type': 'application/json' }, body: fields ? JSON.stringify(fields) : undefined,
+  })
+  async function register(email: string) {
+    const response = await send('/register', '', { email, name: 'Render fixture', password: 'Render fixture passphrase' })
+    assert.equal(response.status, 303)
+    const cookie = response.headers.getSetCookie()[0]?.split(';')[0]
+    assert.ok(cookie)
+    return cookie
+  }
+  async function takeRequest() {
+    for (let index = 0; index < 50; index++) {
+      const name = readdirSync(directory)[0]
+      if (name) {
+        const job = join(directory, name)
+        try {
+          renameSync(join(job, 'request.json'), join(job, 'claimed.json'))
+          return job
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        }
+      }
+      await delay(20)
+    }
+    throw new Error('The app did not enqueue a render request')
+  }
+  const owner = await register('renderer-owner@example.test')
+  const viewer = await register('renderer-viewer@example.test')
+  const { canvas } = await (await send('/api/v1/canvas', owner, { title: 'Renderer canvas' })).json()
+  const path = '/api/v1/canvas/' + canvas.id
+  const invite = await send(path + '/access', owner, { action: 'grant', email: 'renderer-viewer@example.test', role: 'view' })
+  assert.equal(invite.status, 200)
+  const { members } = await invite.json()
+  const created = await send(path + '/frames', owner, {
+    action: 'create', page: canvas.pages[0].id, title: 'PNG demo', width: 2, height: 2, source: '<main>Revision zero</main>',
+  })
+  assert.equal(created.status, 201)
+  const { frame } = await created.json()
+  const pngPath = path + '/frames/' + frame.id + '/png'
+  const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
+  assert.equal((await send(pngPath)).status, 401)
+
+  const pending = send(pngPath + '?revision=0', viewer)
+  const job = await takeRequest()
+  assert.deepEqual(JSON.parse(readFileSync(join(job, 'claimed.json'), 'utf8')), { width: 2, height: 2 })
+  const busy = await send(pngPath, owner)
+  assert.equal(busy.status, 503)
+  assert.equal((await busy.json()).error.code, 'RENDER_BUSY')
+  const updated = await send(path + '/frames', owner, { action: 'edit', frame: frame.id, revision: 0, source: '<main>Latest revision</main>' })
+  assert.equal(updated.status, 200)
+  const htmlSnapshot = readFileSync(join(job, 'frame.html'), 'utf8')
+  assert.match(htmlSnapshot, /Revision zero/)
+  assert.doesNotMatch(htmlSnapshot, /Latest revision/)
+  assert.match(htmlSnapshot, /Content-Security-Policy/)
+  writeFileSync(join(job, 'result.png'), png)
+  const first = await pending
+  assert.equal(first.status, 200)
+  assert.equal(first.headers.get('x-designdesk-frame-revision'), '0')
+  assert.deepEqual(Buffer.from(await first.arrayBuffer()), png)
+  assert.deepEqual(readdirSync(directory), [])
+
+  const revoked = send(pngPath, viewer)
+  const revokedJob = await takeRequest()
+  assert.equal((await send(path + '/access', owner, { action: 'revoke', member: members[0].id })).status, 200)
+  writeFileSync(join(revokedJob, 'result.png'), png)
+  assert.equal((await revoked).status, 404)
+  assert.deepEqual(readdirSync(directory), [])
+
+  const failed = send(pngPath, owner)
+  const failedJob = await takeRequest()
+  writeFileSync(join(failedJob, 'failed'), '')
+  const failure = await failed
+  assert.equal(failure.status, 503)
+  assert.equal((await failure.json()).error.code, 'RENDER_FAILED')
+  assert.equal((await send(path + '/frames/' + frame.id, owner)).status, 200)
 })

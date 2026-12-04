@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 private PNG rendering
+
+- **OPS-02 #49 and IO-07 #48** add an optional, network-isolated Chromium worker and a revision-scoped PNG export. The worker receives a private, self-contained snapshot through a bounded spool. The web app checks frame access again before sending the result.
+- **Verification** the HTTP fixture checks revision isolation, concurrent saturation, a render failure with editing still available, and denial if access is revoked during rendering. A Docker smoke test rendered 360 × 240 PNGs for the original and edited revisions from a network-disabled worker and verified anonymous requests were denied.
+- **Resume** PDF selection, layer exports, derivative links, capture and durable object storage remain under #48 and #49.
+
 ## 4 December 2026 · M5 conditional frame CLI
 
 - **CLI-01 #54** adds scoped frame status, pull, diff and revision-checked push. Pull creates a new local file, while push targets the stable frame ID and preserves independently edited metadata.
