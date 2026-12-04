@@ -809,3 +809,101 @@ test('rulers and measurements use design coordinates at maximum zoom and cancell
     await browser.close()
   }
 })
+
+test('frame gestures commit revision-checked geometry and content fit uses the isolated preview', { timeout: 30_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
+    page.setDefaultTimeout(8000)
+    const headers = { origin }
+    await page.request.post(origin + '/register', {
+      headers, form: { name: 'Gesture fixture', email: 'gesture@example.test', password: 'frame gesture fixture password' },
+    })
+    const created = await page.request.post(origin + '/api/v1/canvas', { headers, data: { title: 'Spatial editing' } })
+    assert.equal(created.status(), 201)
+    const { canvas } = await created.json()
+    await page.goto(origin + '/canvas/' + canvas.id)
+    await page.getByRole('button', { name: 'Draw frame' }).click()
+    const board = page.locator('.frame-board')
+    await board.scrollIntoViewIfNeeded()
+    const bounds = await board.boundingBox()
+    assert.ok(bounds)
+    await page.mouse.move(bounds.x + 110, bounds.y + 95)
+    await page.mouse.down()
+    await page.mouse.move(bounds.x + 290, bounds.y + 245)
+    await page.locator('.frame-gesture-preview').waitFor()
+    assert.equal(database.prepare('SELECT count(*) AS count FROM frames').get()?.count, 0)
+    await page.mouse.up()
+    await page.locator('[data-edit-frame]').waitFor()
+    assert.equal(await page.getByLabel('Width', { exact: true }).inputValue(), '180')
+    assert.equal(await page.getByLabel('Height', { exact: true }).inputValue(), '150')
+
+    async function drag(handle: string, x: number, y: number, release = true) {
+      const grip = page.locator(`[data-frame-handle="${handle}"]`)
+      await grip.scrollIntoViewIfNeeded()
+      const box = await grip.boundingBox()
+      assert.ok(box)
+      const left = box.x + box.width / 2
+      const top = box.y + box.height / 2
+      await page.mouse.move(left, top)
+      await page.mouse.down()
+      await page.mouse.move(left + x, top + y)
+      await page.locator('.frame-gesture-preview').waitFor()
+      if (release) await page.mouse.up()
+    }
+    async function waitForRevision(revision: number) {
+      await page.locator(`[data-edit-frame][data-frame-revision="${revision}"]`).waitFor()
+    }
+    const startX = Number(await page.getByLabel('X', { exact: true }).inputValue())
+    await drag('move', 45, 25)
+    await waitForRevision(1)
+    assert.equal(Number(await page.getByLabel('X', { exact: true }).inputValue()), startX + 45)
+    await drag('resize', 40, 20, false)
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await waitForRevision(1)
+    assert.equal(await page.getByLabel('Width', { exact: true }).inputValue(), '180')
+
+    await drag('resize', 40, 20)
+    await waitForRevision(2)
+    assert.equal(await page.getByLabel('Width', { exact: true }).inputValue(), '220')
+    assert.equal(await page.getByLabel('Height', { exact: true }).inputValue(), '170')
+    await drag('rotate', 28, 115)
+    await waitForRevision(3)
+    const rotation = Number(await page.getByLabel('Rotation', { exact: true }).inputValue())
+    assert.ok(rotation > 30 && rotation < 80)
+
+    await page.getByLabel('HTML and CSS source').fill('<section style="width:280px;height:125px">Fixed-size content</section>')
+    await page.getByRole('button', { name: 'Save frame' }).click()
+    await waitForRevision(4)
+    await page.getByRole('button', { name: 'Fit to content' }).click()
+    await waitForRevision(5)
+    assert.equal(await page.getByLabel('Width', { exact: true }).inputValue(), '280')
+    assert.equal(await page.getByLabel('Height', { exact: true }).inputValue(), '125')
+    await page.reload()
+    await waitForRevision(5)
+    assert.equal(await page.getByLabel('Height', { exact: true }).inputValue(), '125')
+
+    const frameId = await page.locator('[data-edit-frame]').getAttribute('data-edit-frame')
+    const otherSave = await page.request.post(origin + '/api/v1/canvas/' + canvas.id + '/frames', {
+      headers, data: { action: 'edit', frame: frameId, revision: 5, x: startX + 80, rotation: 0 },
+    })
+    assert.equal(otherSave.status(), 200)
+    await drag('move', 15, 15)
+    await page.getByText('The frame changed in another session. Reload and try again.').waitFor()
+    assert.equal(database.prepare('SELECT x FROM frames WHERE id = ?').get(frameId)?.x, startX + 80)
+  } finally {
+    await browser.close()
+  }
+})

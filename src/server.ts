@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -24,6 +25,7 @@ import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const viewportScript = readFileSync(new URL('../../public/canvas-viewport.js', import.meta.url), 'utf8')
+const frameEditorScript = readFileSync(new URL('../../public/frame-editor.js', import.meta.url), 'utf8')
 const liveScript = readFileSync(new URL('../../public/canvas-live.js', import.meta.url), 'utf8')
 const commentRoute = /^\/(?:api\/v1\/)?(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/comments$/
 const eventsRoute = /^\/(canvas\/[a-f0-9-]{36}|share\/[a-f0-9]{64})\/events$/
@@ -158,6 +160,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         }
       }
       if (path === '/assets/canvas-viewport.js') return send(response, 200, 'text/javascript', viewportScript)
+      if (path === '/assets/frame-editor.js') return send(response, 200, 'text/javascript', frameEditorScript)
       if (path === '/assets/canvas-live.js') return send(response, 200, 'text/javascript', liveScript)
       if (path === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
     } else if (post && request.headers.origin !== config.origin.origin &&
@@ -613,11 +616,13 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           if (operation === 'preview' && !api) {
             const revision = url.searchParams.get('revision')
             const design = revision === null ? frame : canvases.version(account.id, canvasId!, frameId, revision)
-            const document = framePreview(design.source, design.fill)
+            const nonce = url.searchParams.get('measure') === '1' ? randomBytes(18).toString('base64') : undefined
+            const document = framePreview(design.source, design.fill, nonce)
+            const sandbox = nonce ? `sandbox allow-scripts; script-src 'nonce-${nonce}'` : 'sandbox'
             response.writeHead(200, {
               'content-type': 'text/html; charset=utf-8',
               'cache-control': 'no-store',
-              'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+              'content-security-policy': `${sandbox}; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`,
               'x-content-type-options': 'nosniff',
               'referrer-policy': 'no-referrer',
             })

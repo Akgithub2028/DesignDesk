@@ -30,10 +30,22 @@ function render(node: DefaultTreeAdapterTypes.ChildNode, depth: number): string 
   return `${open}${node.childNodes.map(child => render(child, depth + 1)).join('')}</${node.tagName}>`
 }
 
-export function framePreview(source: string, fill: string) {
+const measureScript = `window.addEventListener('load', () => {
+  if (window.parent === window) return
+  const root = document.documentElement
+  const body = document.body
+  window.parent.postMessage({
+    type: 'designdesk-frame-size',
+    width: Math.max(root.scrollWidth, body.scrollWidth, body.offsetWidth),
+    height: Math.max(root.scrollHeight, body.scrollHeight, body.offsetHeight)
+  }, '*')
+}, { once: true })`
+
+export function framePreview(source: string, fill: string, measurementNonce?: string) {
   const content = parseFragment(source).childNodes.map(node => render(node, 0)).join('')
   const background = /^#[a-f0-9]{6}$/.test(fill) ? fill : '#ffffff'
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Frame preview</title><style>html{background:${background}}body{margin:0;font-family:system-ui,sans-serif;overflow-wrap:anywhere}</style>
+    ${measurementNonce ? `<script nonce="${measurementNonce}">${measureScript}</script>` : ''}
     </head><body>${content}</body></html>`
 }

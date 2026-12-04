@@ -1,5 +1,12 @@
 # Development status
 
+## 4 December 2026 · M3 frame gestures and content fitting
+
+- **M3 remaining scope** GitHub lists 15 of 16 M3 feature issues open plus the milestone epic. APP-01 #17 is closed. Several open issues have verified subsets. Major remaining work includes structured layers and clipboard, collaborative revisions and presence, threaded feedback and notifications, and prototype authoring and playback.
+- **CAN-04 [#21](https://github.com/Akgithub2028/DesignDesk/issues/21)** implements drawing, moving, resizing and rotating frames with cancellable local previews. Saves use existing authorization, locks and revision checks. Fit-to-content measures the saved frame revision in an opaque preview and sends dimensions only.
+- **Verification** lint, type checking, compilation, 14 Node tests and 12 Chromium journeys passed locally. The gesture fixture verifies pointer geometry, no save during a preview, Escape cancellation, content fitting after reload and stale-write rejection. HTTP tests verify the measurement sandbox, nonce restriction and access boundary.
+- **Next** start CAN-05 [#22](https://github.com/Akgithub2028/DesignDesk/issues/22) structured shapes and grouping with stable layer identities for CAN-07 [#24](https://github.com/Akgithub2028/DesignDesk/issues/24). Keep CAN-04 open for the stream-ownership case under COL-02 [#26](https://github.com/Akgithub2028/DesignDesk/issues/26). PR #90 has passing CI and remains open as the base of the frame work. M3 remains open. GitHub Projects is readable and connector writes remain unavailable.
+
 ## 4 December 2026 · CAN-03 ruler and measurement acceptance
 
 - **CAN-03 [#20](https://github.com/Akgithub2028/DesignDesk/issues/20)** added coordinate rulers that follow the viewport, pointer and keyboard distance measurement, and guide placement by dragging either ruler. Escape discards the preview. Alt keeps fractional coordinates. Released guides use the existing revision-checked save and undo path.

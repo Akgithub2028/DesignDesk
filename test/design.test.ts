@@ -99,6 +99,19 @@ test('page writes are revision checked and canvas copies remain independent afte
   assert.doesNotMatch(safe, /onclick|<script|http-equiv/)
   assert.equal((await request(previewPath, outsider)).status, 404)
 
+  const measurement = await request(previewPath + '?measure=1&revision=3', editor)
+  assert.equal(measurement.status, 200)
+  const policy = measurement.headers.get('content-security-policy') ?? ''
+  const nonce = /script-src 'nonce-([^']+)'/.exec(policy)?.[1]
+  assert.ok(nonce)
+  assert.match(policy, /sandbox allow-scripts; .*default-src 'none'/)
+  assert.doesNotMatch(policy, /allow-same-origin/)
+  const measurementDocument = await measurement.text()
+  assert.equal(measurementDocument.match(/<script/g)?.length, 1)
+  assert.ok(measurementDocument.includes('<script nonce="' + nonce + '">'))
+  assert.doesNotMatch(measurementDocument, /onclick|http-equiv/)
+  assert.equal((await request(previewPath + '?measure=1', outsider)).status, 404)
+
   assert.equal((await request(framePath, editor, { action: 'transfer', frame: frame.id, page: unrelated.pages[0].id, revision: 3 })).status, 404)
   assert.equal((await request(framePath, editor, { action: 'transfer', frame: frame.id, page: second, revision: 3 })).status, 200)
   const moved = await (await request(source + '?page=' + first + '&frame=' + frame.id, owner)).json()

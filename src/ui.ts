@@ -410,11 +410,12 @@ function frameReview(canvasId: string, frame: Frame, history: { revision: number
   </section>`
 }
 
-function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummary[], guides: Guide[], selected?: Frame) {
+function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummary[], guides: Guide[], selected: Frame | undefined, editable: boolean) {
   const background = page?.background ? ` data-page-background="${escape(page.background)}"` : ''
   if (!page) return '<div class="board"><div class="blank-frame">Canvas</div></div>'
   const visible = frames.filter(frame => !frame.hidden)
-  return `<div data-viewport>
+  const canTransform = editable && selected && !selected.hidden && !selected.locked
+  return `<div data-viewport${editable ? ` data-frame-editor="/api/v1/canvas/${canvasId}/frames" data-frame-page="${page.id}"` : ''}>
     <div class="viewport-controls" aria-label="Canvas view" role="group">
       <button type="button" data-zoom="out">Zoom out</button>
       <output data-zoom-level aria-label="Zoom level">100%</output>
@@ -424,8 +425,10 @@ function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummar
       ${selected && !selected.hidden ? '<button type="button" data-zoom="selection">Fit frame</button>' : ''}
       <button type="button" data-pan aria-pressed="false">Pan</button>
       <button type="button" data-measure aria-pressed="false">Measure</button>
-      <output class="measure-readout" data-measurement aria-label="Distance in canvas pixels" hidden></output>
+      ${editable ? '<button type="button" data-draw-frame aria-pressed="false">Draw frame</button>' : ''}
+      ${canTransform ? '<button type="button" data-fit-content>Fit to content</button>' : ''}
     </div>
+    ${editable ? '<p data-frame-status role="status" hidden></p>' : ''}
     <div class="viewport-layout">
       <div class="ruler-corner" aria-hidden="true"></div>
       <canvas class="viewport-ruler ruler-x" data-ruler="x" aria-hidden="true"></canvas>
@@ -435,12 +438,18 @@ function pageBoard(canvasId: string, page: Page | undefined, frames: FrameSummar
     ${guides.map(guide => `<div class="canvas-guide guide-${guide.axis}" data-guide="${guide.axis},${guide.position}" aria-hidden="true"></div>`).join('')}
     ${visible.map(frame =>
       `<figure class="stage-frame${selected?.id === frame.id ? ' selected-frame' : ''}"
-        data-frame-position="${[frame.x, frame.y, frame.width, frame.height, frame.rotation].join(',')}">
+        data-frame-position="${[frame.x, frame.y, frame.width, frame.height, frame.rotation].join(',')}"
+        ${canTransform && selected.id === frame.id ? `data-edit-frame="${frame.id}" data-frame-revision="${frame.revision}"` : ''}>
         <figcaption><a href="/canvas/${canvasId}?page=${frame.page_id}&amp;frame=${frame.id}">${escape(frame.title)}</a></figcaption>
+        ${canTransform && selected.id === frame.id ? `<span class="frame-handle move-frame" data-frame-handle="move" title="Drag to move" aria-hidden="true">Move</span>
+          <span class="frame-handle rotate-frame" data-frame-handle="rotate" title="Drag to rotate" aria-hidden="true">↻</span>
+          <span class="frame-handle resize-frame" data-frame-handle="resize" title="Drag to resize" aria-hidden="true"></span>` : ''}
         <iframe sandbox title="${escape(frame.title)} preview" width="${frame.width}" height="${frame.height}"
           src="/canvas/${canvasId}/frames/${frame.id}/preview" loading="lazy"></iframe>
       </figure>`).join('')}
-  </div></div></div></div><script src="/assets/canvas-viewport.js" defer></script>`
+  </div></div>
+      <output class="measure-readout" data-measurement aria-label="Distance in canvas pixels" hidden></output>
+  </div></div><script src="/assets/canvas-viewport.js" defer></script>${editable ? '<script src="/assets/frame-editor.js" defer></script>' : ''}`
 }
 
 function guideTools(canvasId: string, page: Page, revision: number, guides: Guide[]) {
@@ -503,7 +512,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
         <button type="submit">Move canvas</button>
       </form></details>` : ''}
     ${options.unavailableTarget ? '<p role="status">That design target is unavailable. Showing the closest available page.</p>' : ''}
-    ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame)}
+    ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame, editable)}
     ${editable && active && typeof options.pageRevision === 'number' ? guideTools(canvas.id, active, options.pageRevision, guides) : ''}
     ${editable && active ? frameControls(canvas.id, active, canvas.pages, options.selectedFrame) : ''}
     ${options.selectedFrame ? frameReview(canvas.id, options.selectedFrame, options.history ?? [], editable, options.reversals) : ''}
