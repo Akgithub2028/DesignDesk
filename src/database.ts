@@ -704,6 +704,44 @@ const migrations = [
     path TEXT NOT NULL
   ) STRICT;
   CREATE INDEX repository_cards_grant ON repository_cards(grant_id);`,
+  `CREATE TABLE linear_team_access (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    connection_id TEXT NOT NULL REFERENCES integration_connections(id) ON DELETE CASCADE,
+    organization_id TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    team_id TEXT NOT NULL,
+    team_name TEXT NOT NULL,
+    UNIQUE(organization_id, actor_id)
+  ) STRICT;
+  CREATE TABLE linear_delegations (
+    organization_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    app_user_id TEXT NOT NULL,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    connection_id TEXT NOT NULL,
+    team_id TEXT NOT NULL,
+    canvas_id TEXT REFERENCES canvases(id) ON DELETE SET NULL,
+    task_id TEXT REFERENCES design_tasks(id) ON DELETE SET NULL,
+    issue_id TEXT NOT NULL,
+    issue_url TEXT NOT NULL,
+    identifier TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (organization_id, session_id)
+  ) STRICT;
+  CREATE INDEX linear_delegation_owner ON linear_delegations(account_id, created_at DESC);
+  CREATE TABLE linear_activities (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    stage TEXT NOT NULL CHECK(stage IN ('queued', 'finished')),
+    type TEXT NOT NULL CHECK(type IN ('thought', 'response', 'error')),
+    state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending', 'unconfirmed', 'sent', 'canceled')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_at INTEGER NOT NULL,
+    UNIQUE(organization_id, session_id, stage),
+    FOREIGN KEY (organization_id, session_id) REFERENCES linear_delegations(organization_id, session_id) ON DELETE CASCADE
+  ) STRICT;
+  CREATE INDEX linear_activity_due ON linear_activities(state, next_at);`,
   `CREATE TABLE canvas_image_descriptions (
     asset_id TEXT PRIMARY KEY REFERENCES canvas_media(id) ON DELETE CASCADE,
     description TEXT NOT NULL

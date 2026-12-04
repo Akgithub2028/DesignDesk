@@ -5,6 +5,7 @@ import { modelProviders } from './model-accounts.js'
 import type { createModelAccounts } from './model-accounts.js'
 import type { createIntegrations } from './integrations.js'
 import type { createImageTools } from './image-tools.js'
+import type { createLinearDelegation } from './linear-delegation.js'
 import type { createRepositoryImport } from './repository-import.js'
 import type { createDesignTasks } from './design-tasks.js'
 import type { memoryHistory, readMemory } from './design-memory.js'
@@ -82,7 +83,9 @@ export function authPage(options: {
   </div>`)
 }
 
-export function integrationsPage(name: string, connections: ReturnType<ReturnType<typeof createIntegrations>['list']>) {
+export function integrationsPage(name: string, connections: ReturnType<ReturnType<typeof createIntegrations>['list']>,
+  linear: ReturnType<ReturnType<typeof createLinearDelegation>['list']>,
+  issue?: { identifier: string, title: string, url: string, description: string }) {
   return shell('Provider connections', name, `<main id="main" class="gallery">
     <h1>Provider connections</h1><a href="/account">Back to account</a>
     ${connections.map(item => `<section class="canvas-access"><h2>${escape(item.label)}</h2>
@@ -93,6 +96,25 @@ export function integrationsPage(name: string, connections: ReturnType<ReturnTyp
         ${item.enabled ? `<button name="action" value="connect">${item.connected ? 'Connect a different account' : 'Connect'}</button>` : ''}
         ${item.account ? '<button name="action" value="disconnect">Disconnect</button>' : ''}
       </form>` : ''}</section>`).join('')}
+    ${connections.some(connection => connection.provider === 'linear' && connection.connected) ? `<section class="canvas-access">
+      <h2>Linear issues and delegation</h2>
+      <form method="post" action="/account/integrations/linear">
+        <label>Issue ID or identifier <input name="issue" maxlength="36" required placeholder="DES-42"></label>
+        <button name="action" value="issue">Find issue</button>
+      </form>
+      ${issue ? `<p><a href="${escape(issue.url)}">${escape(issue.identifier)} ${escape(issue.title)}</a></p>
+        ${issue.description ? `<p>${escape(issue.description)}</p>` : ''}` : ''}
+      ${linear.webhook ? `<form method="post" action="/account/integrations/linear">
+        <label>Team ID <input name="team" maxlength="36" required value="${escape(linear.team?.id ?? '')}"></label>
+        <button name="action" value="select-team">Allow delegation</button>
+        ${linear.team ? '<button name="action" value="clear-team" formnovalidate>Remove team access</button>' : ''}
+      </form>` : ''}
+      ${linear.team ? `<p>Delegations from your Linear account in ${escape(linear.team.name)} can create private design canvases.</p>` : ''}
+    </section>` : ''}
+    ${linear.recent.length ? `<section class="canvas-access"><h2>Recent Linear designs</h2><ul>${linear.recent.map(run => `<li>
+      <a href="${escape(run.issue.url)}">${escape(run.issue.identifier)}</a> · ${escape(run.state)}
+      ${run.canvas ? `<a href="/canvas/${escape(run.canvas)}">Open design</a>` : ''}
+      ${run.delivery ? ` · Linear reply ${escape(String(run.delivery))}` : ''}</li>`).join('')}</ul></section>` : ''}
   </main>`)
 }
 

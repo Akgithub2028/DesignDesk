@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { createHash, createHmac, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { readConfig } from '../src/config.js'
 import { openDatabase } from '../src/database.js'
 import { createApp } from '../src/server.js'
@@ -347,4 +348,157 @@ test('repository import pins authorized files and stops when the selected reposi
   assert.equal((await request(route, cookie, { ...selection, action: 'queue', commit })).status, 404)
   assert.equal(database.prepare('SELECT count(*) AS n FROM design_tasks').get()?.n, 2)
   assert.equal(database.prepare('SELECT count(*) AS n FROM frames').get()?.n, 1)
+})
+
+test('Linear delegation checks the signature, actor and team and creates only one private canvas', async t => {
+  const secret = 'fixture-linear-signing-secret', app = randomUUID()
+  const appToken = 'fixture-linear-app-token'
+  const organization = randomUUID(), actor = randomUUID(), appUser = randomUUID()
+  const team = randomUUID(), otherTeam = randomUUID(), issueID = randomUUID()
+  let clock = Date.now()
+  const config = readConfig({
+    INTEGRATION_KEY: 'c'.repeat(64), INTEGRATION_LINEAR_CLIENT_ID: app,
+    INTEGRATION_LINEAR_CLIENT_SECRET: 'fixture-linear-oauth-secret', INTEGRATION_LINEAR_WEBHOOK_SECRET: secret,
+    INTEGRATION_LINEAR_APP_TOKEN: appToken,
+  })
+  const database = openDatabase(':memory:')
+  const issue = { id: issueID, title: 'Document onboarding', identifier: 'DES-42',
+    description: 'Show the signup sequence', url: 'https://linear.app/design-fixture/issue/DES-42/document-onboarding', team: { id: team } }
+  let loseTeam = false
+  let sessionID = ''
+  const activities = new Map<string, { type: string, body: string }>()
+  let mutations = 0
+  let preflightFailures = 0
+  const server = createApp(database, config, { now: () => clock, fetchIntegrationProvider: async (input, options) => {
+    assert.equal(options?.redirect, 'error')
+    const url = String(input)
+    if (url === 'https://api.linear.app/oauth/token') {
+      return Response.json({ access_token: 'fixture-linear-read-token', token_type: 'Bearer', expires_in: 600 })
+    }
+    assert.equal(url, 'https://api.linear.app/graphql')
+    const { query, variables } = JSON.parse(String(options?.body))
+    const auth = new Headers(options?.headers).get('authorization')
+    if (auth === 'Bearer ' + appToken) {
+      if (query.startsWith('query DesignDeskSession')) {
+        assert.equal(variables.id, sessionID)
+        if (preflightFailures++ === 0) return new Response(null, { status: 503 })
+        return Response.json({ data: { viewer: { id: appUser, organization: { id: organization } },
+          agentSession: { id: sessionID, appUser: { id: appUser }, issue: { id: issueID } } } })
+      }
+      if (query.startsWith('query DesignDeskActivity')) {
+        assert.ok(activities.has(variables.id))
+        return Response.json({ data: { agentActivity: { id: variables.id, agentSession: { id: sessionID } } } })
+      }
+      assert.match(query, /^mutation DesignDeskActivity/)
+      const { id, agentSessionId, content } = variables.input
+      assert.equal(agentSessionId, sessionID)
+      assert.equal(activities.has(id), false)
+      activities.set(id, content)
+      mutations++
+      if (content.type === 'response') throw new Error('Provider committed but response was lost')
+      return Response.json({ data: { agentActivityCreate: { success: true, agentActivity: { id } } } })
+    }
+    assert.equal(auth, 'Bearer fixture-linear-read-token')
+    const viewer = { id: actor, name: 'Designer', organization: { name: 'Design fixture', id: organization } }
+    if (query.startsWith('query DesignDeskProfile')) return Response.json({ data: { viewer } })
+    if (query.startsWith('query DesignDeskTeam')) {
+      return Response.json({ data: { viewer, team: variables.id === team ? { id: team, name: 'Design' } : null } })
+    }
+    assert.match(query, /^query DesignDeskIssue/)
+    assert.ok(variables.id === issueID || variables.id === issue.identifier)
+    return Response.json({ data: { viewer, issue: { ...issue, team: { id: loseTeam ? otherTeam : team } } } })
+  } })
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  config.origin = new URL('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+  const origin = config.origin.origin
+  const request = (path: string, cookie = '', body?: object) => fetch(origin + path, {
+    method: body ? 'POST' : 'GET', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  async function register(name: string) {
+    const response = await request('/register', '', { email: name + '@example.test', name, password: 'Linear fixture passphrase' })
+    assert.equal(response.status, 303)
+    return response.headers.getSetCookie()[0]!.split(';')[0]!
+  }
+  const cookie = await register('linear-owner')
+  const outsider = await register('linear-outsider')
+  const consent = await request('/api/v1/integrations', cookie, { action: 'connect', provider: 'linear' })
+  const state = new URL((await consent.json()).destination).searchParams.get('state')
+  assert.equal((await request('/auth/integrations/linear/callback?code=fixture&state=' + state, cookie)).status, 303)
+  const route = '/api/v1/integrations/linear'
+  assert.equal((await request(route, outsider, { action: 'select-team', team })).status, 409)
+  assert.equal((await request(route, cookie, { action: 'select-team', team: otherTeam })).status, 404)
+  assert.equal((await request(route, cookie, { action: 'select-team', team })).status, 200)
+  assert.equal((await (await request(route, cookie, { action: 'issue', issue: 'DES-42' })).json()).issue.url, issue.url)
+  const event = { type: 'AgentSessionEvent', action: 'created', oauthClientId: app, organizationId: organization, appUserId: appUser,
+    webhookTimestamp: clock, agentSession: { id: randomUUID(), appUserId: appUser, organizationId: organization, creatorId: actor, issueId: issueID } }
+  sessionID = event.agentSession.id
+  function deliver(payload = event, valid = true) {
+    const body = JSON.stringify(payload)
+    const signature = valid ? createHmac('sha256', secret).update(body).digest('hex') : 'f'.repeat(64)
+    return fetch(origin + route + '/webhook', { method: 'POST', body, headers: { 'linear-signature': signature } })
+  }
+  assert.equal((await deliver(event, false)).status, 401)
+  assert.equal((await deliver({ ...event, webhookTimestamp: clock - 61_000 })).status, 401)
+  assert.equal((await deliver({ ...event, oauthClientId: randomUUID() })).status, 401)
+  assert.equal((await deliver({ ...event, agentSession: { ...event.agentSession, creatorId: randomUUID() } })).status, 404)
+  loseTeam = true
+  assert.equal((await deliver()).status, 404)
+  loseTeam = false
+  const responses = await Promise.all([deliver(), deliver()])
+  assert.deepEqual(responses.map(response => response.status), [200, 200])
+  const [one, two] = await Promise.all(responses.map(response => response.json()))
+  assert.equal(one.design, two.design)
+  assert.equal(one.task, two.task)
+  assert.equal(one.issue.url, issue.url)
+  assert.deepEqual([one.duplicate, two.duplicate].sort(), [false, true])
+  assert.equal(database.prepare('SELECT count(*) AS count FROM canvases').get()?.count, 1)
+  assert.equal(database.prepare('SELECT count(*) AS count FROM design_tasks').get()?.count, 1)
+  assert.equal((await request('/api/v1/canvas/' + one.canvas, outsider)).status, 404)
+  assert.equal((await (await request(route, outsider)).json()).recent.length, 0)
+  assert.equal((await (await request(route, cookie)).json()).recent[0].task, one.task)
+  async function activityState(stage: string, state: string, minimumAttempts = 1) {
+    for (let attempt = 0; attempt < 70; attempt++) {
+      const activity = database.prepare('SELECT state, attempts FROM linear_activities WHERE stage = ?').get(stage)
+      if (activity?.state === state && Number(activity.attempts) >= minimumAttempts) return
+      await delay(50)
+    }
+    assert.fail(`Linear activity ${stage} did not reach ${state}`)
+  }
+  await activityState('queued', 'pending')
+  assert.equal(mutations, 0)
+  clock += 30_001
+  await activityState('queued', 'sent')
+  assert.equal(mutations, 1)
+  const worker = await request('/api/v1/canvas/' + one.canvas + '/agent-connections', cookie,
+    { action: 'issue', label: 'Linear fixture worker', scope: 'edit', allowTasks: true })
+  assert.equal(worker.status, 201)
+  const token = (await worker.json()).token
+  async function tool(name: string, args: object) {
+    const response = await fetch(origin + '/api/v1/mcp', { method: 'POST', headers: {
+      authorization: 'Bearer ' + token, 'content-type': 'application/json',
+    }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })
+    assert.equal(response.status, 200)
+    const reply = (await response.json()).result
+    assert.equal(reply.isError, false)
+    return reply.structuredContent
+  }
+  const claimed = (await tool('claim_design_task', {})).task
+  assert.equal(claimed.id, one.task)
+  await tool('complete_design_task', { task: one.task, lease: claimed.lease, designs: [{ title: 'Onboarding', source: '<p>Welcome</p>' }] })
+  await activityState('finished', 'unconfirmed')
+  clock += 30_001
+  await activityState('finished', 'sent')
+  assert.equal(mutations, 2)
+  assert.deepEqual([...activities.values()].map(activity => activity.type), ['thought', 'response'])
+  assert.ok([...activities.values()].every(activity => activity.body.includes(one.design)))
+  assert.equal((await request('/api/v1/integrations', cookie, { action: 'disconnect', provider: 'linear' })).status, 200)
+  assert.equal((await deliver()).status, 404)
+  assert.equal((await (await request(route, cookie)).json()).team, null)
 })
