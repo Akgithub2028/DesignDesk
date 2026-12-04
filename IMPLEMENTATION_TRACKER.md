@@ -59,9 +59,9 @@ The free production launch design is tracked in [#8](https://github.com/Akgithub
 | IO-07 | [#48](https://github.com/Akgithub2028/DesignDesk/issues/48) | M5 | P1 | CAN-04, LIB-04, OPS-02. | Pending | Unrun. |
 | IO-08 | [#9](https://github.com/Akgithub2028/DesignDesk/issues/9) | M0 | P3 | Independent validation and implementation would be a separate decision. | Outside scope. Vendor-format contract unverified. | Scope exclusion recorded. |
 | IO-09 | [#67](https://github.com/Akgithub2028/DesignDesk/issues/67) | M5 | P2 | IO-05, AI-01, AI-07. | Pending | Unrun. |
-| LIB-01 | [#34](https://github.com/Akgithub2028/DesignDesk/issues/34) | M4 | P1 | CAN-04, CAN-06, LIB-05. | Pending | Unrun. |
-| LIB-02 | [#35](https://github.com/Akgithub2028/DesignDesk/issues/35) | M4 | P1 | CAN-04, CAN-06, LIB-01. | Pending | Unrun. |
-| LIB-03 | [#39](https://github.com/Akgithub2028/DesignDesk/issues/39) | M4 | P2 | WSP-01, WSP-02, LIB-02. | Pending | Unrun. |
+| LIB-01 | [#34](https://github.com/Akgithub2028/DesignDesk/issues/34) | M4 | P1 | CAN-04, CAN-06, LIB-05. | Typed tokens, aliases, themes, frame and layer fill bindings and CSS/JSON/Tailwind/Markdown export. | HTTP verified aliases, cycle rejection, rename, theme isolation and fallback. |
+| LIB-02 | [#35](https://github.com/Akgithub2028/DesignDesk/issues/35) | M4 | P1 | CAN-04, CAN-06, LIB-01. | Linked markup and fill definitions, nested parts, local overrides, archive/restore and detach. | HTTP verified expansion after archiving a part, overrides across definition changes and detached independence. |
+| LIB-03 | [#39](https://github.com/Akgithub2028/DesignDesk/issues/39) | M4 | P2 | WSP-01, WSP-02, LIB-02. | Policy-scoped immutable workspace releases and revision-checked import and update. | HTTP verified cross-workspace denial, preserved overrides and unpublish blocking subsequent updates. |
 | LIB-04 | [#36](https://github.com/Akgithub2028/DesignDesk/issues/36) | M4 | P1 | CAN-06, IO-01, WSP-03. | Pending | Unrun. |
 | LIB-05 | [#40](https://github.com/Akgithub2028/DesignDesk/issues/40) | M4 | P2 | CAN-04, AI-02, LIB-01. | Pending | Unrun. |
 | MOB-01 | [#68](https://github.com/Akgithub2028/DesignDesk/issues/68) | M5 | P2 | ACC-01, COL-02, AI-01. | Pending | Unrun. |

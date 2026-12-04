@@ -1,3 +1,6 @@
+import { componentDesign, editComponents, readComponents } from './components.js'
+import { exportSystem, readSystem, updateSystem } from './design-system.js'
+import { applyLibrary, listLibraries, publishLibrary } from './libraries.js'
 import { appearanceContext, createExperience } from './experience.js'
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -29,7 +32,7 @@ import type { SendDigest } from './notifications.js'
 import { createMailer } from './mail.js'
 import { canManageWorkspace, createWorkspaces } from './workspaces.js'
 import type { SendVerificationMail } from './mail.js'
-import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, frameReplayPage, prototypePage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
+import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, frameReplayPage, prototypePage, designSystemPage, libraryPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
 const stylesheet = readFileSync(new URL('../../public/app.css', import.meta.url), 'utf8')
 const viewportScript = readFileSync(new URL('../../public/canvas-viewport.js', import.meta.url), 'utf8')
@@ -544,6 +547,74 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
       const canvas = canvases.move(account.id, moveId, fields.workspace)
       return api ? json(response, 200, { canvas }) : redirect(response, `/canvas/${moveId}`)
+    }
+
+    const library = /^\/(?:api\/v1\/)?workspace\/([a-f0-9-]{36})\/library$/.exec(path)
+    if (library && (post || method === 'GET')) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access the library.')
+      const team = workspaces.get(account.id, library[1]!)
+      if (post) {
+        const fields = await readBody(request)
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        if (typeof fields.source !== 'string') throw new RequestError(422, 'INVALID_LIBRARY', 'Choose a source canvas.')
+        const source = canvases.getSummary(account.id, fields.source)
+        const version = publishLibrary(database, team, source, fields)
+        return api ? json(response, 200, { version }) : redirect(response, '/workspace/' + team.id + '/library')
+      }
+      const entries = team.allow_links ? listLibraries(database, team.id) : []
+      const sources = team.can_publish_library && team.allow_links ? canvases.list(account.id, '', team.id)
+        .map(canvas => ({ ...canvas, revision: readComponents(database, canvas.id).revision, version: Number(database.prepare(
+          'SELECT max(version) AS version FROM workspace_library_releases WHERE workspace_id = ? AND source_canvas_id = ?',
+        ).get(team.id, canvas.id)?.version ?? 0) })) : []
+      return api ? json(response, 200, { releases: entries })
+        : html(response, libraryPage(account.name, team, entries, sources))
+    }
+
+    const design = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/design-system(?:\/(components|library|export|preview))?$/.exec(path)
+    if (design && (post || method === 'GET')) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access the design system.')
+      const id = design[1]!, section = design[2]
+      if (post) {
+        const fields = await readBody(request, 96 * 1024)
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const canvas = canvases.getSummary(account.id, id)
+        if (section === 'components') {
+          const result = editComponents(database, canvas, account.id, fields)
+          return api ? json(response, 200, result) : redirect(response, '/canvas/' + id + '/design-system#components')
+        }
+        if (section === 'library' && typeof fields.workspace === 'string') {
+          const result = applyLibrary(database, workspaces.get(account.id, fields.workspace), canvas, account.id, fields)
+          return api ? json(response, 200, result) : redirect(response, '/canvas/' + id + '/design-system#libraries')
+        }
+        if (section) throw new RequestError(404, 'NOT_FOUND', 'This route could not be found.')
+        const result = updateSystem(database, canvas, account.id, fields)
+        return api ? json(response, 200, result) : redirect(response, '/canvas/' + id + '/design-system#tokens')
+      }
+      const canvas = canvases.get(account.id, id)
+      const system = readSystem(database, id)
+      const components = readComponents(database, id)
+      if (section === 'export') {
+        const result = exportSystem(system, url.searchParams.get('format') ?? 'css', url.searchParams.get('theme'))
+        return send(response, 200, result.type, result.body)
+      }
+      if (section === 'components' && api) return json(response, 200, components)
+      if (section === 'preview') {
+        const component = components.definitions.find(item => item.id === url.searchParams.get('component'))
+        if (!component) throw new RequestError(404, 'COMPONENT_UNAVAILABLE', 'This component is unavailable.')
+        const design = componentDesign(components.definitions, component)
+        response.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+          'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'",
+          'x-content-type-options': 'nosniff',
+        })
+        return response.end(framePreview(design.source, design.fill, '[]'))
+      }
+      if (api) return json(response, 200, system)
+      const teams = workspaces.list(account.id)
+      const releases = teams.filter(team => team.allow_links).flatMap(team =>
+        listLibraries(database, team.id).map(release => ({ ...release, team })))
+      const frames = canvas.pages.flatMap(page => canvases.frames(account.id, id, page.id))
+      return html(response, designSystemPage(account.name, canvas, system, components, releases, frames))
     }
 
     const presenceCanvas = presenceRoute.exec(path)?.[1]

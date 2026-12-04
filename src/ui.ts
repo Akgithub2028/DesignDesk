@@ -1,3 +1,6 @@
+import type { readComponents } from './components.js'
+import type { readSystem } from './design-system.js'
+import type { listLibraries } from './libraries.js'
 import { randomUUID } from 'node:crypto'
 import { appearance, t } from './experience.js'
 import { frameLayers, layerBounds, layerOverlay, layerSelectionBounds } from './layers.js'
@@ -786,6 +789,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
         <button type="submit">Move canvas</button>
       </form></details>` : ''}
     ${options.unavailableTarget ? '<p role="status">That design target is unavailable. Showing the closest available page.</p>' : ''}
+    <a href="/canvas/${canvas.id}/design-system">Design system</a>
     ${active ? `<a href="/canvas/${canvas.id}/prototype?page=${active.id}">${t('Play prototype')}</a>` : ''}
     ${pageBoard(canvas.id, active, frames, guides, options.selectedFrame, editable, options.pageRevision, pageLayers, comments)}
     ${editable && active && typeof options.pageRevision === 'number' ? guideTools(canvas.id, active, options.pageRevision, guides) : ''}
@@ -853,7 +857,8 @@ export function workspacePage(name: string, team: Workspace, canvases: Canvas[],
     ...roster.invitations.map(i => ({ email: i.email, label: i.email, role: i.role, pending: true })),
   ] : []
   return shell(team.name, name, `<main id="main" class="gallery">
-    <div class="title-row"><h1>${escape(team.name)}</h1><span class="count">${workspaceLabels[team.role]}</span></div>
+    <div class="title-row"><h1>${escape(team.name)}</h1>
+    <a href="/workspace/${team.id}/library">Workspace library</a><span class="count">${workspaceLabels[team.role]}</span></div>
     <p>${team.can_publish_library ? 'You are eligible to publish workspace libraries.' : 'Workspace policy limits library publishing to owners and admins.'}</p>
     <section aria-labelledby="workspace-canvases">
       <h2 id="workspace-canvases">Canvases</h2>
@@ -912,4 +917,100 @@ export function workspacePage(name: string, team: Workspace, canvases: Canvas[],
 export function errorPage(title: string, message: string) {
   return html(title, `<header class="topbar">${brand}</header><main id="main" class="error-page">
     <h1>${escape(title)}</h1><p>${escape(message)}</p><a href="/">Back to canvases</a></main>`)
+}
+
+export function designSystemPage(name: string, canvas: Canvas & { pages: Page[] }, system: ReturnType<typeof readSystem>,
+  components: ReturnType<typeof readComponents>, releases: (ReturnType<typeof listLibraries>[number] & { team: Workspace })[], frames: FrameSummary[]) {
+  const path = '/canvas/' + canvas.id + '/design-system'
+  const editable = canvas.role === 'owner' || canvas.role === 'edit'
+  const hidden = (field: string, value: string | number) => `<input type="hidden" name="${field}" value="${escape(String(value))}">`
+  const opts = (values: { id: string, name: string }[], picked?: string) => values.map(value =>
+    `<option value="${value.id}"${value.id === picked ? ' selected' : ''}>${escape(value.name)}</option>`).join('')
+  const frameOptions = opts(frames.map(frame => ({ id: frame.id, name: frame.title })))
+  const pageOptions = opts(canvas.pages.map(page => ({ id: page.id, name: page.title })))
+  const systemForm = (body: string) => `<form method="post" action="${path}">${hidden('revision', system.revision)}${body}</form>`
+  const componentForm = (body: string) => `<form method="post" action="${path}/components">${hidden('revision', components.revision)}${body}</form>`
+  const tokenFields = (token?: typeof system.tokens[number]) => `
+    ${token ? hidden('token', token.id) : ''}
+    <label>Token name<input required name="name" value="${escape(token?.name ?? '')}"></label>
+    ${token ? '' : '<label>Type<select name="kind"><option>color</option><option>size</option><option>number</option><option>text</option></select></label>'}
+    <label>Base value<input required name="value" value="${escape(token?.value ?? '')}"></label>
+    <label>Alias<select name="alias"><option value="">None</option>${opts(system.tokens.filter(item => item.id !== token?.id), token?.alias)}</select></label>
+    <button name="operation" value="token">${token ? 'Save token' : 'Add token'}</button>
+    ${token ? '<button name="operation" value="remove-token" formnovalidate>Delete token</button>' : ''}`
+  const definitionFields = (component?: typeof components.definitions[number]) => `
+    ${component ? hidden('component', component.id) : ''}
+    <label>Name<input name="title" value="${escape(component?.title ?? '')}"></label>
+    <label>Markup<textarea name="source" rows="4">${escape(component?.source ?? '')}</textarea></label>
+    <label>Fill<input name="fill" value="${component?.fill ?? '#ffffff'}"></label>
+    <label>Part IDs, separated by commas<input name="parts" value="${component?.parts.join(', ') ?? ''}"></label>
+    <label>Use an existing frame<select name="fromFrame"><option value="">Enter markup</option>${frameOptions}</select></label>
+    <button name="operation" value="define">${component ? 'Save definition' : 'Create component'}</button>`
+  return shell('Design system', name, `<main id="main" class="gallery"><h1>Design system</h1>
+    <a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
+    <section class="canvas-access" id="tokens"><h2>Tokens and themes</h2>
+      <nav aria-label="Export tokens">${['css','json','tailwind','markdown'].map(format => `<a href="${path}/export?format=${format}">${format.toUpperCase()}</a>`).join('')}</nav>
+      <ul>${system.tokens.map(token => `<li><details><summary>${escape(token.name)} · ${escape(token.value)}</summary>
+        ${editable ? systemForm(tokenFields(token)) + (system.themes.length > 1 ? systemForm(`
+          ${hidden('token', token.id)}<label>Theme<select name="theme">${opts(system.themes.filter(theme => theme.id !== 'default'))}</select></label>
+          <label>Override value, blank to inherit<input name="value"></label><button name="operation" value="override">Save override</button>`) : '') : ''}
+      </details></li>`).join('')}</ul>
+      ${editable ? systemForm(tokenFields()) + systemForm(`
+        <label>Theme name<input required name="name"></label><button name="operation" value="theme">Create theme</button>`) + systemForm(`
+        <label>Theme<select name="theme"><option value="">Inherit canvas</option>${opts(system.themes, system.defaultTheme)}</select></label>
+        <label>Scope<select name="frame"><option value="">Entire canvas</option>${frameOptions}</select></label>
+        <button name="operation" value="activate">Set theme</button><button name="operation" value="remove-theme">Delete theme</button>`) +
+        (frames.length && system.tokens.length ? systemForm(`
+          <label>Color token<select name="token">${opts(system.tokens.filter(token => token.kind === 'color'))}</select></label>
+          <label>Frame<select name="frame">${frameOptions}</select></label><label>Layer ID, blank for frame fill<input name="layer"></label>
+          <button name="operation" value="bind">Bind fill</button><button name="operation" value="unbind">Unbind fill</button>`) : '') : ''}
+    </section>
+    <section class="canvas-access" id="components"><h2>Components</h2>
+      ${components.definitions.map(component => `<details><summary>${escape(component.title)}${component.deleted ? ' · Archived' : ''}</summary>
+        <p>ID <code>${component.id}</code></p><a href="${path}/preview?component=${component.id}">Preview component</a>
+        ${editable ? componentForm(`${hidden('component', component.id)}<button name="operation" value="${component.deleted ? 'restore' : 'delete'}">${component.deleted ? 'Restore' : 'Archive'}</button>`) : ''}
+        ${editable && !component.deleted ? componentForm(definitionFields(component)) + componentForm(`
+          ${hidden('component', component.id)}<label>Page<select name="page">${pageOptions}</select></label>
+          <button name="operation" value="insert">Insert linked instance</button>`) : ''}</details>`).join('')}
+      ${editable ? componentForm(definitionFields()) : ''}
+      ${editable ? components.instances.filter(instance => !instance.library && frames.some(frame => frame.id === instance.frame)).map(instance => `
+        <details><summary>Instance · ${escape(frames.find(frame => frame.id === instance.frame)!.title)}</summary>${componentForm(`
+          ${hidden('frame', instance.frame)}<label>Override title<input name="title" value="${escape(instance.overrides.title ?? '')}"></label>
+          <label>Override fill<input name="fill" value="${escape(instance.overrides.fill ?? '')}"></label>
+          <button name="operation" value="override">Save overrides</button><button name="operation" value="reset">Reset</button>
+          <button name="operation" value="detach">Detach</button>`)}</details>`).join('') : ''}
+    </section>
+    <section class="canvas-access" id="libraries"><h2>Workspace libraries</h2>
+      ${releases.map(release => {
+        const form = (body: string) => `<form method="post" action="${path}/library">
+          ${hidden('revision', components.revision)}${hidden('workspace', release.team.id)}${hidden('source', release.canvas)}
+          ${hidden('version', release.version)}${body}</form>`
+        return `<details><summary>${escape(release.team.name)} · ${escape(release.title)} · Release ${release.version}</summary>
+          <ul>${release.components.map(item => `<li>${escape(item.title)}</li>`).join('')}</ul>
+          ${editable ? form(`<label>Component<select name="component">${opts(release.components.map(item => ({ id: item.id, name: item.title })))}</select></label>
+            <label>Page<select name="page">${pageOptions}</select></label><button name="operation" value="import">Import linked component</button>
+            <button name="operation" value="update">Apply release to linked instances</button>`) +
+            components.instances.filter(instance => instance.library?.workspace === release.team.id && instance.library.id === release.canvas && frames.some(frame => frame.id === instance.frame))
+              .map(instance => form(`${hidden('frame', instance.frame)}<label>Override title<input name="title" value="${escape(instance.overrides.title ?? '')}"></label>
+                <label>Override fill<input name="fill" value="${escape(instance.overrides.fill ?? '')}"></label>
+                <button name="operation" value="override">Save library instance overrides</button>`)).join('') : ''}
+        </details>`
+      }).join('') || '<p>No workspace library releases available.</p>'}
+    </section>
+  </main>`)
+}
+
+export function libraryPage(name: string, team: Workspace, releases: ReturnType<typeof listLibraries>,
+  sources: (Canvas & { revision: number, version: number })[]) {
+  const path = '/workspace/' + team.id + '/library'
+  return shell('Workspace library', name, `<main id="main" class="gallery">
+    <h1>Workspace library</h1><a href="/workspace/${team.id}">${escape(team.name)}</a>
+    <ul>${releases.map(release => `<li>${escape(release.title)} · Release ${release.version} · ${release.components.length} components</li>`).join('')}</ul>
+    ${sources.map(canvas => `<form class="canvas-access" method="post" action="${path}">
+      <h2>${escape(canvas.title)}</h2><input type="hidden" name="source" value="${canvas.id}">
+      <input type="hidden" name="version" value="${canvas.version}"><input type="hidden" name="revision" value="${canvas.revision}">
+      <button name="operation" value="publish">Publish component release</button>
+      ${releases.some(item => item.canvas === canvas.id) ? '<button name="operation" value="unpublish">Withdraw release</button>' : ''}
+    </form>`).join('')}
+  </main>`)
 }

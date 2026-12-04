@@ -1,3 +1,5 @@
+import { copyDesignSystem } from './design-system.js'
+import { copyComponents } from './components.js'
 import { copyPrototype } from './prototypes.js'
 import { requireIdleFrame } from './frame-streams.js'
 import { randomUUID } from 'node:crypto'
@@ -42,6 +44,10 @@ export function copyPages(database: DatabaseSync, from: string, to: string, visi
   }
   if (!pages.length) insert.run(randomUUID(), to, 'Page 1', 0, null, '[]')
   copyPrototype(database, from, to, pageIds, frameIds, layerIds)
+  if (!visibleOnly) {
+    copyDesignSystem(database, from, to, frameIds, layerIds)
+    copyComponents(database, from, to, frameIds)
+  }
 }
 
 function pageTitle(value: unknown) {

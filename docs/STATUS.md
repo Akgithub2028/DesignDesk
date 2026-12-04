@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · Tokens, components and workspace releases
+
+- **LIB-01 #34, LIB-02 #35 and LIB-03 #39** add typed canvas tokens, theme overrides, revision-tracked bindings, component definitions and instances, and immutable workspace component releases. Definitions propagate through nested references. Withdrawn releases leave placed instances usable and block new imports or updates.
+- **Verification** the HTTP fixture covers alias cycles, token rename, theme isolation and fallback, nested archived parts, detached instances, cross-workspace denial and overriding an imported instance through a release update. Lint, type check and all 21 Node tests passed.
+- **Next** authorized fonts and media and reviewed design memory.
+
 ## 4 December 2026 · M4 product experience
 
 - **ACC-04 #33, APP-02 #37 and COL-06 #38** add persistent appearance and language preferences, a private editable starter canvas, idempotent local product feedback, and explicit gallery previews and copying. Title-only listings retain their previous visibility. Copy and withdrawal share the SQLite write boundary.

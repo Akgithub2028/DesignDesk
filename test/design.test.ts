@@ -606,3 +606,110 @@ test('comment digest groups missed replies and excludes read, opted-out and revo
   await notifications.flush()
   assert.deepEqual(deliveries, [{ recipient: 'eligible@example.test', link: origin.href + 'canvas/canvas#comments', total: 2 }])
 })
+
+test('typed tokens, linked components and workspace releases preserve scoped overrides', async t => {
+  const database = openDatabase(':memory:')
+  const config = readConfig({})
+  const server = createApp(database, config)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+  })
+  async function raw(path: string, cookie: string, data?: object) {
+    return fetch(origin + path, { method: data ? 'POST' : 'GET', redirect: 'manual',
+      headers: { origin, cookie, 'content-type': 'application/json' }, body: data ? JSON.stringify(data) : undefined })
+  }
+  async function signup(name: string) {
+    const response = await raw('/register', '', { email: name + '@example.test', name, password: 'design systems synthetic passphrase' })
+    assert.equal(response.status, 303)
+    return response.headers.getSetCookie()[0]!.split(';')[0]!
+  }
+  const owner = await signup('system-owner')
+  const member = await signup('library-member')
+  const outsider = await signup('library-outsider')
+  async function request(path: string, cookie: string, data?: object) {
+    const response = await raw(path, cookie, data)
+    assert.ok(response.ok, await response.clone().text())
+    return response.json()
+  }
+  const { workspace } = await request('/api/v1/workspace', owner, { name: 'Studio' })
+  database.prepare("INSERT INTO workspace_members SELECT ?, id, 'member' FROM accounts WHERE email = ?")
+    .run(workspace.id, 'library-member@example.test')
+  const releasePath = '/api/v1/workspace/' + workspace.id + '/library'
+  const { canvas: source } = await request('/api/v1/workspace/' + workspace.id + '/canvases', owner, { title: 'System' })
+  const { canvas: destination } = await request('/api/v1/canvas', member, { title: 'Project' })
+  const base = '/api/v1/canvas/' + source.id
+  const target = '/api/v1/canvas/' + destination.id
+  const page = source.pages[0].id
+  const { frame: first } = await request(base + '/frames', owner, { action: 'create', title: 'First', page })
+  const { frame: second } = await request(base + '/frames', owner, { action: 'create', title: 'Second', page })
+  const system = base + '/design-system'
+  let revision = 0
+  async function token(data: object) {
+    const updated = await request(system, owner, { ...data, revision })
+    revision = updated.revision
+    return updated
+  }
+  const created = await token({ operation: 'token', name: 'brand', kind: 'color', value: '#112233' })
+  const brand = created.tokens[0].id
+  const aliases = await token({ operation: 'token', name: 'action', kind: 'color', value: '#334455', alias: brand })
+  const linked = aliases.tokens[1].id
+  assert.equal((await raw(system, owner, { operation: 'token', revision, token: brand, name: 'brand', alias: linked })).status, 422)
+  await token({ operation: 'bind', token: linked, frame: first.id })
+  await token({ operation: 'bind', token: brand, frame: second.id })
+  const themed = await token({ operation: 'theme', name: 'Night' })
+  const night = themed.themes[1].id
+  await token({ operation: 'override', token: brand, theme: night, value: '#aabbcc' })
+  await token({ operation: 'activate', frame: first.id, theme: night })
+  await token({ operation: 'token', token: brand, name: 'brand-renamed', value: '#112233' })
+  assert.equal((await request(base + '/frames/' + first.id, owner)).frame.fill, '#aabbcc')
+  assert.equal((await request(base + '/frames/' + second.id, owner)).frame.fill, '#112233')
+  const css = await raw(system + '/export?format=css&theme=' + night, owner)
+  assert.match(await css.text(), /--brand-renamed: #aabbcc/)
+  await token({ operation: 'remove-theme', theme: night })
+  assert.equal((await request(base + '/frames/' + first.id, owner)).frame.fill, '#112233')
+
+  const defs = system + '/components'
+  let definitionsRevision = 0
+  async function component(data: object) {
+    const next = await request(defs, owner, { ...data, revision: definitionsRevision })
+    definitionsRevision = next.revision
+    return next
+  }
+  const part = (await component({ operation: 'define', title: 'Label', fill: '#ffffff', source: '<p>Label</p>' })).definitions[0].id
+  const definition = (await component({ operation: 'define', title: 'Card', fill: '#ffffff', source: '<h1>Original</h1>', parts: [part] })).definitions[1].id
+  const linkedInstance = (await component({ operation: 'insert', component: definition, page })).frame
+  const detached = (await component({ operation: 'insert', component: definition, page })).frame
+  await component({ operation: 'override', frame: linkedInstance, fill: '#cc5544' })
+  await component({ operation: 'detach', frame: detached })
+  await component({ operation: 'delete', component: part })
+  await component({ operation: 'define', component: definition, title: 'Card', fill: '#448899', source: '<h1>Updated</h1>', parts: [part] })
+  const updated = (await request(base + '/frames/' + linkedInstance, owner)).frame
+  assert.match(updated.source, /Updated.*Label/)
+  assert.equal(updated.fill, '#cc5544')
+  assert.match((await request(base + '/frames/' + detached, owner)).frame.source, /Original/)
+  assert.equal((await raw(releasePath, outsider)).status, 404)
+
+  await request(releasePath, owner, { operation: 'publish', source: source.id, version: 0, revision: definitionsRevision })
+  const library = target + '/design-system/library'
+  const applied = await request(library, member, { workspace: workspace.id, source: source.id, version: 1,
+    revision: 0, operation: 'import', component: definition, page: destination.pages[0].id })
+  await request(library, member, { workspace: workspace.id, source: source.id, version: 1,
+    revision: applied.revision, operation: 'override', frame: applied.frame, title: 'Library override', fill: '#ddeeaa' })
+  await component({ operation: 'define', component: definition, title: 'Card', fill: '#445566', source: '<h1>Second release</h1>', parts: [part] })
+  await request(releasePath, owner, { operation: 'publish', source: source.id, version: 1, revision: definitionsRevision })
+  const result = await request(library, member, { workspace: workspace.id, source: source.id, version: 2,
+    revision: applied.revision + 1, operation: 'update' })
+  const instance = (await request(target + '/frames/' + applied.frame, member)).frame
+  assert.equal(instance.title, 'Library override')
+  assert.equal(instance.fill, '#ddeeaa')
+  assert.match(instance.source, /Second release/)
+  await request(releasePath, owner, { operation: 'unpublish', source: source.id, version: 2 })
+  assert.equal((await raw(library, member, { workspace: workspace.id, source: source.id, version: 2,
+    revision: result.revision, operation: 'update' })).status, 404)
+  assert.match((await request(target + '/frames/' + applied.frame, member)).frame.source, /Second release/)
+})

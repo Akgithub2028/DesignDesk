@@ -163,3 +163,5 @@ CAN-09 and COL-05 HTTP evidence covers authorized stream checkpoint replay, atom
 COL-03 includes a spatial-pin fixture that verifies authorized board markup and omission of discussion content from guest HTML and event streams.
 
 M4 adds Chromium acceptance for ACC-04, APP-02 and COL-06, covering persisted appearance, editable onboarding without AI, deduplicated feedback, protected design previews and gallery copy independence after withdrawal.
+
+LIB-01 through LIB-03 HTTP evidence covers stable token aliases and theme bindings, component override propagation with nested archival and detach, and scoped workspace releases with retained consumer overrides.
