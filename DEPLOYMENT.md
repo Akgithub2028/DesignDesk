@@ -6,6 +6,8 @@ Production configuration requires a canonical HTTPS `APP_ORIGIN`, a persistent d
 
 A production design may put the browser tier on Vercel and route HTTPS to separate long-lived API/realtime and rendering/worker services. Budget for compute runtime, database storage and backups, object storage and egress, email delivery, model usage and render capacity. Exact costs depend on deployment region and load. There is no provisioned paid infrastructure. Multi-instance service, private asset delivery and isolated rendering require additional engineering and test evidence.
 
+`vercel.json` disables deployments triggered by Git commits. Delivery stays manual pending an approved release and a verified production configuration.
+
 ## Account email
 
 Set `SMTP_URL` and `EMAIL_FROM` to enable verified registration. Production password signup requires both settings. Use `smtp://` with STARTTLS or `smtps://` with implicit TLS. Store credentials in the runtime secret store and URL-encode credentials embedded in the connection URL. The sender must be authorized by the relay. In local development only, an unauthenticated mail catcher on localhost can use `SMTP_LOCAL_PLAINTEXT=true`. No hosted mail provider is required for development.
