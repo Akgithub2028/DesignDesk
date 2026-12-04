@@ -99,3 +99,13 @@ Group edits accept free, row or column direction, gap, padding, cross-axis align
 Layer actions also include `lock`, `unlock`, `hide`, and `show` for a single ID, and `reparent`, `duplicate`, and `cut` for multiple layer IDs. Reparenting preserves document order and accepts an optional destination group. A locked ancestor protects its descendants. Paste accepts a bounded `payload` containing the versioned DesignDesk clipboard JSON and an optional destination group. Paste validates every layer and assigns fresh IDs. Element links are scoped to the authorized frame or page and fall back to that scope when the target disappears.
 
 Use `undo-page` and `redo-page`, `undo-layer` and `redo-layer`, or `undo-guide` and `redo-guide` on the page endpoint with its current canvas page revision. Any newer edit to the reversible target returns a conflict. Independent changes persist. Deleted or undone pages stay unavailable until restored, and archived pages expire when their entries leave the bounded undo history. A frame transfer can be reversed using the frame endpoint if the previous page remains eligible.
+
+## Collaboration and review
+
+Frame mutations accept a UUID `requestId` for safe retries. The `stream-begin` action returns a lease identifier and offset. Send `stream-chunk` with that identifier and the last acknowledged UTF-16 offset, then `stream-end` to commit or `stream-cancel` to release. Chunks are bounded to 64 steps and 24 KiB total. Only the lease owner can append or complete a stream. Completed streams become eligible for history replay at `/canvas/:id/frames/:frame/replay?revision=:revision`.
+
+Post an `approve` or `revoke-approval` action with a `frames` array of up to 25 `{frame, revision}` entries to `/api/v1/canvas/:id/approvals`. The batch is atomic. The handoff route `GET /api/v1/canvas/:id/frames/:frame/handoff?revision=:revision` requires canvas access and serves the exact approved snapshot only while the frame is settled and the approval is current.
+
+The prototype API at `/api/v1/canvas/:id/prototype` returns a scoped flow. Editors submit the expected graph `revision` and an `operation` of `start`, `hotspot`, or `remove`. The browser player and authoring interface use `/canvas/:id/prototype`.
+
+Post `add`, `reply`, `resolve`, or `reopen` to `/api/v1/canvas/:id/comments`. New threads may include a scoped `page`, `frame`, or `layer`. Replies and status changes take the root `thread` ID. A collaborator mention accepts an eligible account email in `mention`; responses carry display names.

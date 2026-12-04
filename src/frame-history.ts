@@ -19,10 +19,10 @@ export function recordFrameVersion(database: DatabaseSync, frameId: string, acto
 
 export function frameHistory(database: DatabaseSync, frameId: string) {
   return database.prepare(`
-    SELECT v.revision, v.timestamp, v.operation, a.name AS author
+    SELECT v.revision, v.timestamp, v.operation, a.name AS author, json_array_length(v.stream_offsets) AS steps
     FROM frame_versions AS v LEFT JOIN accounts AS a ON a.id = v.author_id
     WHERE v.frame_id = ? ORDER BY v.revision DESC
-  `).all(frameId) as { revision: number, timestamp: number, operation: string, author: string | null }[]
+  `).all(frameId) as { revision: number, timestamp: number, operation: string, author: string | null, steps: number }[]
 }
 
 export function frameVersion(database: DatabaseSync, frameId: string, value: unknown) {
@@ -31,8 +31,8 @@ export function frameVersion(database: DatabaseSync, frameId: string, value: unk
     throw new RequestError(422, 'INVALID_FRAME_REVISION', 'Choose an available frame revision.')
   }
   const result = database.prepare(`
-    SELECT revision, source, width, height, rotation, fill, layer_document FROM frame_versions WHERE frame_id = ? AND revision = ?
-  `).get(frameId, revision) as { revision: number, source: string, width: number, height: number, rotation: number, fill: string, layer_document: string } | undefined
+    SELECT revision, source, width, height, rotation, fill, layer_document, stream_offsets FROM frame_versions WHERE frame_id = ? AND revision = ?
+  `).get(frameId, revision) as { revision: number, source: string, width: number, height: number, rotation: number, fill: string, layer_document: string, stream_offsets: string } | undefined
   if (!result) throw new RequestError(404, 'FRAME_VERSION_UNAVAILABLE', 'This frame revision is no longer available.')
   return result
 }

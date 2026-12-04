@@ -521,6 +521,7 @@ test('frame streams retain the committed version, reject competing writes and co
   const appended = await change('stream-chunk', { stream, offset: 0, chunk: '<p>Draft</p>' })
   assert.equal(appended.status, 200)
   assert.equal((await appended.json()).stream.length, 12)
+  assert.equal((await change('stream-chunk', { stream, offset: 12, chunk: '<p>Final</p>' })).status, 200)
   const readFrame = () => fetch(origin + base + '/frames/' + frame.id, { headers: { cookie: editor } }).then(r => r.json())
   assert.equal((await readFrame()).frame.source, '<p>Saved</p>')
   const requestId = 'b3eedbd1-0cf0-4fbf-a800-112233445566'
@@ -528,9 +529,30 @@ test('frame streams retain the committed version, reject competing writes and co
   assert.equal(finished.status, 200)
   const committed = await finished.json()
   assert.equal(committed.frame.revision, frame.revision + 1)
-  assert.equal(committed.frame.source, '<p>Draft</p>')
+  assert.equal(committed.frame.source, '<p>Draft</p><p>Final</p>')
   assert.deepEqual(await (await change('stream-end', { stream, requestId })).json(), committed)
   assert.equal((await readFrame()).frame.revision, committed.frame.revision)
+  const preview = origin + '/canvas/' + canvas.id + '/frames/' + frame.id
+  const firstStep = await fetch(preview + '/preview?revision=1&step=1', { headers: { cookie: editor } })
+  assert.equal(firstStep.status, 200)
+  const partial = await firstStep.text()
+  assert.match(partial, /Draft/)
+  assert.doesNotMatch(partial, /Final/)
+  assert.equal((await fetch(preview + '/replay?revision=1&step=3', { headers: { cookie: editor } })).status, 404)
+  assert.equal((await fetch(preview + '/replay?revision=1&step=2', { headers: { cookie: editor } })).status, 200)
+
+  const other = (await (await post(base + '/frames', { action: 'create', page: canvas.pages[0].id, title: 'Second frame' }, owner)).json()).frame
+  const selection = [{ frame: frame.id, revision: 1 }, { frame: other.id, revision: 0 }]
+  const rejected = await post(base + '/approvals', {
+    action: 'approve', frames: [selection[0], { ...selection[1], revision: 99 }],
+  }, owner)
+  assert.equal(rejected.status, 409)
+  assert.equal((await readFrame()).frame.approval, 'draft')
+  assert.equal((await post(base + '/approvals', { action: 'approve', frames: selection }, owner)).status, 200)
+  const handoff = origin + base + '/frames/' + frame.id + '/handoff?revision=1'
+  assert.equal((await fetch(handoff, { headers: { cookie: editor } })).status, 200)
+  assert.equal((await post(base + '/frames', { action: 'edit', frame: frame.id, revision: 2, source: '<p>New work</p>' }, editor)).status, 200)
+  assert.equal((await fetch(handoff, { headers: { cookie: editor } })).status, 409)
 })
 
 test('comment digest groups missed replies and excludes read, opted-out and revoked collaborators', async t => {

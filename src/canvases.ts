@@ -1,3 +1,4 @@
+import { requireIdleFrame } from './frame-streams.js'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { frameHistory, frameVersion, reversalAvailability } from './frame-history.js'
@@ -287,6 +288,42 @@ export function createCanvases(database: DatabaseSync) {
     version(accountId: string, canvasId: string, frameId: string, version: unknown) {
       const frame = readableFrame(accountId, canvasId, frameId)
       return frameVersion(database, frame.id, version)
+    },
+    reviewFrames(accountId: string, canvasId: string, action: unknown, frames: unknown) {
+      if (action !== 'approve' && action !== 'revoke-approval' || !Array.isArray(frames) || !frames.length || frames.length > 25) {
+        throw new RequestError(422, 'INVALID_FRAME_REVIEW', 'Choose up to 25 frames and a review action.')
+      }
+      const ids = new Set<string>()
+      for (const item of frames as unknown[]) {
+        const entry = item as { frame?: unknown, revision?: unknown } | null
+        if (!entry || typeof entry.frame !== 'string' || ids.has(entry.frame)) {
+          throw new RequestError(422, 'INVALID_FRAME_REVIEW', 'Choose each frame once.')
+        }
+        ids.add(entry.frame)
+      }
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        const canvas = getSummary(accountId, canvasId)
+        if (canvas.role !== 'owner' && canvas.role !== 'edit') {
+          throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot review frames.')
+        }
+        const reviewed = (frames as { frame: string, revision: unknown }[]).map(({ frame, revision }) =>
+          changeFrame(database, canvasId, accountId, canvas.role === 'owner', { frame, revision, action }).frame)
+        database.prepare('UPDATE canvases SET updated_at = ? WHERE id = ?').run(Date.now(), canvasId)
+        database.exec('COMMIT')
+        return reviewed
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
+      }
+    },
+    approvedVersion(accountId: string, canvasId: string, frameId: string, revision: string) {
+      const frame = readableFrame(accountId, canvasId, frameId)
+      requireIdleFrame(database, frame.id)
+      if (frame.approval !== 'approved' || String(frame.approved_revision) !== revision) {
+        throw new RequestError(409, 'APPROVAL_STALE', 'This revision is no longer approved for handoff.')
+      }
+      return frameVersion(database, frame.id, revision)
     },
     editFrame(accountId: string, id: string, fields: Record<string, unknown>) {
       database.exec('BEGIN IMMEDIATE')

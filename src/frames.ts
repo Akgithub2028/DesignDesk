@@ -158,16 +158,17 @@ export function changeFrame(database: DatabaseSync, canvas: string, actor: strin
     throw new RequestError(409, 'STALE_FRAME', 'The frame changed in another session. Reload and try again.')
   }
   const action = fields.action
-  const review = action === 'approve' || action === 'revoke-approval'
-  if (frame.locked && !review && (action !== 'unlock' || (!owner && frame.locked_by !== actor))) {
+  if (frame.locked && (action !== 'unlock' || (!owner && frame.locked_by !== actor))) {
     throw new RequestError(409, 'FRAME_LOCKED', 'This frame is locked.')
   }
 
   if (action === 'stream-begin' || action === 'stream-chunk' || action === 'stream-end' || action === 'stream-cancel') {
-    const result = changeFrameStream(database, frame, actor, fields, source => {
+    const result = changeFrameStream(database, frame, actor, fields, (source, offsets) => {
       database.prepare('UPDATE frames SET source = ?, approval = ?, revision = revision + 1 WHERE id = ?')
         .run(source, nextApproval(frame, { ...frame, source }), frame.id)
       recordFrameVersion(database, frame.id, actor, 'stream-end')
+      database.prepare('UPDATE frame_versions SET stream_offsets = ? WHERE frame_id = ? AND revision = ?')
+        .run(offsets, frame.id, frame.revision + 1)
       return getFrame(database, canvas, frame.id)
     })
     return { ...result, page: frame.page_id }

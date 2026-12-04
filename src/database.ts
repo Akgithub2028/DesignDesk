@@ -281,6 +281,8 @@ const migrations = [
     PRIMARY KEY(canvas_id, account_id, comment_id)
   ) STRICT;
   CREATE INDEX comment_notifications_due ON comment_notifications(due_at);`,
+  `ALTER TABLE frame_streams ADD COLUMN offsets TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE frame_versions ADD COLUMN stream_offsets TEXT NOT NULL DEFAULT '[]';`,
 ]
 
 export function openDatabase(path: string) {
