@@ -466,6 +466,40 @@ const migrations = [
   ALTER TABLE design_tasks ADD COLUMN context TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(context));
   ALTER TABLE design_tasks ADD COLUMN pipeline_step INTEGER NOT NULL DEFAULT 0 CHECK(pipeline_step BETWEEN 0 AND 3);
   ALTER TABLE design_tasks ADD COLUMN handoffs TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(handoffs));`,
+  `CREATE TABLE model_accounts (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL CHECK(provider IN ('openai', 'anthropic')),
+    label TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    catalog TEXT NOT NULL CHECK(json_valid(catalog)),
+    key_id TEXT NOT NULL,
+    encrypted BLOB,
+    revoked_at INTEGER
+  ) STRICT;
+  CREATE INDEX model_accounts_owner ON model_accounts(account_id);
+  CREATE TABLE model_account_defaults (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    connection_id TEXT NOT NULL REFERENCES model_accounts(id) ON DELETE CASCADE,
+    model TEXT NOT NULL
+  ) STRICT;
+  ALTER TABLE design_tasks ADD COLUMN model_connection TEXT;
+  ALTER TABLE design_tasks ADD COLUMN model_id TEXT;
+  ALTER TABLE design_tasks ADD COLUMN model_revision INTEGER;
+  CREATE TABLE model_usage (
+    task_id TEXT NOT NULL REFERENCES design_tasks(id) ON DELETE CASCADE,
+    attempt INTEGER NOT NULL,
+    step INTEGER NOT NULL,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    connection_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY(task_id, attempt, step)
+  ) STRICT;
+  CREATE INDEX model_usage_owner ON model_usage(account_id, created_at);`,
 ]
 
 export function openDatabase(path: string) {

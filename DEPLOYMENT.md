@@ -124,3 +124,11 @@ Canvas owners can separately share a live frame image using an expiring URL. Kee
 ## Optional asset URL imports
 
 Set `ASSET_IMPORT_HOSTS` to comma-separated exact hostnames of trusted public image origins. The importer accepts HTTPS on port 443 and rejects redirects. Direct mode connects to a checked public IPv4 address while verifying TLS for the approved hostname. When the deployment needs a proxy, set `ASSET_IMPORT_USE_PROXY=true` and supply an `HTTPS_PROXY` that enforces public-address egress and prevents access to private services. Approve only hosts that serve images intended for import. File uploads and paste work without configuring URL imports.
+
+## Optional hosted design models
+
+Set `MODEL_KEYRING` through protected configuration to a JSON object with `active` and `keys`. Use a key ID such as `v1` and generate a 32-byte key represented by 64 hex characters using `openssl rand -hex 32`. Keep the keyring separate from database backups. To rotate the encryption key, add a new key under a new ID, select it as active, and reconnect existing provider accounts before removing the old key. Reconnecting invalidates runs pinned to the old provider credential revision.
+
+Enable HTTPS egress only as needed to `api.openai.com` and `api.anthropic.com`. Use the platform's trusted proxy configuration where required. Users connect their own provider keys from **Account → Model accounts** and explicitly choose the hosted runner for a task. The app sends the brief, selected context and attached PNGs to that provider. Usage remains on the selected provider account. With no keyring, local workers and manual editing remain available.
+
+Review provider access, supported models, usage terms and real test credentials before enabling hosted model runs for a deployment. The account page displays usage reported by parsed provider responses. Use the provider's account for billing totals and for incidents where a request completed remotely after a timeout.

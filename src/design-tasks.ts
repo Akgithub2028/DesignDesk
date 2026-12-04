@@ -7,13 +7,15 @@ import { changeFrame, readDesign } from './frames.js'
 import { RequestError } from './http.js'
 import { selectTaskContext, taskContext, taskSpecialists } from './task-context.js'
 import type { TaskContext } from './task-context.js'
+import type { createModelAccounts } from './model-accounts.js'
 
-type Worker = { id: string, label: string, account_id: string, canvas_id: string }
+type Worker = { id: string, label: string, account_id: string, canvas_id: string, hostedTask?: string }
 type Task = {
   id: string, page_id: string, brief: string, drafts: number, state: string, attempt: number, updated_at: number,
   output: string | null, failure: string | null, attachments: string, specialist: string,
   share_progress: number,
   pipeline_step: number,
+  model_id: string | null,
 }
 type ActiveTask = Pick<Task, 'page_id' | 'drafts' | 'attachments' | 'attempt' | 'specialist' | 'pipeline_step'> & {
   context: string, handoffs: string,
@@ -44,7 +46,8 @@ function canEdit(canvas: Canvas) {
   return canvas.role === 'owner' || canvas.role === 'edit'
 }
 
-export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<typeof createCanvases>, now = Date.now) {
+export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<typeof createCanvases>, now = Date.now,
+  models?: ReturnType<typeof createModelAccounts>) {
   function transaction<T>(action: () => T) {
     database.exec('BEGIN IMMEDIATE')
     try {
@@ -58,6 +61,13 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
   }
 
   function expire(time: number) {
+    if (!models?.enabled) {
+      database.prepare(`
+        UPDATE design_tasks SET state = 'failed', failure = 'Hosted models are disabled. Queue a new task to use a local worker.',
+          updated_at = ?, lease = NULL, lease_agent = NULL, lease_until = NULL
+        WHERE state IN ('queued', 'running') AND model_connection IS NOT NULL
+      `).run(time)
+    }
     database.prepare(`
       UPDATE design_tasks SET state = 'failed', failure = 'The worker lease expired. Retry when a worker is available.',
         updated_at = ?, lease = NULL, lease_agent = NULL, lease_until = NULL
@@ -77,7 +87,7 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
     expire(now())
     const tasks = database.prepare(`
       SELECT id, page_id, brief, drafts, state, attempt, updated_at, output, failure, attachments, specialist,
-        share_progress, pipeline_step, json_extract(context, '$.pipeline') AS pipeline
+        share_progress, pipeline_step, model_id, json_extract(context, '$.pipeline') AS pipeline
       FROM design_tasks
       WHERE requester_id = ? AND canvas_id = ? ORDER BY updated_at DESC, id LIMIT 50
     `).all(requester, canvas) as (Task & { pipeline: string | null })[]
@@ -206,16 +216,27 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
         if (typeof specialist !== 'string' || !taskSpecialists.has(specialist)) throw invalid('Choose an available design specialist.')
         const includeGuidance = fields.includeGuidance === true || fields.includeGuidance === 'on'
         const context = selectTaskContext(database, canvases, canvas, requester, specialist, fields)
+        const runner = fields.runner ?? 'local'
+        if (runner !== 'local' && runner !== 'hosted') throw invalid('Choose a local worker or hosted model.')
+        let route
+        if (runner === 'hosted') {
+          if (!models?.enabled) throw invalid('Hosted models are disabled. Choose a local worker.')
+          const choice = models.resolve(requester, fields)
+          route = { ...choice, revision: models.credential(requester, choice).revision }
+          if (attachments.some(id => getMedia(database, canvas, id).mime !== 'image/png')) {
+            throw invalid('Use PNG references for a hosted model or select a local worker.')
+          }
+        }
         const id = randomUUID()
         const queued = database.prepare(`
           INSERT INTO design_tasks (id, canvas_id, page_id, requester_id, brief, drafts, state, created_at, updated_at,
-            attachments, specialist, include_guidance, share_progress, context)
-          SELECT ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ? WHERE (
+            attachments, specialist, include_guidance, share_progress, context, model_connection, model_id, model_revision)
+          SELECT ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (
             SELECT count(*) FROM design_tasks WHERE requester_id = ? AND state IN ('queued', 'running')
           ) < 10
         `).run(id, canvas, String(fields.page), requester, brief, drafts, time, time, JSON.stringify(attachments),
           specialist, Number(includeGuidance), Number(fields.shareProgress === true || fields.shareProgress === 'on'),
-          JSON.stringify(context), requester)
+          JSON.stringify(context), route?.connection ?? null, route?.model ?? null, route?.revision ?? null, requester)
         if (!queued.changes) throw new RequestError(429, 'DESIGN_TASK_LIMIT', 'Finish or stop a queued task before creating another.')
         database.prepare(`
           DELETE FROM design_tasks WHERE id IN (
@@ -244,18 +265,22 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
         database.prepare('UPDATE canvases SET updated_at = ? WHERE id = ?').run(time, canvas)
         return { id: task.id, state: task.state, frame }
       }
-      if (fields.action === 'retry') {
+      if (fields.action === 'retry' || fields.action === 'retry-local') {
         const previous = database.prepare(`
           SELECT attachments FROM design_tasks WHERE id = ? AND canvas_id = ? AND requester_id = ? AND state IN ('stopped', 'failed')
         `).get(fields.task, canvas, requester)
         if (!previous) throw stale()
         selectedImages(canvas, JSON.parse(String(previous.attachments)))
         const queued = database.prepare(`
-          UPDATE design_tasks SET state = 'queued', updated_at = ?, failure = NULL
+          UPDATE design_tasks SET state = 'queued', updated_at = ?, failure = NULL,
+            model_connection = CASE WHEN ? THEN NULL ELSE model_connection END,
+            model_id = CASE WHEN ? THEN NULL ELSE model_id END,
+            model_revision = CASE WHEN ? THEN NULL ELSE model_revision END
           WHERE id = ? AND canvas_id = ? AND requester_id = ? AND state IN ('stopped', 'failed')
             AND EXISTS (SELECT 1 FROM pages p WHERE p.id = page_id AND p.canvas_id = design_tasks.canvas_id AND p.archived = 0)
             AND (SELECT count(*) FROM design_tasks WHERE requester_id = ? AND state IN ('queued', 'running')) < 10
-        `).run(time, fields.task, canvas, requester, requester)
+        `).run(time, Number(fields.action === 'retry-local'), Number(fields.action === 'retry-local'),
+          Number(fields.action === 'retry-local'), fields.task, canvas, requester, requester)
         if (!queued.changes) throw stale()
         return { id: fields.task, state: 'queued' }
       }
@@ -328,11 +353,16 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
             lease = ?, lease_agent = ?, lease_until = ?, pipeline_step = 0, handoffs = '[]'
           WHERE id = (
             SELECT id FROM design_tasks d WHERE requester_id = ? AND canvas_id = ? AND state = 'queued'
+              AND ((? IS NULL AND d.model_connection IS NULL) OR (d.id = ? AND d.model_connection IS NOT NULL))
               AND EXISTS (SELECT 1 FROM pages p WHERE p.id = d.page_id AND p.canvas_id = d.canvas_id AND p.archived = 0)
             ORDER BY created_at, id LIMIT 1
           ) AND NOT EXISTS (SELECT 1 FROM design_tasks WHERE state = 'running')
           RETURNING id, page_id, brief, drafts, attempt, attachments, specialist, include_guidance, context
-        `).get(time, lease, worker.id, time + leaseAge, worker.account_id, canvas.id)
+        `).get(time, lease, worker.id, time + leaseAge, worker.account_id, canvas.id,
+          worker.hostedTask ?? null, worker.hostedTask ?? null) as (
+          Pick<Task, 'id' | 'page_id' | 'brief' | 'drafts' | 'attempt' | 'attachments' | 'specialist'> &
+          { include_guidance: number, context: string }
+        ) | undefined
         if (!claimed) return { task: null }
         const { include_guidance, attachments, context: contextData, ...task } = claimed
         const context = JSON.parse(String(contextData)) as TaskContext
@@ -345,7 +375,7 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
           guidance = { revision: memory.revision, title: memory.title, guide: memory.guide,
             accepted: accepted.slice(0, 10).map(proposal => proposal.text), truncated: accepted.length > 10 }
         }
-        return { task: { ...task, attachments: JSON.parse(String(attachments)), guidance, lease, expiresAt: time + leaseAge,
+        return { task: { ...task, attachments: JSON.parse(attachments) as string[], guidance, lease, expiresAt: time + leaseAge,
           pipeline: context.pipeline ?? [task.specialist], step: 0, suggestGuidance: Boolean(context.suggestGuidance),
           context: taskContext(database, canvases, canvas.id, worker.account_id, context) } }
       }
@@ -434,5 +464,12 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
     `).run(status, time, output, failure, task)
   }
 
-  return { change, list, preview, sharedProgress, readAttachment, work }
+  function verifyActive(worker: Worker, input: { task: string, lease: string }) {
+    const canvas = canvases.getSummary(worker.account_id, worker.canvas_id)
+    if (!canEdit(canvas)) throw denied()
+    expire(now())
+    activeLease(worker, input, now())
+  }
+
+  return { change, list, preview, sharedProgress, readAttachment, verifyActive, work }
 }

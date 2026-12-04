@@ -1813,3 +1813,145 @@ test('file import places editable SVG and ordered PDF pages and rolls back a fai
   }
   assert.deepEqual(readdirSync(spool), [])
 })
+
+test('hosted model accounts isolate encrypted credentials, route explicit usage, and fail safely on withdrawal or revocation', async t => {
+  const config = readConfig({ MODEL_KEYRING: JSON.stringify({ active: 'fixture', keys: { fixture: 'a1'.repeat(32) } }) })
+  const database = openDatabase(':memory:')
+  const firstKey = 'fixture-first-openai-key'
+  const nextKey = 'fixture-next-anthropic-key'
+  const firstModel = 'gpt-4.1-mini'
+  const nextModel = 'claude-sonnet-4-20250514'
+  const calls: { provider: string, model: string, key: string }[] = []
+  let missing = false
+  let waiting = false
+  let abortObserved = false
+  let wake!: () => void
+  const invoked = new Promise<void>(resolve => { wake = resolve })
+  const fetchModelProvider: typeof fetch = async (input, options) => {
+    const url = new URL(String(input))
+    const openai = url.hostname === 'api.openai.com'
+    assert.ok(openai || url.hostname === 'api.anthropic.com')
+    assert.equal(options?.redirect, 'error')
+    const headers = new Headers(options?.headers)
+    const key = openai ? headers.get('authorization')?.replace(/^Bearer /, '') : headers.get('x-api-key')
+    if (key !== (openai ? firstKey : nextKey)) return new Response(null, { status: 401 })
+    if (url.pathname === '/v1/models') return Response.json({
+      data: missing && openai ? [] : [{ id: openai ? firstModel : nextModel }, { id: 'unsupported-fixture' }],
+    })
+    assert.equal(url.pathname, openai ? '/v1/chat/completions' : '/v1/messages')
+    const body = JSON.parse(String(options?.body))
+    assert.doesNotMatch(JSON.stringify(body), /fixture-first-openai-key|fixture-next-anthropic-key/)
+    calls.push({ provider: url.hostname, model: body.model, key })
+    if (waiting) {
+      wake()
+      return new Promise<Response>((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => {
+          abortObserved = true
+          reject(new Error('Cancelled for fixture'))
+        }, { once: true })
+      })
+    }
+    const draft = JSON.stringify({ designs: [{ title: 'Provider draft', source: '<main>Scoped draft</main>' }] })
+    return Response.json(openai ? { choices: [{ message: { content: draft } }], usage: { prompt_tokens: 31, completion_tokens: 17 } }
+      : { content: [{ type: 'text', text: draft }], usage: { input_tokens: 29, output_tokens: 13 } })
+  }
+  const server = createApp(database, config, { fetchModelProvider })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  config.origin = new URL(origin)
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    database.close()
+  })
+  const send = (route: string, cookie = '', fields?: object) => fetch(origin + route, {
+    method: fields ? 'POST' : 'GET', redirect: 'manual',
+    headers: { origin, cookie, 'content-type': 'application/json' }, body: fields ? JSON.stringify(fields) : undefined,
+  })
+  async function account(email: string) {
+    const response = await send('/register', '', { email, name: 'Model fixture', password: 'Model account fixture passphrase' })
+    assert.equal(response.status, 303)
+    const cookie = response.headers.getSetCookie()[0]?.split(';')[0]
+    assert.ok(cookie)
+    const { canvas } = await (await send('/api/v1/canvas', cookie, { title: 'Model fixture' })).json()
+    return { cookie, tasks: '/api/v1/canvas/' + canvas.id + '/design-tasks', page: String(canvas.pages[0].id) }
+  }
+  const first = await account('model-first@example.test')
+  const next = await account('model-next@example.test')
+  const path = '/api/v1/model-accounts'
+  assert.equal((await send(path)).status, 401)
+  const connect = (owner: typeof first, provider: string, key: string) => send(path, owner.cookie, {
+    action: 'connect', provider, label: provider + ' fixture', key,
+  })
+  assert.equal((await connect(first, 'openai', 'invalid-provider-key')).status, 409)
+  const connections = [(await (await connect(first, 'openai', firstKey)).json()).id,
+    (await (await connect(next, 'anthropic', nextKey)).json()).id]
+  assert.ok(connections.every(Boolean))
+  const secretRows = database.prepare('SELECT encrypted FROM model_accounts').all()
+  assert.equal(secretRows.length, 2)
+  for (const row of secretRows) {
+    const encrypted = Buffer.from(row.encrypted as Uint8Array)
+    assert.ok(encrypted.length > 28)
+    assert.ok(!encrypted.includes(firstKey) && !encrypted.includes(nextKey))
+  }
+  const settings = async (owner: typeof first) => (await send(path, owner.cookie)).json()
+  assert.deepEqual((await settings(first)).accounts.map((item: { id: string }) => item.id), [connections[0]])
+  assert.doesNotMatch(JSON.stringify(await settings(first)), /fixture-first-openai-key|encrypted|key_id/)
+  const setDefault = (owner: typeof first, connection: string, model: string) =>
+    send(path, owner.cookie, { action: 'default', connection, model })
+  assert.equal((await setDefault(next, connections[0], firstModel)).status, 409)
+  for (const [index, owner] of [first, next].entries()) {
+    const model = index === 0 ? firstModel : nextModel
+    assert.equal((await setDefault(owner, connections[index], model)).status, 200)
+    assert.deepEqual((await settings(owner)).default, { connection: connections[index], model })
+  }
+
+  const queue = async (owner: typeof first, runner = 'hosted') => {
+    const response = await send(owner.tasks, owner.cookie, { action: 'queue', page: owner.page, brief: 'Design a safe fixture', drafts: 1, runner })
+    assert.equal(response.status, 201)
+    return (await response.json()).id as string
+  }
+  async function settled(owner: typeof first, id: string) {
+    for (let check = 0; check < 120; check++) {
+      const { tasks } = await (await send(owner.tasks, owner.cookie)).json()
+      const task = tasks.find((record: { id: string }) => record.id === id)
+      if (task.state === 'completed' || task.state === 'failed') return task
+      await delay(50)
+    }
+    throw new Error('Hosted task did not settle')
+  }
+  const a = await queue(first)
+  const b = await queue(next)
+  assert.equal((await settled(first, a)).state, 'completed')
+  assert.equal((await settled(next, b)).state, 'completed')
+  assert.deepEqual(calls.slice().sort((a, b) => a.provider.localeCompare(b.provider)), [
+    { provider: 'api.anthropic.com', model: nextModel, key: nextKey },
+    { provider: 'api.openai.com', model: firstModel, key: firstKey },
+  ])
+  assert.equal((await settings(first)).usage[0].input_tokens, 31)
+  assert.equal((await settings(next)).usage[0].input_tokens, 29)
+
+  missing = true
+  const withdrawn = await queue(first)
+  assert.match((await settled(first, withdrawn)).failure, /no longer available/)
+  assert.equal(calls.length, 2)
+  missing = false
+
+  waiting = true
+  const revoked = await queue(next)
+  await Promise.race([invoked, delay(4000, undefined, { ref: false }).then(() => { throw new Error('No hosted request to cancel') })])
+  assert.equal((await send(path, next.cookie, { action: 'disconnect', connection: connections[1], revision: 0 })).status, 200)
+  assert.match((await settled(next, revoked)).failure, /available model account/)
+  assert.ok(abortObserved)
+  assert.equal((await settings(next)).accounts[0].revoked_at > 0, true)
+  assert.equal((await settings(next)).usage.length, 1)
+  assert.equal((await send(next.tasks, next.cookie, { action: 'retry-local', task: revoked })).status, 200)
+
+  const local = await queue(next, 'local')
+  const { tasks } = await (await send(next.tasks, next.cookie)).json()
+  assert.equal(tasks.find((task: { id: string }) => task.id === local).state, 'queued')
+  const redirected = tasks.find((task: { id: string }) => task.id === revoked)
+  assert.equal(redirected.state, 'queued')
+  assert.equal(redirected.model_id, null)
+})
