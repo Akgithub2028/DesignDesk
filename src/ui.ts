@@ -823,6 +823,7 @@ export function canvasPage(name: string, canvas: Canvas & { pages: Page[] }, opt
     ${options.unavailableTarget ? '<p role="status">That design target is unavailable. Showing the closest available page.</p>' : ''}
     <a href="/canvas/${canvas.id}/design-system">${t('Design system')}</a>
     <a href="/canvas/${canvas.id}/media">${t('Fonts and media')}</a>
+    ${canvas.role === 'owner' ? `<a href="/canvas/${canvas.id}/capture-connections">App capture keys</a>` : ''}
     <a href="/canvas/${canvas.id}/guidance">${t('Design guidelines')}</a>
     <a href="/canvas/${canvas.id}/agent-connections">Agent connections</a>
     ${editable ? `<a href="/canvas/${canvas.id}/design-tasks${options.selectedFrame ? '?frame=' + options.selectedFrame.id
@@ -1303,6 +1304,26 @@ export function mediaPage(name: string, canvas: Canvas & { pages: Page[] }, medi
       <a href="/canvas/${canvas.id}/frames/${frame.id}/preview">Preview</a>
       <a href="/canvas/${canvas.id}/frames/${frame.id}/preview?export=1">Export HTML</a>
     </details>`}).join('') : ''}
+  </main>`)
+}
+
+export function captureConnectionsPage(name: string, canvas: Canvas & { pages: Page[] },
+  keys: { id: string, label: string, page_id: string, expires_at: number }[], token?: string) {
+  const path = `/canvas/${canvas.id}/capture-connections`
+  return shell('App capture keys', name, `<main id="main" class="gallery">
+    <h1>App capture keys</h1><a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
+    <p>Each key can synchronize captured screens to one page for 30 days.</p>
+    ${token ? `<label>Copy this key now<input readonly value="${escape(token)}" spellcheck="false" autocomplete="off"></label>` : ''}
+    <form class="canvas-access" method="post" action="${path}">
+      <label>Connection label<input name="label" required maxlength="80"></label>
+      <label>Destination page<select name="page" required>${canvas.pages.map(page =>
+        `<option value="${page.id}">${escape(page.title)}</option>`).join('')}</select></label>
+      <button name="action" value="issue">Issue capture key</button>
+    </form>
+    ${keys.length ? `<ul>${keys.map(key => `<li>${escape(key.label)} · ${escape(canvas.pages.find(page => page.id === key.page_id)?.title ?? 'Archived page')}
+      · expires <time datetime="${new Date(key.expires_at).toISOString()}">${new Date(key.expires_at).toISOString().slice(0, 10)} UTC</time>
+      <form method="post" action="${path}"><input type="hidden" name="id" value="${key.id}">
+        <button name="action" value="revoke">Revoke</button></form></li>`).join('')}</ul>` : '<p>No active capture keys.</p>'}
   </main>`)
 }
 

@@ -2,7 +2,8 @@ import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-m
 import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
 import { createAgentOAuth } from './agent-oauth.js'
 import { createDesignTasks } from './design-tasks.js'
-import { agentConnectionsPage, agentConsentPage, designSkillsPage, designTasksPage, modelAccountsPage, websiteCapturePage } from './ui.js'
+import { agentConnectionsPage, agentConsentPage, captureConnectionsPage, designSkillsPage, designTasksPage, modelAccountsPage, websiteCapturePage } from './ui.js'
+import { createCaptureSync } from './capture-sync.js'
 import { editTaskSkill, taskSkills } from './task-context.js'
 import { createModelAccounts, modelProvider, providerKey } from './model-accounts.js'
 import { createModelProvider } from './model-provider.js'
@@ -177,6 +178,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     return true
   }
   const canvases = createCanvases(database)
+  const captureSync = createCaptureSync(database, canvases, options.now)
   const renderer = createRenderer(config.renderSpool, options.shutdown)
   const assetImporter = createAssetImporter(config.assetImportHosts, config.assetImportProxy, options.downloadAsset)
   const website = createWebsiteCapture(config.websiteCaptureHosts, options.downloadWebsite)
@@ -253,6 +255,20 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const post = method === 'POST'
     const nativePublic = path === '/api/v1/native/challenges' || path === '/api/v1/native/exchange'
     const nativeLogout = path === '/api/v1/native/logout'
+
+    if (path === '/api/v1/capture-sync' && post) {
+      const origin = request.headers.origin
+      if (origin !== undefined && origin !== config.origin.origin) {
+        throw new RequestError(403, 'ORIGIN_DENIED', 'Send captures from a trusted client or backend.')
+      }
+      const authorization = request.headers.authorization
+      captureSync.admit(authorization)
+      if (request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
+        throw new RequestError(415, 'UNSUPPORTED_BODY', 'Send screen captures as JSON.')
+      }
+      const fields = await readBody(request, 160 * 1024)
+      return json(response, 200, captureSync.sync(authorization, fields))
+    }
 
     if (config.agentOAuthClients.size) {
       if (method === 'GET' && path === agentOAuth.protectedResourcePath) {
@@ -973,6 +989,23 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const frames = placeImportedDesigns(database, canvases.getSummary(account.id, id), page, account.id,
         designs, isPdf ? 'image/png' : 'image/svg+xml')
       return api ? json(response, 201, { frames }) : redirect(response, '/canvas/' + id + '?page=' + page + '&frame=' + frames[0]!.id)
+    }
+
+    const captureKeys = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/capture-connections$/.exec(path)
+    if (captureKeys && (method === 'GET' || post)) {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage capture keys.')
+      const id = captureKeys[1]!
+      if (post) {
+        const fields = await readBody(request)
+        if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        const issued = captureSync.manage(account.id, id, fields)
+        if (api) return json(response, issued ? 201 : 200, issued ?? { revoked: true })
+        if (!issued) return redirect(response, `/canvas/${id}/capture-connections`)
+        return html(response, captureConnectionsPage(account.name, canvases.get(account.id, id), captureSync.list(account.id, id), issued.token), 201)
+      }
+      const keys = captureSync.list(account.id, id)
+      if (api) return json(response, 200, { keys })
+      return html(response, captureConnectionsPage(account.name, canvases.get(account.id, id), keys))
     }
 
     const websiteCapture = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/website-capture$/.exec(path)

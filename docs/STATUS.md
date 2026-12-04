@@ -1,5 +1,11 @@
 # Development status
 
+## 4 December 2026 · M5 live app screen sync
+
+- **IO-04 #64** adds owner-issued capture keys bound to a page, scoped route synchronization, and prototype navigation built from explicit route pairs. An unchanged capture keeps the same frame revision. Later submissions skip frames changed by an editor and preserve prototype hotspots an editor changed or removed.
+- **Verification** lint, type check and all 32 Node tests passed. HTTP verifies private key management, revoked-key rejection, route replay, stable frame refresh, sanitization and atomic rollback. Chromium issued a key through the owner form, synchronized two screens and followed the generated navigation in the prototype player.
+- **Resume** OPS-02 #49 merged in PR #124 after both GitHub CI jobs passed. CLI-03 #56 remains open for active browser-tab capture tooling. CLI-01 #54 still needs the remaining shell commands and device authorization workflow.
+
 ## 4 December 2026 · M5 renderer cache and local media storage
 
 - **OPS-02 #49** delivers the local-storage option for rendering and media. A short, bounded live image cache uses the saved revision, dimensions and rendered dependencies. The app checks the image grant before lookup and again after renderer output arrives. Canvas asset IDs remain scoped and point to private immutable objects in SQLite. Copies share bytes and backups include both objects and references.

@@ -539,6 +539,31 @@ const migrations = [
     DELETE FROM media_objects WHERE id = OLD.object_id
       AND NOT EXISTS (SELECT 1 FROM canvas_media WHERE object_id = OLD.object_id);
   END;`,
+  `CREATE TABLE capture_keys (
+    id TEXT PRIMARY KEY,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    digest TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL,
+    window_start INTEGER NOT NULL DEFAULT 0,
+    requests INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE INDEX capture_keys_canvas ON capture_keys(canvas_id);
+  CREATE TABLE capture_screens (
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    route TEXT NOT NULL,
+    frame_id TEXT REFERENCES frames(id) ON DELETE SET NULL,
+    revision INTEGER NOT NULL,
+    digest TEXT NOT NULL,
+    PRIMARY KEY (page_id, route)
+  ) STRICT;
+  CREATE INDEX capture_screens_frame ON capture_screens(frame_id);
+  CREATE TABLE capture_navigation (
+    page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+    links TEXT NOT NULL CHECK(json_valid(links))
+  ) STRICT;`,
 ]
 
 export function openDatabase(path: string) {
