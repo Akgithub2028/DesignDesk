@@ -1,5 +1,12 @@
 # Development status
 
+## 5 December 2026 · M5 repository screen selection
+
+- **INT-01 #58** merged in PR #132 after both GitHub CI jobs passed. Live OAuth consent still requires approved test clients and provider network access.
+- **IO-05 #65** adds encrypted canvas-scoped repository grants, default-branch browsing, pinned screen selections, inspectable sketch tasks and source color proposals that require review. Task briefs retain the selection and leave private file contents out.
+- **Verification** targeted Node HTTP tests verify denied repository and canvas access, symlink denial, branch changes, idempotent queueing and a repository disappearing from the grant. Tests used controlled GitHub responses.
+- **Resume** provide task-scoped exact-revision source access and result links under IO-09 #67.
+
 ## 5 December 2026 · M5 provider connection lifecycle
 
 - **AI-05 #50** merged in PR #131 after verification and production-package CI passed. GitHub closed the issue.

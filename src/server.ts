@@ -2,9 +2,10 @@ import { editMemory, guideMarkdown, memoryHistory, readMemory } from './design-m
 import { createAgentTools, supportsAgentProtocol } from './agent-tools.js'
 import { createAgentOAuth } from './agent-oauth.js'
 import { createDesignTasks } from './design-tasks.js'
-import { agentConnectionsPage, agentConsentPage, automationsPage, captureConnectionsPage, designSkillsPage, designTasksPage, integrationsPage, modelAccountsPage, storybookPage, websiteCapturePage, webhooksPage } from './ui.js'
+import { agentConnectionsPage, agentConsentPage, automationsPage, captureConnectionsPage, designSkillsPage, designTasksPage, integrationsPage, modelAccountsPage, repositoryImportPage, storybookPage, websiteCapturePage, webhooksPage } from './ui.js'
 import { createAutomations } from './automations.js'
 import { createIntegrations } from './integrations.js'
+import { createRepositoryImport } from './repository-import.js'
 import { createCaptureSync } from './capture-sync.js'
 import { createWebhooks } from './webhooks.js'
 import type { WebhookSend } from './webhooks.js'
@@ -121,6 +122,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   downloadWebsite?: DownloadWebsite,
   sendWebhook?: WebhookSend,
   fetchIntegrationProvider?: typeof fetch,
+  fetchRepository?: typeof fetch,
 } = {}) {
   const nativeAuth = createNativeAuth(database, options.now)
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
@@ -237,6 +239,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const modelAccounts = createModelAccounts(database, config.modelKeyring)
   const modelApi = createModelProvider(options.fetchModelProvider)
   const taskQueue = createDesignTasks(database, canvases, options.now, modelAccounts)
+  const repositories = createRepositoryImport(database, canvases, taskQueue, config.integrations.key, options.fetchRepository)
   const automations = createAutomations(database, canvases, taskQueue, options.now)
   const hostedWorker = createHostedDesignWorker(database, taskQueue, modelAccounts, modelApi, options.now, options.shutdown)
   let activeModelChecks = 0
@@ -953,7 +956,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return html(response, designTasksPage(account.name, canvas, tasks, shared, listMedia(database, id),
         editable ? taskSkills(database, id, account.id) : [],
         references, editable ? modelAccounts.list(account.id) : undefined,
-        { comment, frame: selectedFrame?.id, page: selectedPage?.id, localRunners }))
+        { comment, frame: selectedFrame?.id, page: selectedPage?.id, localRunners, repositoryImport: Boolean(config.integrations.key) }))
     }
 
     const agentRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/agent-connections$/.exec(path)
@@ -1047,6 +1050,23 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const frames = placeImportedDesigns(database, canvases.getSummary(account.id, id), page, account.id,
         designs, isPdf ? 'image/png' : 'image/svg+xml')
       return api ? json(response, 201, { frames }) : redirect(response, '/canvas/' + id + '?page=' + page + '&frame=' + frames[0]!.id)
+    }
+
+    const repositoryRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/repository-import$/.exec(path)
+    if (repositoryRoute && (method === 'GET' || post)) {
+      if (!account || !token) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access repository import.')
+      const id = repositoryRoute[1]!
+      const access = { id: account.id, name: account.name, canvas: id, current: () => accounts.find(token)?.id === account.id }
+      if (post) {
+        const fields = await readBody(request)
+        const result = await repositories.action(access, fields)
+        if (api) return json(response, fields.action === 'queue' ? 201 : 200, result)
+        if ('entries' in result && result.entries) return html(response, repositoryImportPage(account.name,
+          canvases.get(account.id, id), repositories.list(access), result))
+        return redirect(response, `/canvas/${id}/repository-import`)
+      }
+      const state = repositories.list(access)
+      return api ? json(response, 200, state) : html(response, repositoryImportPage(account.name, canvases.get(account.id, id), state))
     }
 
     const automationRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/automations$/.exec(path)

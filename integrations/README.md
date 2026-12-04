@@ -35,3 +35,7 @@ Run a Storybook build you are permitted to capture. Use `node integrations/story
 For one story, use `--variant compact --args 'size:small'` to name a variant and set its Storybook arguments. Reuse the same source URL, story ID and variant name to synchronize that component later. The command captures static markup and common computed styling. It includes supported color and size custom properties and accepts up to two authorized WOFF2 files with `--font`. Fonts become canvas media for reuse. Interactive behavior, external assets and complex styling may differ from Storybook.
 
 In DesignDesk, choose **Import Storybook components** from **Design system**, upload the package, and select the stories to sync. Existing local components and tokens survive name collisions. A component edited locally since its last import appears as a conflict. Upload the new capture package to repeat the same workflow after revising a story.
+
+## Repository screen sketches
+
+Enable protected repository grants by setting `INTEGRATION_KEY` and allowing outbound HTTPS to `api.github.com`. Open **Import repository screens** from a canvas's **Design tasks**, connect an exact GitHub repository with a fine-grained token scoped to read its contents, then browse and queue a selected source file. Use source color suggestions only when the repository's design information can be shared with that canvas.
