@@ -42,6 +42,8 @@ On an intercepting build network, Docker can accept the operator's trusted CA fo
 
 A fresh install starts with registration closed. To enroll initial users, configure and verify an authorized relay, explicitly allow the intended email domains with `SIGNUP_DOMAINS`, then enable `PASSWORD_SIGNUP` for the enrollment window and recreate the app. Users must complete verification. Close registration after enrollment when a closed pilot is intended. Keep the approved relay for password recovery. An instance restored from a verified existing deployment can also use its existing accounts.
 
+The built app image contains `LICENSE`, `NOTICE` and the verified `THIRD_PARTY_NOTICES.txt` in `/app`. Build directly from the reviewed source for the free-tier pilot. See the [artifact license audit](LICENSE_AUDIT.md#artifact-and-distribution-review) before distributing an app, renderer or proxy image.
+
 ### Update and recover a packaged instance
 
 Retain the previously reviewed commit and image before updating. Take an online snapshot before migrations. The example assumes the default database basename and an unused snapshot filename. Change both paths to match the deployment and date.

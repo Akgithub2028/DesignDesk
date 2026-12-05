@@ -8,7 +8,7 @@
 | M3 | Core product vertical slices | Required core workflows pass acceptance tests |
 | M4 | Original UX and remaining features | Responsive accessible UI and feature coverage |
 | M5 | Advanced integrations and exports | Real integration checks or explicit blockers |
-| M6 | Quality, security and licensing | Independent tests, audit and remediation |
+| M6 | Quality, security and licensing | Independent regression and production checks, approved source licensing, and audited package notices |
 | M7 | Release and deployment | Production build and owner approval |
 
 This sequence is provisional until the specifications are available. No feature counts or completion claims may be invented. Track each actual feature in an issue and traceability matrix. Use GitHub Projects views for roadmap, backlog and active work; if unavailable, use issues and STATUS.md.
@@ -35,7 +35,11 @@ Validated SVG and approved image URLs are available as private canvas media thro
 
 Repository-assisted screen import and exact-revision worker context are merged under IO-05 and IO-09. The [M5 verification status](STATUS.md#5-december-2026--m5-verification-status) tracks the remaining provider, native and pilot gates.
 
-Scoped Linear and Slack delegation, Meta imports, and revision-linked GitHub tickets are on main. The [provider acceptance record](STATUS.md#5-december-2026--m5-provider-implementation-acceptance) lists the fixtures and the remaining live checks. Browser-approved desktop links, native design access and native task polling are on main. Linux desktop packages support operator signing and verified user-initiated updates. Android is the mobile acceptance target for M5. [Android task notifications (#70)](https://github.com/Akgithub2028/DesignDesk/issues/70) cover the remaining Android acceptance check. [The iOS client (#68)](https://github.com/Akgithub2028/DesignDesk/issues/68) is deferred to the backlog.
+Scoped Linear and Slack delegation, Meta imports, and revision-linked GitHub tickets are on main. The [provider acceptance record](STATUS.md#5-december-2026--m5-provider-implementation-acceptance) lists the fixtures and the remaining live checks. Browser-approved desktop links, native design access and native task polling are on main. Linux desktop packages support operator signing and verified user-initiated updates. Android is the mobile acceptance target for M5. [Android task notifications (#70)](https://github.com/Akgithub2028/DesignDesk/issues/70) passed the API 33 permission and cleanup checks. [The iOS client (#68)](https://github.com/Akgithub2028/DesignDesk/issues/68) is deferred to the backlog.
+
+## M6 release gate
+
+OPS-03 #74, ADM-01 #73 and ADM-02 #75 shipped on main. The [M6 gate](https://github.com/Akgithub2028/DesignDesk/issues/7) covers regression, production package verification, first-party Apache-2.0 approval and the [license inventory](../LICENSE_AUDIT.md). M7 retains public hosting, publication approval and review of any redistributed upstream binaries.
 
 ## Free production sequence
 

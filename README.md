@@ -28,4 +28,4 @@ The [deployment guide](DEPLOYMENT.md) covers the single-host HTTPS package and t
 
 See [client integrations](integrations/README.md) to install browser tab capture or connect an MCP client over HTTP or stdio.
 
-See [AGENTS.md](AGENTS.md), [roadmap](docs/ROADMAP.md), [status](docs/STATUS.md), [architecture](ARCHITECTURE.md), [deployment](DEPLOYMENT.md) and [license audit](LICENSE_AUDIT.md). Apache-2.0 is the intended release license, pending final review.
+See [AGENTS.md](AGENTS.md), [roadmap](docs/ROADMAP.md), [status](docs/STATUS.md), [architecture](ARCHITECTURE.md), [deployment](DEPLOYMENT.md) and [license audit](LICENSE_AUDIT.md). First-party project files are available under the Apache License, Version 2.0. See the [license](LICENSE) and [notice](NOTICE).

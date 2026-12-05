@@ -2,6 +2,8 @@
 
 Implementation and new-product tests are pending for every row. The reference evidence column identifies selected executed checks that cover some of the row. “Static” means repository evidence only. “Reported” means a capability is described without an inspectable public implementation. No product parity is claimed for the new implementation.
 
+The [M6 release gate evidence](../../TEST_REPORT.md#m6-release-gate) covers the full regression and production package checks that supplement individual acceptance cases. First-party provenance approval and bundled license files are recorded in the [license audit](../../LICENSE_AUDIT.md).
+
 | Feature | Priority and evidence | Requirements | Journey | Acceptance | Reference evidence |
 |---|---|---|---|---|---|
 | [ACC-01](FEATURE_INVENTORY.md#acc-01-registration-and-sessions) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-01 | AC-ACC-01 | R1, M |

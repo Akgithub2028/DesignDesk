@@ -8,6 +8,8 @@ The [provider acceptance record](docs/STATUS.md#5-december-2026--m5-provider-imp
 
 The free production launch design is tracked in [#8](https://github.com/Akgithub2028/DesignDesk/issues/8). See the [architecture decisions](ARCHITECTURE.md), [deployment gates](DEPLOYMENT.md) and [roadmap sequence](docs/ROADMAP.md). The Compose target passed local HTTPS, SQLite restart, backup and restore checks. Hosted production evidence is pending.
 
+The [M6 release gate](https://github.com/Akgithub2028/DesignDesk/issues/7) reconciles OPS-03, ADM-01 and ADM-02 and records independent regression and packaging evidence in [TEST_REPORT.md](TEST_REPORT.md). The [license audit](LICENSE_AUDIT.md) records owner approval of first-party Apache-2.0 and the reviewed runtime notice inventory. M7 retains public deployment and any upstream binary redistribution review.
+
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
 | ACC-01 | [#11](https://github.com/Akgithub2028/DesignDesk/issues/11) | M2 | P0 | Auth, SMTP or identity provider. | Password signup, SMTP proof, expiry/resend, login/logout, domain policy and authorized canvas return. Provider identity remains follow-up work. | AC-ACC-01 password path passed with HTTP, loopback SMTP and Chromium fixtures. Live relay unverified. |
