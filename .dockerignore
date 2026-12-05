@@ -1,5 +1,7 @@
 **
 !package.json
+!LICENSE
+!NOTICE
 !package-lock.json
 !tsconfig.json
 !src/
@@ -10,3 +12,5 @@
 !test/**
 !deploy/
 !deploy/renderer-worker.mjs
+!deploy/runtime-notices.mjs
+!deploy/runtime-license-review.json

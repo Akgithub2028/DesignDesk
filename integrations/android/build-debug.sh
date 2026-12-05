@@ -12,9 +12,10 @@ output="$PWD/build"
 mkdir -p "$output"
 stage="$(mktemp -d "$output/stage.XXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
-mkdir "$stage/classes" "$stage/dex"
+mkdir "$stage/classes" "$stage/dex" "$stage/assets"
+cp ../../LICENSE ../../NOTICE "$stage/assets/"
 "$tools/aapt2" compile --dir res -o "$stage/resources.zip"
-"$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml -o "$stage/resources.apk" "$stage/resources.zip"
+"$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml -A "$stage/assets" -o "$stage/resources.apk" "$stage/resources.zip"
 javac -encoding UTF-8 --release 11 -classpath "$platform" -d "$stage/classes" src/com/designdesk/mobile/*.java
 jar --create --file "$stage/classes.jar" -C "$stage/classes" .
 "$tools/d8" --lib "$platform" --min-api 28 --output "$stage/dex" "$stage/classes.jar"
