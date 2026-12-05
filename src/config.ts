@@ -80,6 +80,10 @@ export function readConfig(values: NodeJS.ProcessEnv) {
   }
   const renderSpool = values.RENDER_SPOOL || undefined
   if (renderSpool && !isAbsolute(renderSpool)) throw new Error('RENDER_SPOOL must be an absolute path')
+  const operationsToken = values.OPERATIONS_TOKEN || undefined
+  if (operationsToken && !/^[a-f0-9]{64}$/i.test(operationsToken)) {
+    throw new Error('OPERATIONS_TOKEN must contain 32 hexadecimal bytes.')
+  }
   const webhookHosts = readAssetHosts(values.WEBHOOK_HOSTS, 'WEBHOOK_HOSTS')
   const webhookKey = values.WEBHOOK_KEY || undefined
   if (webhookKey && !/^[a-f0-9]{64}$/i.test(webhookKey)) throw new Error('WEBHOOK_KEY must contain 32 hexadecimal bytes.')
@@ -120,6 +124,7 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     assetImportHosts: readAssetHosts(values.ASSET_IMPORT_HOSTS),
     assetImportProxy,
     websiteCaptureHosts: readAssetHosts(values.WEBSITE_CAPTURE_HOSTS, 'WEBSITE_CAPTURE_HOSTS'),
+    operationsToken: operationsToken ? Buffer.from(operationsToken, 'hex') : undefined,
     webhookHosts,
     webhookKey: webhookKey ? Buffer.from(webhookKey, 'hex') : undefined,
     modelKeyring: readModelKeyring(values.MODEL_KEYRING),

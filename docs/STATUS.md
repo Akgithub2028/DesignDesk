@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · M6 operator diagnostics
+
+- **OPS-03 #74** adds a renderer-worker heartbeat and an optional operator-token diagnostics endpoint. Public liveness and SQLite readiness keep their existing contract. The diagnostics expose queue and lease counts, renderer state, recent mail and model failures, and disabled analytics. JSON failure logs carry a server-generated correlation ID.
+- **Verification** `npm run lint`, `npm run build`, `node --test dist/test/foundation.test.js`, and renderer script syntax passed. The HTTP fixture verifies access protection, healthy canvas writes during renderer degradation, renderer recovery and staleness, storage failure, and email failure redaction.
+- **Next** continue ADM-01 #73 with verified bootstrap and auditable read-only support access, then ADM-02 #75 with guarded instance settings.
+
 ## 5 December 2026 · M5 Stripe test billing
 
 - **WSP-03 #71** adds an owner-managed, explicitly enrolled Stripe test pilot. Checkout and portal changes use provider-confirmed quantities. Signed webhook retries reconcile from current Stripe state. Inactive workspaces keep access to their existing canvases and cannot add members or canvases.

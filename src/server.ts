@@ -42,7 +42,7 @@ import { createPresence } from './canvas-presence.js'
 import { createCanvases } from './canvases.js'
 import type { Config } from './config.js'
 import { discoveryPreferences, readDiscovery, saveDiscoveryPreferences } from './discovery.js'
-import { verifyWritable } from './database.js'
+import { createOperations } from './operations.js'
 import { json, readBody, readBytes, RequestError, send } from './http.js'
 import { createNativeAuth } from './native-auth.js'
 import type { Frame } from './frames.js'
@@ -139,6 +139,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   fetchStripe?: typeof fetch,
   fetchRepository?: typeof fetch,
 } = {}) {
+  const operations = createOperations(database, config, options.now)
   const billing = createWorkspaceBilling(database, config.stripe, () => config.origin, options.fetchStripe, options.now)
   const nativeAuth = createNativeAuth(database, options.now)
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
@@ -185,7 +186,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       await mail(email, link)
       return true
     } catch {
-      console.error(JSON.stringify({ event: 'account_email_delivery_failed' }))
+      operations.record('mail', 'account_email_delivery_failed')
       return false
     } finally {
       activeDeliveries--
@@ -274,7 +275,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const taskQueue = createDesignTasks(database, canvases, options.now, modelAccounts)
   const repositories = createRepositoryImport(database, canvases, taskQueue, config.integrations.key, options.fetchRepository)
   const linear = createLinearDelegation(database, config.integrations, integrations, canvases, taskQueue, () => config.origin, options.now)
-  const hostedWorker = createHostedDesignWorker(database, taskQueue, modelAccounts, modelApi, options.now, options.shutdown)
+  const hostedWorker = createHostedDesignWorker(database, taskQueue, modelAccounts, modelApi, options.now,
+    options.shutdown, () => operations.record('model', 'hosted_model_provider_failed'))
   let activeModelChecks = 0
   const agentTools = createAgentTools(database, canvases, taskQueue, options.now)
   const slack = createSlackDelegation(database, config.slack, agentTools, canvases, taskQueue, () => config.origin, options.fetchSlack, options.now)
@@ -291,7 +293,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     }
   }
   const sendDigest = options.sendDigest ?? (mailer && ((recipient, link, total) => mailer(recipient, link, 'digest', total)))
-  const notifications = createNotifications(database, canReadCanvas, config.origin, sendDigest, options.now)
+  const notifications = createNotifications(database, canReadCanvas, config.origin, sendDigest, options.now,
+    () => operations.record('mail', 'comment_digest_delivery_uncertain'))
   const comments = createComments(database, canReadCanvas, notifications.enqueue)
   const gallery = createGallery(database)
   const streamCanvas = createLiveCanvases(options.shutdown)
@@ -465,12 +468,14 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     if (method === 'GET') {
       if (path === '/health/live') return json(response, 200, { status: 'ok' })
       if (path === '/health/ready') {
-        try {
-          verifyWritable(database)
-          return json(response, 200, { status: 'ok', storage: 'writable' })
-        } catch {
-          return json(response, 503, { status: 'unavailable', storage: 'unavailable' })
-        }
+        const storage = operations.storage()
+        const ready = storage === 'writable'
+        return json(response, ready ? 200 : 503, { status: ready ? 'ok' : 'unavailable', storage })
+      }
+      if (path === '/health/operations') {
+        if (!operations.authorized(request.headers.authorization)) return json(response, 404, { status: 'unavailable' })
+        const report = await operations.report()
+        return json(response, report.storage === 'writable' ? 200 : 503, report)
       }
       if (path === '/assets/canvas-viewport.js') return send(response, 200, 'text/javascript', viewportScript)
       if (path === '/assets/prototype.js') return send(response, 200, 'text/javascript', prototypeScript)
@@ -2130,7 +2135,9 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   }
 
   const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, (request, response) => {
-    void Promise.resolve().then(() => {
+    const requestId = randomUUID()
+    response.setHeader('x-request-id', requestId)
+    void operations.correlation.run(requestId, async () => {
       const token = accounts.token(request.headers.cookie)
       const account = accounts.find(token)
       const preference = account ? experience.read(account.id) : { theme: 'system', locale: 'en' } as const
@@ -2142,7 +2149,12 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const status = known ? error.status : 500
       const code = known ? error.code : 'INTERNAL_ERROR'
       const message = known ? error.message : 'DesignDesk could not complete this request.'
-      if (!known) console.error(JSON.stringify({ event: 'request_failed', code }))
+      if (!known) operations.correlation.run(requestId, () => operations.record('request', 'request_failed'))
+      else if (status >= 500 && code.startsWith('MODEL_')) {
+        operations.correlation.run(requestId, () => operations.record('model', 'model_provider_request_failed'))
+      } else if (config.renderSpool && ['RENDER_FAILED', 'RENDER_TIMEOUT', 'RENDER_UNAVAILABLE'].includes(code)) {
+        operations.correlation.run(requestId, () => operations.record('renderer', 'render_request_failed'))
+      }
       if (request.url?.startsWith('/api/')) {
         json(response, status, { error: { code, message } })
       } else {
@@ -2152,14 +2164,14 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   })
   if (sendDigest) {
     const timer = setInterval(() => void notifications.flush().catch(() => {
-      console.error(JSON.stringify({ event: 'comment_digest_flush_failed' }))
+      operations.record('mail', 'comment_digest_flush_failed')
     }), 30_000)
     timer.unref()
     server.once('close', () => clearInterval(timer))
   }
   if (modelAccounts.enabled) {
     const timer = setInterval(() => void hostedWorker.tick().catch(() => {
-      console.error(JSON.stringify({ event: 'hosted_worker_tick_failed' }))
+      operations.record('model', 'hosted_worker_tick_failed')
     }), 1_000)
     timer.unref()
     server.once('close', () => {
