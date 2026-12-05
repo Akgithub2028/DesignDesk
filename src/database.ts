@@ -825,6 +825,25 @@ const migrations = [
   ${nativeTaskMonitorSchema}`,
   `ALTER TABLE native_challenges ADD COLUMN scope TEXT NOT NULL DEFAULT 'browse' CHECK(scope IN ('browse', 'read', 'edit'));
   ALTER TABLE native_sessions ADD COLUMN scope TEXT NOT NULL DEFAULT 'browse' CHECK(scope IN ('browse', 'read', 'edit'));`,
+  `CREATE TABLE workspace_billing (
+    workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+    customer TEXT,
+    subscription TEXT UNIQUE,
+    subscription_item TEXT,
+    state TEXT NOT NULL DEFAULT 'self-hosted',
+    seats INTEGER NOT NULL DEFAULT 0 CHECK(seats BETWEEN 0 AND 100),
+    checkout_key TEXT UNIQUE,
+    checkout_seats INTEGER,
+    checkout_at INTEGER,
+    checkout_session TEXT UNIQUE,
+    revision INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE TABLE stripe_billing_receipts (
+    event_id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    received_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX stripe_billing_receipts_time ON stripe_billing_receipts(received_at);`,
 ]
 
 export function writeTransaction<T>(database: DatabaseSync, work: () => T) {

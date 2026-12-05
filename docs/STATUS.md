@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · M5 Stripe test billing
+
+- **WSP-03 #71** adds an owner-managed, explicitly enrolled Stripe test pilot. Checkout and portal changes use provider-confirmed quantities. Signed webhook retries reconcile from current Stripe state. Inactive workspaces keep access to their existing canvases and cannot add members or canvases.
+- **Verification** `node --test dist/test/billing.test.js dist/test/team.test.js` passed. The fixture covers owner authorization, checkout retries, forged and expired signatures, duplicate and out-of-order events, pending seat reservations, access on payment failure, and invitation recovery after payment resumes.
+- **Remaining** the Cloud proxy denied `api.stripe.com` and the runtime has no Stripe test binding. Use the staging instructions in [deployment](../DEPLOYMENT.md#optional-stripe-test-billing) to verify real checkout, quantity changes and cancellation before closing #71. **AI-06 #72** remains gated on a confirmed provider contract and approved test enrollment.
+
 ## 5 December 2026 · M5 Android mobile scope
 
 - **MOB-01 #68** is deferred to the backlog. Apple client and Live Activities work are outside M5.

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { RequestError } from './http.js'
+import { writeTransaction } from './database.js'
+import { billableStates, requireWorkspaceBillingClosed, requireWorkspaceGrowth } from './workspace-entitlements.js'
 
 type TeamRole = 'admin' | 'member'
 export type WorkspaceRole = 'owner' | TeamRole
@@ -21,10 +23,19 @@ export function applyVerifiedWorkspaceInvites(database: DatabaseSync, accountId:
     INSERT INTO workspace_members (workspace_id, account_id, role)
     SELECT i.workspace_id, ?, i.role FROM workspace_invitations AS i
     JOIN workspaces AS w ON w.id = i.workspace_id
+    LEFT JOIN workspace_billing AS b ON b.workspace_id = i.workspace_id AND b.subscription IS NOT NULL
     WHERE i.email = ? AND w.owner_id <> ?
+      AND (b.workspace_id IS NULL OR (b.state IN (${billableStates.map(() => '?').join(',')})
+        AND 1 + (SELECT count(*) FROM workspace_members WHERE workspace_id = i.workspace_id)
+          + (SELECT count(*) FROM workspace_invitations WHERE workspace_id = i.workspace_id) <= b.seats))
     ON CONFLICT(workspace_id, account_id) DO NOTHING
-  `).run(accountId, email, accountId)
-  database.prepare('DELETE FROM workspace_invitations WHERE email = ?').run(email)
+  `).run(accountId, email, accountId, ...billableStates)
+  database.prepare(`
+    DELETE FROM workspace_invitations WHERE email = ? AND workspace_id IN (
+      SELECT id FROM workspaces WHERE owner_id = ?
+      UNION SELECT workspace_id FROM workspace_members WHERE account_id = ?
+    )
+  `).run(email, accountId, accountId)
 }
 
 export function createWorkspaces(database: DatabaseSync) {
@@ -82,6 +93,9 @@ export function createWorkspaces(database: DatabaseSync) {
           .run(id, email).changes
         if (!member && !invitation) throw new RequestError(404, 'INVITATION_UNAVAILABLE', 'This membership or invitation is unavailable.')
       } else if (fields.action === 'invite' && (fields.role === 'member' || fields.role === 'admin')) {
+        if (!existing?.role && (!invite || (existing && !existing.pending))) {
+          requireWorkspaceGrowth(database, id, invite ? 0 : 1)
+        }
         if (existing && !existing.pending) {
           database.prepare(`
             INSERT INTO workspace_members VALUES (?, ?, ?)
@@ -157,7 +171,10 @@ export function createWorkspaces(database: DatabaseSync) {
       if (get(accountId, id).role !== 'owner') {
         throw new RequestError(403, 'WORKSPACE_OWNER_REQUIRED', 'Only the workspace owner can delete it.')
       }
-      database.prepare('DELETE FROM workspaces WHERE id = ? AND owner_id = ?').run(id, accountId)
+      writeTransaction(database, () => {
+        requireWorkspaceBillingClosed(database, id)
+        database.prepare('DELETE FROM workspaces WHERE id = ? AND owner_id = ?').run(id, accountId)
+      })
     },
   }
 }

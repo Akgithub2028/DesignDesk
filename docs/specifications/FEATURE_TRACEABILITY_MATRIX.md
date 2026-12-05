@@ -70,7 +70,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 | [PRT-02](FEATURE_INVENTORY.md#prt-02-prototype-player-and-review) | P1 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Function](FUNCTIONAL_SPECIFICATION.md) | WF-07 | AC-PRT-02 | C3, R5 |
 | [WSP-01](FEATURE_INVENTORY.md#wsp-01-team-workspaces-and-membership) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Api](API_REQUIREMENTS.md) | WF-06 | AC-WSP-01 | C11 |
 | [WSP-02](FEATURE_INVENTORY.md#wsp-02-workspace-policy) | P1 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Api](API_REQUIREMENTS.md) | WF-06 | AC-WSP-02 | C2 |
-| [WSP-03](FEATURE_INVENTORY.md#wsp-03-plans-billing-and-entitlements) | P2 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Api](API_REQUIREMENTS.md) | WF-06 | AC-WSP-03 | C11 |
+| [WSP-03](FEATURE_INVENTORY.md#wsp-03-plans-billing-and-entitlements) | P2 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Api](API_REQUIREMENTS.md) | WF-06 | AC-WSP-03 | C11; Stripe HTTP fixture verifies signed reconciliation, deduplication, an out-of-order event, seat enforcement and preserved read access. Hosted test-mode checkout remains pending. |
 
 ## Reference evidence keys
 
