@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · M5 GitHub issue handoffs
+
+- **AUT-02 #53** adds GitHub issue creation after a recorded handoff. The automation verifies the scoped repository and current approval before writing. A lost reply is recorded durably and pauses future runs until the owner reviews the outcome.
+- **Verification** lint, type checking, build and all 47 Node tests passed on the stacked branch. `GitHub ticket handoffs check approval and never repeat an unconfirmed write after restart` covers another canvas's grant, invalid step order, accepted-but-unconfirmed delivery, durable replay prevention, explicit review, a confirmed new issue and approval revocation during GitHub preflight.
+- **Resume** review this branch after [Slack PR #138](https://github.com/Akgithub2028/DesignDesk/pull/138) and [Meta PR #139](https://github.com/Akgithub2028/DesignDesk/pull/139). Live acceptance needs an authorized GitHub test repository and a fine-grained token scoped to Issues write. Slack, Meta and Linear still need the live prerequisites below. [PR #140](https://github.com/Akgithub2028/DesignDesk/pull/140) carries the desktop and editor handoff, and [PR #142](https://github.com/Akgithub2028/DesignDesk/pull/142) adds native task monitoring. Both native issues still need platform work.
+
 ## 5 December 2026 · M5 Meta creative import
 
 - **INT-04 #61** binds read-only Marketing API access to one ad account and DesignDesk canvas owner. Recent creatives import as editable frames with private media. Empty results and missing media appear in import receipts. **AUT-02 #53** can schedule the import and record its result in a handoff.

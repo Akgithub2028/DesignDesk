@@ -1425,7 +1425,7 @@ export function repositoryImportPage(name: string, canvas: Canvas & { pages: Pag
 }
 
 export function automationsPage(name: string, canvas: Canvas & { pages: Page[] }, workflows: ReturnType<ReturnType<typeof createAutomations>['list']>,
-  slack?: SlackDeliveryStatus[], metaEnabled = false) {
+  slack?: SlackDeliveryStatus[], metaEnabled = false, ticketGrants: { id: string, repository: string }[] = []) {
   type Workflow = typeof workflows[number]
   const path = `/canvas/${canvas.id}/automations`
   const fields = (flow?: Workflow) => {
@@ -1437,8 +1437,12 @@ export function automationsPage(name: string, canvas: Canvas & { pages: Page[] }
       <label>State<select name="enabled"><option value="off">Disabled</option><option value="on"${flow?.enabled ? ' selected' : ''}>Enabled</option></select></label>
       <label>Preset<select name="preset"><option value="record">Record handoff</option><option value="design-handoff">Queue design and record handoff</option>
         ${slack ? '<option value="slack-handoff">Record handoff and post to Slack</option>' : ''}
-        ${metaEnabled ? '<option value="meta-handoff">Import Meta creatives and record handoff</option>' : ''}</select></label>
+        ${metaEnabled ? '<option value="meta-handoff">Import Meta creatives and record handoff</option>' : ''}
+        ${ticketGrants.length ? '<option value="ticket-handoff">Record handoff and create GitHub issue</option>' : ''}</select></label>
       ${flow ? `<label>Steps, separated by commas<input name="steps" value="${flow.definition.steps.join(', ')}"></label>` : ''}
+      ${ticketGrants.length ? `<label>GitHub issue destination<select name="ticketGrant"><option value="">No GitHub issue</option>${ticketGrants.map(grant =>
+        `<option value="${escape(grant.id)}"${flow?.definition.ticketGrant === grant.id ? ' selected' : ''}>${escape(grant.repository)}</option>`).join('')}</select></label>
+        <p>A GitHub issue includes links to the canvas and recorded frames. Choose a repository whose members may see those links.</p>` : ''}
       <label>Design destination<select name="page"><option value="">No design task</option>${canvas.pages.map(page =>
         `<option value="${page.id}"${flow?.definition.page === page.id ? ' selected' : ''}>${escape(page.title)}</option>`).join('')}</select></label>
       <label>Design brief<textarea name="brief" maxlength="6000">${escape(flow?.definition.brief ?? '')}</textarea></label>
@@ -1460,6 +1464,7 @@ export function automationsPage(name: string, canvas: Canvas & { pages: Page[] }
       ${flow.history.length ? `<ul>${flow.history.map(run => {
         const posted = slack?.find(item => item.run === run.id)
         const mayPost = slack && run.state === 'completed' && run.handoff && (run.handoff.frames.length || run.handoff.approvals.length)
+        const ticket = run.handoff?.ticket
         return `<li>${escape(run.trigger)} · ${escape(run.state)} · step ${run.step}
         ${run.message ? `· ${escape(run.message)}` : ''}
         ${run.task ? `<a href="/canvas/${canvas.id}/design-tasks">Design task</a>` : ''}
@@ -1467,6 +1472,12 @@ export function automationsPage(name: string, canvas: Canvas & { pages: Page[] }
           `<a href="/canvas/${canvas.id}?frame=${frame}">Open generated frame</a>`).join(' ')}
         ${(run.handoff?.approvals ?? []).map(({ frame, revision }) =>
           `<a href="/canvas/${canvas.id}/frames/${frame}/preview?revision=${revision}">Open approved revision</a>`).join(' ')}
+        ${ticket?.url ? `<a href="${escape(ticket.url)}">Open GitHub issue</a>` : ticket ?
+          `<span>GitHub ticket ${escape(ticket.state)} in ${escape(ticket.repository)}</span>` : ''}
+        ${ticket?.state === 'unconfirmed' && (run.state === 'failed' || run.state === 'stopped') ? `<form method="post" action="${path}">
+          <p>Look for run <code>${escape(run.id)}</code> in <a href="https://github.com/${escape(ticket.repository)}/issues">GitHub Issues</a>.</p>
+          <input type="hidden" name="id" value="${flow.id}"><input type="hidden" name="run" value="${run.id}">
+          <button name="action" value="review-ticket">I checked the GitHub repository</button></form>` : ''}
         ${posted ? `<span>Slack delivery ${escape(posted.delivery)}</span>` : mayPost ? `<form method="post" action="${path}">
           <input type="hidden" name="run" value="${run.id}"><button name="action" value="slack-handoff">Post handoff to Slack</button></form>` : ''}</li>`
       }).join('')}</ul>` : '<p>No runs yet.</p>'}</section>`).join('')}

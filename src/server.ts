@@ -258,7 +258,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const slack = createSlackDelegation(database, config.slack, agentTools, canvases, taskQueue, () => config.origin, options.fetchSlack, options.now)
   const automations = createAutomations(database, canvases, taskQueue, options.now, {
     available: (account, canvas) => slack.list(account).canvas === canvas, post: slack.automation,
-  }, meta, options.shutdown)
+  }, meta, options.shutdown, repositories, () => config.origin)
   const agentOAuth = createAgentOAuth(database, canvases, () => config.origin, config.agentOAuthClients, options.now)
   function canReadCanvas(actor: string, id: string) {
     try {
@@ -1127,8 +1127,9 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const workflows = automations.list(account.id, id)
       if (api) return json(response, 200, { workflows })
       const slackStatus = slack.list(account.id)
+      const ticketGrants = repositories.list({ id: account.id, name: account.name, canvas: id, current: () => true }).grants
       return html(response, automationsPage(account.name, canvases.get(account.id, id), workflows,
-        slackStatus.canvas === id ? slackStatus.deliveries : undefined, meta.available(account.id, id)))
+        slackStatus.canvas === id ? slackStatus.deliveries : undefined, meta.available(account.id, id), ticketGrants))
     }
 
     const webhookRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/webhooks$/.exec(path)
