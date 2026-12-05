@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · M5 Android canvas management
+
+- **MOB-02 #69** adds owned and shared filters and native private canvas creation, rename and duplication. Browser-approved edit scope and live role checks apply. The Android client uses the web for workspace and sharing management.
+- **Verification** the native HTTP fixture checks cross-instance and cross-origin denial, cookie-only denial, browse and read-only scope, the starting page, independent copy IDs, owned and shared results, and commenter rename denial. The Android debug APK built and its signature verified. Earlier emulator and export fixture evidence covers AC-MOB-02.
+- **Distribution** Android store signing and physical-device checks remain outside the debug implementation acceptance. CLI-02 #55, MOB-01 #68, MOB-03 #70, WSP-03 #71 and AI-06 #72 remain open.
+
 ## 5 December 2026 · M5 Android background status
 
 - **MOB-03 #70** adds explicit Android notification opt-in for queued and running tasks. A foreground service watches one task at a time without putting the task brief in the notification. Terminal state, server access loss, local stop and sign-out end monitoring.

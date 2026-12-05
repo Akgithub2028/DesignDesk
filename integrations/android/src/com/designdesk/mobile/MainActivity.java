@@ -19,10 +19,12 @@ import android.os.SystemClock;
 import android.text.InputType;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -54,6 +56,7 @@ public final class MainActivity extends Activity {
     private String role;
     private String page;
     private String pageTitle;
+    private String ownership = "all";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -285,8 +288,20 @@ public final class MainActivity extends Activity {
         screen("Canvases");
         label(client.origin.toString() + (scope.equals("read") ? " · Read-only" : ""));
         EditText query = input("Search by title", search, InputType.TYPE_CLASS_TEXT);
-        button("Search", () -> library(query.getText().toString()));
-        button("Manage canvases on the web", () -> browse(client.origin + "/workspace"));
+        String[] values = {"all", "owned", "shared"};
+        Spinner filter = new Spinner(this);
+        ArrayAdapter<String> options = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,
+            new String[] {"All canvases", "Owned by me", "Shared with me"});
+        options.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        filter.setAdapter(options);
+        filter.setSelection(ownership.equals("owned") ? 1 : ownership.equals("shared") ? 2 : 0);
+        content.addView(filter);
+        button("Search", () -> {
+            ownership = values[filter.getSelectedItemPosition()];
+            library(query.getText().toString());
+        });
+        if (scope.equals("edit")) button("New private canvas", () -> canvasTitleForm("canvases", "create", ""));
+        button("Open workspaces on the web", () -> browse(client.origin + "/workspace"));
         if (scope.equals("edit")) {
             button("Switch to read-only", () -> run(() -> client.request("read-only", fields()), result ->
                 openLibrary(client, result.getString("scope"))));
@@ -309,7 +324,7 @@ public final class MainActivity extends Activity {
                 if (!revoked) message("Removed this device's saved session. Server sign-out could not be confirmed.");
             });
         });
-        run(() -> client.request("canvases?q=" + Uri.encode(search), null).getJSONArray("canvases"), canvases -> {
+        run(() -> client.request("canvases?q=" + Uri.encode(search) + "&ownership=" + ownership, null).getJSONArray("canvases"), canvases -> {
             if (canvases.length() == 0) label("No canvases match your search.");
             for (int index = 0; index < canvases.length(); index++) {
                 JSONObject item = canvases.getJSONObject(index);
@@ -330,11 +345,30 @@ public final class MainActivity extends Activity {
             screen(canvasTitle);
             button("Back to canvases", () -> library(""));
             button("Open web editor", () -> browse(client.origin + "/canvas/" + id(response[0])));
+            if (canEdit()) button("Rename canvas", () -> canvasTitleForm(route, "rename", canvasTitle));
+            if (scope.equals("edit")) button("Duplicate as private canvas", () -> {
+                JSONObject body = fields("action", "duplicate");
+                run(() -> client.request(route, body).getJSONObject("canvas"), duplicate -> openCanvas(CANVASES + id(duplicate)));
+            });
             JSONArray pages = response[1].getJSONArray("pages");
             for (int index = 0; index < pages.length(); index++) {
                 JSONObject item = pages.getJSONObject(index);
                 button(item.getString("title"), () -> showPage(id(item), item.getString("title")));
             }
+        });
+    }
+
+    private void canvasTitleForm(String route, String action, String previousTitle) {
+        boolean creating = action.equals("create");
+        screen(creating ? "New private canvas" : "Rename canvas");
+        button("Cancel", () -> {
+            if (creating) library("");
+            else openCanvas(route);
+        });
+        EditText title = input("Canvas title", previousTitle, InputType.TYPE_CLASS_TEXT);
+        button(creating ? "Create canvas" : "Save canvas title", () -> {
+            JSONObject body = fields("action", action, "title", title.getText().toString());
+            run(() -> client.request(route, body).getJSONObject("canvas"), canvas -> openCanvas(CANVASES + id(canvas)));
         });
     }
 

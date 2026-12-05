@@ -303,6 +303,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const post = method === 'POST'
     const nativePublic = path === '/api/v1/native/challenges' || path === '/api/v1/native/exchange'
     const nativeLogout = path === '/api/v1/native/logout'
+    const nativeLibrary = path === '/api/v1/native/canvases'
+    const nativeCanvas = /^\/api\/v1\/native\/canvases\/([a-f0-9-]{36})$/.exec(path)?.[1]
     const previewGrant = path === '/api/v1/native/editor-grants'
     const previewExchange = path === '/api/v1/native/editor-exchange'
     const nativeMonitor = /^\/api\/v1\/native\/canvases\/([a-f0-9-]{36})\/tasks\/([a-f0-9-]{36})\/monitor$/.exec(path)
@@ -470,7 +472,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (path === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
     } else if (post && request.headers.origin !== config.origin.origin &&
         !(request.headers.origin === undefined && (nativePublic || nativeLogout || previewGrant || previewExchange ||
-          nativeMonitor || nativeContent || nativeReadOnly))) {
+          nativeMonitor || nativeContent || nativeReadOnly || nativeLibrary || nativeCanvas))) {
       throw new RequestError(403, 'ORIGIN_DENIED', 'This submission must come from the DesignDesk origin.')
     }
 
@@ -496,7 +498,18 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return grant ? json(response, 200, grant) : json(response, 202, { status: 'pending' })
     }
 
-    const nativeCanvas = /^\/api\/v1\/native\/canvases\/([a-f0-9-]{36})$/.exec(path)?.[1]
+    if ((nativeLibrary || nativeCanvas) && post) {
+      const fields = await readBody(request, 4096)
+      const native = nativeAuth.session(request.headers.authorization)
+      if (!native) throw new RequestError(401, 'NATIVE_SESSION_REQUIRED', 'Connect your native client to continue.')
+      if (native.scope !== 'edit') throw new RequestError(403, 'NATIVE_SCOPE_REQUIRED', 'Approve a native client with editing access.')
+      const actor = native.account.id
+      if (nativeLibrary && fields.action === 'create') return json(response, 201, { canvas: canvases.create(actor, fields.title) })
+      if (nativeCanvas && fields.action === 'rename') return json(response, 200, { canvas: canvases.rename(actor, nativeCanvas, fields.title) })
+      if (nativeCanvas && fields.action === 'duplicate') return json(response, 201, { canvas: canvases.copy(actor, nativeCanvas) })
+      throw new RequestError(422, 'INVALID_NATIVE_ACTION', 'Create, rename or duplicate a canvas from the native client.')
+    }
+
     if (nativeCanvas && method === 'GET') {
       const native = nativeAuth.find(request.headers.authorization)
       if (!native) throw new RequestError(401, 'NATIVE_SESSION_REQUIRED', 'Connect your native client to continue.')
@@ -591,7 +604,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     }
 
     if ((path === '/api/v1/native/session' && method === 'GET') ||
-        (path === '/api/v1/native/canvases' && method === 'GET') || ((nativeLogout || nativeReadOnly) && post)) {
+        (nativeLibrary && method === 'GET') || ((nativeLogout || nativeReadOnly) && post)) {
       const native = nativeAuth.session(request.headers.authorization)
       if (!native) throw new RequestError(401, 'NATIVE_SESSION_REQUIRED', 'Connect your native client to continue.')
       if (nativeLogout) {
@@ -600,7 +613,10 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
       if (nativeReadOnly) return json(response, 200, nativeAuth.restrictToRead(native.sessionDigest))
       if (path === '/api/v1/native/session') return json(response, 200, { account: native.account, scope: native.scope })
-      return json(response, 200, { canvases: canvases.list(native.account.id, (url.searchParams.get('q') ?? '').trim()) })
+      const discovery = readDiscovery(url.searchParams, [])
+      return json(response, 200, { canvases: canvases.list(native.account.id, discovery.query, null, {
+        ...discovery, personal: discovery.workspace === 'personal',
+      }) })
     }
 
     if (path === '/native/signin' && (method === 'GET' || post)) {
