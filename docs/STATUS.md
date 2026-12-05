@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · PostgreSQL cutover handoff
+
+- **M7 #8 / MVP-01** is in review in [PR #161](https://github.com/Akgithub2028/DesignDesk/pull/161). The PostgreSQL fixture, 50 existing Node tests, 19 existing Chromium tests, both npm audits and the production Docker dependency-notice build passed locally.
+- **MVP-02** starts with invite-bound PostgreSQL account and session storage. Next, connect the HTTP sign-up and login flows to it and test concurrent redemption and cookie behavior. The [cutover tracker](MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks) queues canvas data, collaboration, export, and runtime replacement. [Agent instructions](../AGENTS.md#resume-the-hosted-mvp) record how to pick up the next task.
+- **Hosted gate** the Render runtime will require Neon PostgreSQL. Vercel will serve the frontend and later the landing page. The existing app still requires SQLite until its routes have migrated. No hosted signup or production cutover has been verified.
+
 ## 5 December 2026 · Hosted MVP storage foundation
 
 - **M7 #8 / OPS-01 #10** starts the move to Neon PostgreSQL for the hosted MVP. The new command checks connectivity with verified TLS, and the first migration owns a checksummed schema for the identity, workspace and canvas foundations. The current HTTP app refuses Render or `DATABASE_URL` startup while it still uses SQLite.

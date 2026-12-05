@@ -1,6 +1,6 @@
 # Hosted MVP launch tracker
 
-The release gate is [M7 #8](https://github.com/Akgithub2028/DesignDesk/issues/8). The MVP serves consumer accounts on a free plan with private editing, saving, sharing, and PNG and PDF export. Render runs the backend, Neon stores durable data, and Vercel serves the frontend. Build the public marketing page on Vercel after the app passes hosted acceptance.
+The release gate is [M7 #8](https://github.com/Akgithub2028/DesignDesk/issues/8). PostgreSQL replaces SQLite as the application database. The MVP serves consumer accounts on a free plan with private editing, saving, sharing, and PNG and PDF export. Render runs the backend, Neon stores durable data, and Vercel serves the frontend. Build the public marketing page on Vercel after the app passes hosted acceptance.
 
 | Stage | Status | Change and acceptance |
 | --- | --- | --- |
@@ -11,6 +11,22 @@ The release gate is [M7 #8](https://github.com/Akgithub2028/DesignDesk/issues/8)
 | 5. PNG and PDF | Required for launch | Preserve authorization and revision binding. The existing isolated export worker depends on a shared local spool. Validate a supported path within the free host's isolation, memory and time limits. Open downloaded PNG and PDF files and compare the content and dimensions with the saved design. |
 | 6. Hosted acceptance | Pending | From a fresh browser, enroll, sign in, open a design, save, restart the backend, sign in again and reopen the saved design. Verify the same for uploaded assets, share/revoke access, and export both file formats. Test denial across accounts. Record actual URLs, commit and results before widening enrollment. |
 | 7. Marketing page | After app acceptance | Build the landing page in Vercel with entry points for the shipped app. |
+
+## PostgreSQL cutover tasks
+
+Work through these tasks in dependency order. Keep each original feature and acceptance reference in the main implementation tracker.
+
+| ID | Status | Task and acceptance |
+| --- | --- | --- |
+| MVP-01 | In review | Establish native connectivity, transactional migrations and a PostgreSQL CI service. Refs OPS-01 #10. [PR #161](https://github.com/Akgithub2028/DesignDesk/pull/161) contains the base implementation. |
+| MVP-02 | In progress | Port identity and sessions. Bind one-use invitations to the intended email, store a digest, and consume the invitation in the same transaction as account creation. Verify sign-in, session cookie, logout, expiry, and concurrent redemption over HTTP. Refs ACC-01 #11 and ACC-02 #13. |
+| MVP-03 | Pending | Port workspace membership, canvas authorization and private starter creation. Port pages, frames, revision history, layer and asset writes, and durable media quotas. Check that each scoped read and write rejects a foreign canvas or workspace. Refs WSP-02, CAN-01 through CAN-09 and IO-01. |
+| MVP-04 | Pending | Port durable edit receipts, comments, shares, and the collaborative state read path. Verify reconnect and revocation through the deployed proxy. Port administrative and operational state for enabled routes. Gate deferred feature entry points and background dispatch until their storage is ported. Refs COL-01 through COL-05 and OPS-03. |
+| MVP-05 | Pending | Deliver revision-bound PNG and PDF export on the free resources. Verify both formats from authorized saved designs and confirm that a renderer failure leaves editing and persistence available. Refs IO-07 and OPS-02. |
+| MVP-06 | Pending | Switch server startup, local development and test entry points to PostgreSQL. Remove the SQLite runtime, legacy deployment configuration, and SQLite runtime tests after equivalent PostgreSQL coverage exists. Review whether an offline import is needed and reconcile counts and IDs before importing. Confirm a clean deploy and restart can use the same Neon data. |
+| MVP-07 | Pending | Configure the Render backend, deploy the Vercel app frontend, and run the full hosted acceptance journey. Keep #8 open until screenshots or recordings and reproducible smoke results are attached to the final PR. Build the landing page after app acceptance. |
+
+Use the next unfinished row to resume. The current branch is `feat/8-hosted-mvp-postgres`. The migration test only targets a disposable loopback database named `designdesk_test`. Review pull request checks before stacking route changes. Production PostgreSQL access comes from the authenticated Neon URL in Render.
 
 ## Service settings
 

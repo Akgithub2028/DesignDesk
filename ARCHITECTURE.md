@@ -10,7 +10,7 @@ The self-hosted package uses one Linux host, one application replica, and a Cadd
 
 ## Decision 2 · Hosted MVP
 
-Use one Render Node backend in Singapore and keep durable customer data in Neon PostgreSQL in the same region. Vercel serves the app frontend and the later marketing page. Validate the frontend routing against the existing server-rendered UI and same-origin auth and SSE contracts before cutover. Local and self-hosted SQLite remain supported.
+Use one Render Node backend in Singapore and keep durable customer data in Neon PostgreSQL in the same region. Vercel serves the app frontend and the later marketing page. Validate the frontend routing against the existing server-rendered UI and same-origin auth and SSE contracts before cutover. Keep the existing SQLite application available while its routes are ported. At cutover, PostgreSQL will be the only database for local and hosted application runtime. An offline import may support an existing SQLite deployment after data inventory.
 
 Use a native asynchronous PostgreSQL driver and transaction boundaries for durable writes and authorization. The first versioned migration serializes startup with a transaction-scoped advisory lock. Startup rejects incompatible migration history. The initial schema supplies core identity and design constraints. The HTTP application still needs the PostgreSQL repository implementation. See the [launch tracker](docs/MVP_LAUNCH_TRACKER.md).
 

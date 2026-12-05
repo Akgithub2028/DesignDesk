@@ -20,7 +20,9 @@ The [MVP tracker](docs/MVP_LAUNCH_TRACKER.md) follows the Neon, Render and Verce
 
 The storage preparation command can probe a disposable PostgreSQL database with `npm run postgres -- probe` after building. It reads `DATABASE_URL` from the environment. The separate `npm run postgres -- migrate` writes the reviewed initial schema and is intended for a fresh test database until the hosted adapter ships. Treat the connection string as a secret and keep it out of Vercel settings and logs.
 
-## Self-hosted production package
+## Legacy self-hosted production package
+
+The SQLite package remains available during the cutover. See [MVP-06](docs/MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks) for retirement and data import gates.
 
 Launch a small, single-instance pilot with one persistent Linux host, Caddy for public HTTPS and SSE, one Node process, and SQLite on local durable storage. Build from a reviewed commit using the pinned Node version and lockfile. Proxy and application logs must omit request URLs and bodies that can carry private design data, share tokens or account proofs. Keep the backend port private. Keep the same origin for the browser, API and events.
 
