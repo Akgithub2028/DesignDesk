@@ -38,6 +38,17 @@ jobs:
         run: |
           npx --no-install playwright-core install --no-shell chromium
           node --test test/extension.browser.mjs
+  android-debug-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Build and verify Android debug APK
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+          bash integrations/android/build-debug.sh
   production-package:
     runs-on: ubuntu-latest
     timeout-minutes: 10

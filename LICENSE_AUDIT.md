@@ -8,6 +8,8 @@ The initial runtime uses Node's standard library with no installed npm productio
 
 The official license and final notice file are release deliverables contingent on completing that review.
 
+The Android client uses Android framework APIs and first-party Java source. Its debug build uses an installed JDK and Android SDK tools. The APK includes app bytecode and resources. The Android SDK, emulator image, and JDK stay in the development environment. Review store distribution terms and release signing before publishing an APK.
+
 ## Initial dependency scan
 
 The current lockfile lists 99 development dependency entries. Declared licenses are MIT, Apache-2.0, BlueOak-1.0.0, BSD-2-Clause, BSD-3-Clause and ISC. Playwright Core is an Apache-2.0 browser-test dependency. The local browser came from the environment. It is outside the application distribution. No dependency in the lockfile declares AGPL or another strong copyleft license. Preserve applicable notices when distributing tools, runtime binaries or artifacts that include them. This is a metadata and source-intake review, with artifact and notice review still open.

@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · M5 Android client
+
+- **MOB-02 #69** adds a native Android debug client for browser-approved read-only or editing sessions, canvas search, frame drawing and revisioned editing, comments, task submission and saved PNG download. Workspace and canvas administration open on the web. Android Keystore encrypts tokens using the instance origin as authenticated data.
+- **Verification** the JDK 21 and Android SDK 35 build produced an APK with a verified debug signature. The API 28 emulator installed and launched it. The Android client displayed a challenge and opened the correct local instance in its browser.
+- **Remaining** continue device coverage, native canvas administration and release packaging under #69. Background delivery remains with MOB-03 #70. The six merged provider issues are closed. GitHub allowed board reads and denied status edits to this integration.
+
 ## 5 December 2026 · M5 provider implementation acceptance
 
 These six issues meet the implementation acceptance criteria with controlled provider responses. Live provider acceptance stays on the M5 umbrella [#6](https://github.com/Akgithub2028/DesignDesk/issues/6) for authorized test accounts and egress.
