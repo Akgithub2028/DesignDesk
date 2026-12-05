@@ -1,5 +1,12 @@
 # Development status
 
+## 5 December 2026 · M5 Android background status
+
+- **MOB-03 #70** adds explicit Android notification opt-in for queued and running tasks. A foreground service watches one task at a time without putting the task brief in the notification. Terminal state, server access loss, local stop and sign-out end monitoring.
+- **Verification** the API 28 emulator kept the foreground notification visible while a task was queued and removed it after the server stopped the task. The native HTTP fixture also passed for duplicate starts, revocation and session logout.
+- **MOB-02 #69** passed an API 28 emulator journey from browser approval through drawing and saving a frame, changing geometry, undoing, posting an anchored comment and reply, and seeing the canvas revocation error. GitHub verified the Android debug package, production package and web suite in PR #149.
+- **Remaining** iOS Live Activities, push delivery and recent Android device acceptance remain open. The API 28 emulator cannot cover Android 13+ notification permission prompts.
+
 ## 5 December 2026 · M5 Android client
 
 - **MOB-02 #69** adds a native Android debug client for browser-approved read-only or editing sessions, canvas search, frame drawing and revisioned editing, comments, task submission and saved PNG download. Workspace and canvas administration open on the web. Android Keystore encrypts tokens using the instance origin as authenticated data.

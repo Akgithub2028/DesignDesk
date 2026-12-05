@@ -2,9 +2,13 @@
     package="com.designdesk.mobile" android:versionCode="1" android:versionName="0.1.0">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:label="DesignDesk" android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <service android:name=".TaskMonitorService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity android:name=".MainActivity" android:exported="true"
             android:configChanges="keyboardHidden|orientation|screenSize">
             <intent-filter>
