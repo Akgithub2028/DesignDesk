@@ -52,8 +52,11 @@ def response(path, fields=None, cookie=None, open_url=urllib.request.urlopen):
 
 
 def ui():
-    shell("uiautomator", "dump", "/sdcard/designdesk-test.xml")
-    return list(ET.fromstring(adb("exec-out", "cat", "/sdcard/designdesk-test.xml")).iter("node"))
+    dump = "/sdcard/designdesk-test.xml"
+    shell("rm", "-f", dump)
+    if dump not in shell("uiautomator", "dump", dump):
+        return []
+    return list(ET.fromstring(adb("exec-out", "cat", dump)).iter("node"))
 
 
 def find(predicate):

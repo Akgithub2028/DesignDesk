@@ -52,9 +52,11 @@ jobs:
           bash integrations/android/build-debug.sh
   android-notification-permission:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
@@ -63,39 +65,23 @@ jobs:
         run: |
           npm ci
           npm run build
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'emulator' 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-33;default;x86_64'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           bash integrations/android/build-debug.sh
-      - name: Exercise the notification permission on Android 13
+      - name: Enable KVM on the hosted runner
         run: |
-          sudo chown "$(id -u)" /dev/kvm
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name designdesk-33 --package 'system-images;android-33;default;x86_64' --force <<< 'no'
-          adb start-server
-          "$ANDROID_HOME/emulator/emulator" @designdesk-33 -no-window -no-metrics -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -cores 2 \
-            >"$RUNNER_TEMP/emulator.log" 2>&1 &
-          emulator_pid=$!
-          trap 'adb emu kill || true' EXIT
-          if ! timeout 300 bash -c '
-            until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do
-              kill -0 "$1" || exit 1
-              sleep 2
-            done' _ "$emulator_pid"; then
-            details="$(tail -15 "$RUNNER_TEMP/emulator.log" | sed -e 's/%/%25/g' -e 's/\r/%0D/g')"
-            details="${details//$'\n'/%0A}"
-            printf '::error title=Android emulator startup::%s\n' "$details"
-            exit 1
-          fi
-          adb shell wm size 560x1000
-          adb shell wm density 140
-          adb shell input keyevent KEYCODE_WAKEUP
-          adb shell wm dismiss-keyguard
-          if ! python3 test/android-notifications.py >"$RUNNER_TEMP/notification-test.log" 2>&1; then
-            details="$(tail -20 "$RUNNER_TEMP/notification-test.log" | sed -e 's/%/%25/g' -e 's/\r/%0D/g')"
-            details="${details//$'\n'/%0A}"
-            printf '::error title=Android notification check::%s\n' "$details"
-            exit 1
-          fi
-          cat "$RUNNER_TEMP/notification-test.log"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-designdesk-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise the notification permission on Android 13
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          emulator-boot-timeout: 420
+          disable-animations: true
+          script: bash test/run-android-notifications.sh
   production-package:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -3,7 +3,7 @@
 ## 5 December 2026 · M5 remaining acceptance
 
 - **MOB-03 #70** adds a repeatable Android 13 emulator check for denial, grant, a single live registration, and retirement after the task stops. The check requires a successful emulator run before closure.
-- **CLI-02 #55** still needs an authenticated desktop update and installer distribution. **WSP-03 #71** still needs Stripe test-mode verification. **AI-06 #72** requires a supported subscription worker contract and authorized enrollment before implementation.
+- **CLI-02 #55** closed when [PR #155](https://github.com/Akgithub2028/DesignDesk/pull/155) merged. Production signing and publishing remain operator tasks. **WSP-03 #71** still needs Stripe test-mode verification. **AI-06 #72** requires a supported subscription worker contract and authorized enrollment before implementation.
 - **M5 #6** retains the outstanding live provider checks. The GitHub issue list confirmed four open feature issues in M5. MOB-01 #68 remains in the backlog. GitHub Projects returned an integration access error, so the issue list and tracker carry the current state.
 
 ## 5 December 2026 · M5 Android mobile scope
