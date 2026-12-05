@@ -858,6 +858,13 @@ const migrations = [
     created_at INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX instance_audit_recent ON instance_audit(created_at DESC, id);`,
+  `ALTER TABLE oidc_identities ADD COLUMN last_signin_at INTEGER;
+  CREATE TABLE instance_settings (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    password_signup INTEGER NOT NULL CHECK(password_signup IN (0, 1)),
+    automatic_oidc INTEGER NOT NULL CHECK(automatic_oidc IN (0, 1)),
+    default_workspace TEXT REFERENCES workspaces(id) ON DELETE SET NULL
+  ) STRICT;`,
 ]
 
 export function writeTransaction<T>(database: DatabaseSync, work: () => T) {

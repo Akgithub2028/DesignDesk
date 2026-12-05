@@ -12,6 +12,12 @@
 - **Verification** `npm run lint`, `npm run build` and `node --test dist/test/admin.test.js` passed. The fixture denies the unverified claimant and unprivileged account, verifies a sandboxed single-canvas preview, blocks writes and token creation in support mode, and checks exit, expiry and audit entries.
 - **Next** ADM-02 #75 will add guarded instance defaults. Test accounts and optional email or OIDC configuration remain operator-controlled.
 
+## 5 December 2026 · M6 instance settings and free-tier checks
+
+- **ADM-02 #75** adds administrator overrides for password signup, verified default-workspace enrollment, and automatic OIDC sign-in. Successful administrator sign-in through the configured issuer is required to enable the redirect. Direct password sign-in remains available at `/signin?manual=1`.
+- **Verification** lint, type checking, build, and all 13 selected foundation, administration, workspace and OIDC tests passed. The fixtures cover role denial, signup toggles and default reset, verified enrollment, support-session denial and the SSO lockout safeguard. Chromium verified the support preview and exit, and exercised signup off and reset through the settings form.
+- **M6 #7** lockfile review found six runtime entries with MIT, MIT-0 or BSD-2-Clause declarations. Both npm audit commands reported zero known advisories. Release artifact notices and licensing sign-off remain open in the [license audit](../LICENSE_AUDIT.md).
+
 ## 5 December 2026 · Free-tier launch MVP
 
 - **MOB-03 #70** passed the [Android 13 emulator check](https://github.com/Akgithub2028/DesignDesk/actions/runs/47489536013/job/145578852087) in PR #154. Denial registered no monitor and posted no notification. Grant registered one monitor and posted an ongoing notification. Stopping the task retired both.

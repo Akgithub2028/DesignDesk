@@ -94,13 +94,17 @@ export function createOidc(database: DatabaseSync, app: Config, now = Date.now, 
             WHERE s.account_id = ? AND s.token_digest = ? AND s.expires_at > ?
           `).get(flow.account_id, flow.session_digest, Date.now())
           if (session?.email !== identity.email || (linked && linked.id !== flow.account_id)) throw unavailable()
-          database.prepare('INSERT INTO oidc_identities VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
+          database.prepare('INSERT INTO oidc_identities (issuer, subject, account_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
             .run(identity.issuer, identity.subject, flow.account_id)
           database.prepare('UPDATE accounts SET email_verified_at = coalesce(email_verified_at, ?) WHERE id = ?')
             .run(now(), flow.account_id)
           applyVerifiedWorkspaceInvites(database, flow.account_id, identity.email)
         } else if (!linked || linked.email !== identity.email) {
           throw unavailable()
+        }
+        if (!flow.account_id) {
+          database.prepare('UPDATE oidc_identities SET last_signin_at = ? WHERE issuer = ? AND subject = ?')
+            .run(now(), identity.issuer, identity.subject)
         }
         const id = flow.account_id ?? String(linked!.id)
         database.exec('COMMIT')

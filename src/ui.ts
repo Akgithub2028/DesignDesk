@@ -1,3 +1,4 @@
+import type { InstancePolicy } from './instance-settings.js'
 import type { AdminOverview } from './instance-admin.js'
 import type { WorkspaceBillingSummary } from './workspace-billing.js'
 import type { frameHistory } from './frame-history.js'
@@ -1028,6 +1029,7 @@ export function instanceAdminPage(actor: string, list: AdminOverview) {
   const results = (page: number) => '/admin?' + escape(new URLSearchParams({ q: list.search, page: String(page) }).toString())
   return shell('Instance administration', actor, `<main id="main" class="gallery">
     <h1>Instance administration</h1>
+    <a href="/admin/settings">Instance settings</a>
     <form method="get" action="/admin">
       <label>Search records<input name="q" maxlength="120" value="${escape(list.search)}"></label>
       <button type="submit">Search</button>
@@ -1067,6 +1069,29 @@ export function instanceAdminPage(actor: string, list: AdminOverview) {
     </section>
     <nav aria-label="Admin records">${list.page > 1 ? `<a href="${results(list.page - 1)}">Previous page</a>` : ''}
       ${list.next ? `<a href="${results(list.page + 1)}">Next page</a>` : ''}</nav>
+  </main>`)
+}
+
+export function instanceSettingsPage(actor: string, policy: InstancePolicy) {
+  return shell('Instance settings', actor, `<main id="main" class="gallery">
+    <h1>Instance settings</h1>
+    <a href="/admin">Instance administration</a>
+    <form method="post" action="/admin/settings">
+      <label>Password signup<select name="passwordSignup">
+        <option value="on"${policy.passwordSignup ? ' selected' : ''}>On</option>
+        <option value="off"${policy.passwordSignup ? '' : ' selected'}>Off</option>
+      </select></label>
+      <label>Automatically open single sign-on<select name="automaticOidc">
+        <option value="on"${policy.automaticOidc ? ' selected' : ''}>On</option>
+        <option value="off"${policy.automaticOidc ? '' : ' selected'}>Off</option>
+      </select></label>
+      <p><a href="/signin?manual=1">Direct password sign-in</a></p>
+      <label>Default workspace ID<input name="defaultWorkspace" value="${escape(policy.defaultWorkspace ?? '')}"
+        maxlength="36"></label>
+      <p>A verified new account joins this workspace as a member. Leave this blank to keep signup independent.</p>
+      <button name="action" value="save">Save instance settings</button>
+    </form>
+    <form method="post" action="/admin/settings"><button name="action" value="reset">Restore defaults</button></form>
   </main>`)
 }
 

@@ -37,7 +37,8 @@ function credentials(fields: Record<string, unknown>) {
   return { email, password }
 }
 
-export function createAccounts(database: DatabaseSync, config: Config, now = Date.now) {
+export function createAccounts(database: DatabaseSync, config: Config, now = Date.now,
+  signupEnabled = () => config.passwordSignup, enrollVerified?: (actor: string) => void) {
   let activeChecks = 0
   const attempts = new Map<string, number>()
   let windowEndsAt = 0
@@ -175,6 +176,7 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
         if (!result.changes) throw expiredVerification()
         database.prepare('UPDATE accounts SET email_verified_at = ? WHERE id = ?').run(verifiedAt, pending.id)
         applyVerifiedWorkspaceInvites(database, pending.id, pending.email)
+        enrollVerified?.(pending.id)
         database.exec('COMMIT')
         return { id: pending.id, next: pending.return_path }
       } catch (error) {
@@ -184,7 +186,7 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
     },
 
     async register(fields: Record<string, unknown>, address: string, verificationNext?: string) {
-      if (!config.passwordSignup) {
+      if (!signupEnabled()) {
         throw new RequestError(403, 'SIGNUP_DISABLED', 'Account creation is disabled.')
       }
       const { email, password } = credentials(fields)
@@ -203,6 +205,7 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
       const account = { id: randomUUID(), email, name }
       database.exec('BEGIN IMMEDIATE')
       try {
+        if (!signupEnabled()) throw new RequestError(403, 'SIGNUP_DISABLED', 'Account creation is disabled.')
         const result = database.prepare(`
           INSERT INTO accounts (id, email, name, salt, password_hash, created_at)
           VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING
