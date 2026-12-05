@@ -11,10 +11,16 @@
 | INT-02 #59 | Signed Linear intake, task handling and reconciled replies implemented in [PR #135](https://github.com/Akgithub2028/DesignDesk/pull/135). Fixture verification covers signed intake, duplicate delivery and safe reply retries. | Approved Linear app, test workspace, signing secret, app-actor credentials and provider access. |
 | AUT-02 #53, INT-03 #60 and INT-04 #61 | Local queue, wait and handoff are merged. Drafts [#138](https://github.com/Akgithub2028/DesignDesk/pull/138) and [#139](https://github.com/Akgithub2028/DesignDesk/pull/139) implement Slack posting and Meta pulls. Both CI jobs passed on each draft. | Review the stacked drafts, add ticket creation, and verify with approved Slack and Meta accounts and egress. |
 | CLI-02 #55 | Browser approval, authorized deep links and one-time static previews are covered by HTTP and CLI fixtures. | Desktop tab shell, native save, updater and signed distribution. |
-| MOB-01–03 #68–70 | Native clients and background delivery remain open. | iOS requires Xcode and an Apple test target. The current Linux instance has Java 21 but no Android SDK tools or emulator. |
+| MOB-01–03 #68–70 | Native task polling supports per-session task monitoring. Native editors and platform delivery remain open. | iOS requires Xcode and an Apple test target. The current Linux instance has Java 21 but no Android SDK tools or emulator. |
 | WSP-03 #71 and AI-06 #72 | Billing and isolated subscription pilots remain open. | Owner authorization for the paid pilot, provider test accounts and verified enrollment and billing terms. |
 
 Read-only connection probes from Cloud returned proxy `403` for OpenAI, Anthropic, Linear, Slack, Meta and Stripe on 5 December. Live acceptance evidence remains pending for the affected provider work.
+
+## 5 December 2026 · Native task monitor
+
+- **MOB-03 #70** adds opt-in native polling for an account's tasks. The server registers one monitor per task and native session, records terminal status even if the task is quickly retried, and retires the registration after delivery or sign-out.
+- **Verification** the native HTTP fixture exercises concurrent starts, a task owned by another requester, terminal status after an immediate retry, manual retirement, revoked canvas access and logout.
+- **Resume** connect the server contract to iOS Live Activities and Android foreground notifications and test them on their platforms. APNs configuration and opt-in delivery remain open.
 
 ## 5 December 2026 · Desktop and editor handoff
 

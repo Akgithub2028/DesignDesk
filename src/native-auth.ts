@@ -42,6 +42,14 @@ export function createNativeAuth(database: DatabaseSync, now = Date.now) {
     `).get(session, now()) as { id: string, email: string, name: string } | undefined
   }
 
+  function session(authorization: string | undefined) {
+    const token = accessToken(authorization)
+    if (!token) return undefined
+    const sessionDigest = digest(token)
+    const account = sessionAccount(sessionDigest)
+    return account ? { account, sessionDigest } : undefined
+  }
+
   return {
     start(address: string) {
       limitRequests(address)
@@ -98,9 +106,9 @@ export function createNativeAuth(database: DatabaseSync, now = Date.now) {
     },
 
     find(authorization: string | undefined) {
-      const token = accessToken(authorization)
-      return token ? sessionAccount(digest(token)) : undefined
+      return session(authorization)?.account
     },
+    session,
 
     grantPreview(authorization: string | undefined, origin: string, canvas: string, frame: string, revision: number) {
       const token = accessToken(authorization)

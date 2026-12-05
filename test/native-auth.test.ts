@@ -13,7 +13,7 @@ import { readConfig } from '../src/config.js'
 import { openDatabase } from '../src/database.js'
 import { createApp } from '../src/server.js'
 
-test('native sign-in, canvas links and editor previews enforce instance, expiry and access', async t => {
+test('native sign-in, canvas links, editor previews and task monitors enforce instance and access', async t => {
   let clock = Date.now()
   async function instance() {
     const database = openDatabase(':memory:')
@@ -169,9 +169,45 @@ test('native sign-in, canvas links and editor previews enforce instance, expiry 
   assert.equal((await ownerPost(canvasPath + '/access', { action: 'revoke', member: account.id })).status, 200)
   assert.equal((await get(deepLink)).status, 404)
   assert.equal((await redeem(revokedGrant)).status, 404)
-  assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'view' })).status, 200)
+  assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'edit' })).status, 200)
   const disconnectGrant = await issueGrant()
+
+  const taskPath = canvasPath + '/design-tasks'
+  const userPost = (path: string, fields: object) => post(origin, path, fields, { origin, cookie: session })
+  const queue = { action: 'queue', page: canvas.pages[0].id, brief: 'Private monitoring fixture', drafts: 1 }
+  const createdTask = await userPost(taskPath, queue)
+  assert.equal(createdTask.status, 201)
+  const { id: task } = await createdTask.json()
+  const listed = '/api/v1/native/canvases/' + canvas.id + '/tasks/'
+  const monitor = listed + task + '/monitor'
+  const watch = (action: string, route = monitor) => post(origin, route, { action }, { authorization })
+  assert.equal((await get(monitor)).status, 404)
+  assert.equal((await fetch(origin + monitor)).status, 401)
+  assert.equal((await get(monitor, otherOrigin)).status, 401)
+  const foreignTask = await ownerPost(taskPath, queue)
+  assert.equal(foreignTask.status, 201)
+  const { id: foreign } = await foreignTask.json()
+  assert.equal((await watch('start', listed + foreign + '/monitor')).status, 404)
+  const starts = await Promise.all([watch('start'), watch('start')])
+  assert.deepEqual(starts.map(reply => reply.status), [200, 200])
+  const summary = await (await get(monitor)).json()
+  assert.deepEqual(summary, { task, state: 'queued', active: true, updatedAt: clock })
+  assert.equal((await userPost(taskPath, { action: 'stop', task })).status, 200)
+  assert.equal((await userPost(taskPath, { action: 'retry', task })).status, 200)
+  assert.deepEqual(await (await get(monitor)).json(), { task, state: 'stopped', active: false, updatedAt: clock })
+  assert.equal((await get(monitor)).status, 404)
+  assert.equal((await watch('start')).status, 200)
+  assert.deepEqual(await (await watch('stop')).json(), { active: false })
+  assert.equal((await get(monitor)).status, 404)
+
+  assert.equal((await watch('start')).status, 200)
+  assert.equal((await ownerPost(canvasPath + '/access', { action: 'revoke', member: account.id })).status, 200)
+  assert.equal((await get(monitor)).status, 404)
+  assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'edit' })).status, 200)
+  assert.equal((await get(monitor)).status, 404)
+  assert.equal((await watch('start')).status, 200)
   assert.equal((await post(origin, '/api/v1/native/logout', {}, { authorization })).status, 200)
   assert.equal((await get('/api/v1/native/session')).status, 401)
   assert.equal((await redeem(disconnectGrant)).status, 422)
+  assert.equal((await get(monitor)).status, 401)
 })
