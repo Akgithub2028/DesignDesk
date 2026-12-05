@@ -1,8 +1,10 @@
 # Development status
 
-## 5 December 2026 · PostgreSQL sharing and comments
+## 5 December 2026 · MVP-04 checkpoint
 
-- **M7 #8 / MVP-04** starts from merged PR #161. It adds transactional save receipts, direct canvas grants, revocable role-bound share links and threaded comments. The PostgreSQL HTTP fixture verifies receipt replay after reopening, payload mismatch rejection, guest denial, a link-only commenter and private comment reads, and direct access surviving link revocation. Live events and presence are in progress.
+- **M7 #8 / COL-01 #12, COL-02 #26, COL-03 #27** pause on `feat/8-mvp-04-collaboration` with PostgreSQL save receipts, direct grants, role-bound share links, pinned threaded comments, canvas state, SSE and editor presence.
+- **Verification** `npm run test:postgres` passed all four fixtures on a disposable PostgreSQL 18 service. The local reverse-proxy fixture verified receipt replay across backend instances, conflicting receipt rejection, guest comment denial, editor presence, recovery of current state after reconnect, and revocation that disconnects the guest while preserving an invited editor’s direct access.
+- **Next** port approval and handoff (COL-05 #30), activity and digest policy (COL-04 #29), operational diagnostics (OPS-03 #74), and frame stream ownership and gallery withdrawal. Public Vercel-to-Render acceptance remains pending. MVP-03 is merged in PR #161.
 
 ## 5 December 2026 · MVP-03 editor persistence ready for review
 

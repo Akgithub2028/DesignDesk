@@ -1,3 +1,4 @@
+import { createServer, request as proxyRequest } from 'node:http'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -243,7 +244,20 @@ test('PostgreSQL HTTP protects browser sessions and private designs across app i
 
   const reopenedPool = createPostgresPool(url)
   t.after(() => reopenedPool.end())
-  root = await listen(reopenedPool, true)
+  const backend = await listen(reopenedPool, true)
+  const proxy = createServer((incoming, outgoing) => {
+    const upstream = proxyRequest(new URL(incoming.url ?? '/', backend), { method: incoming.method, headers: incoming.headers }, response => {
+      outgoing.writeHead(response.statusCode ?? 502, response.headers)
+      response.pipe(outgoing)
+    })
+    upstream.on('error', () => outgoing.destroy())
+    outgoing.on('close', () => upstream.destroy())
+    incoming.pipe(upstream)
+  })
+  proxy.listen(0, '127.0.0.1')
+  await once(proxy, 'listening')
+  t.after(() => new Promise<void>(resolve => proxy.close(() => resolve())))
+  root = 'http://127.0.0.1:' + (proxy.address() as AddressInfo).port
   const replay = await send(framePath, frameRequest, ownerCookie)
   assert.equal(replay.status, 201)
   assert.equal((await replay.json()).frame.id, frame)
@@ -366,9 +380,70 @@ test('PostgreSQL HTTP protects browser sessions and private designs across app i
   assert.equal(entries[0].pin.page, nextPage)
   assert.equal(entries[0].replies[0].body, 'Owner reply')
 
+  async function readStream(path: string, cookie = '') {
+    const response = await fetch(root + path, { headers: { cookie }, signal: AbortSignal.timeout(8000) })
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('content-type') ?? '', /text\/event-stream/)
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    let buffered = ''
+    return {
+      async event(name: string) {
+        while (true) {
+          const end = buffered.indexOf('\n\n')
+          if (end >= 0) {
+            const entry = buffered.slice(0, end)
+            buffered = buffered.slice(end + 2)
+            if (entry.startsWith('event: ' + name + '\n')) return JSON.parse(entry.split('\ndata: ')[1]!)
+          } else {
+            const { done, value } = await reader.read()
+            assert.ok(!done, 'The event stream closed before ' + name + '.')
+            buffered += decoder.decode(value, { stream: true })
+          }
+        }
+      },
+      close: () => reader.cancel(),
+    }
+  }
+
+  const guestStream = await readStream(sharedPath + '/events')
+  const guestSnapshot = await guestStream.event('canvas')
+  assert.equal(guestSnapshot.role, 'view')
+  assert.equal(guestSnapshot.revision, undefined)
+  const memberStream = await readStream(sharedPath + '/events', outsider)
+  assert.equal((await memberStream.event('canvas')).role, 'comment')
+  const directStream = await readStream(canvasPath + '/events?page=' + nextPage, ownerCookie)
+  const initialLive = await directStream.event('canvas')
+  const broadcast = { page: nextPage, x: 10, y: 15, scrollLeft: 0, scrollTop: 0, zoom: 1 }
+  async function presence(cookie: string) {
+    return fetch(root + canvasPath + '/presence', {
+      method: 'POST', headers: { cookie, origin: origin.origin, 'content-type': 'application/json' }, body: JSON.stringify(broadcast),
+    })
+  }
+  assert.equal((await presence(outsider)).status, 404)
+  assert.equal((await fetch(root + canvasPath + '/events', { headers: { cookie: ownerCookie, 'sec-fetch-site': 'cross-site' } })).status, 403)
   const grant = await send(canvasPath + '/access', { action: 'grant', email: otherEmail, role: 'view' }, ownerCookie)
   const member = (await grant.json()).members[0].id
+  assert.equal((await presence(outsider)).status, 403)
+  assert.equal((await send(canvasPath + '/access', { action: 'grant', email: otherEmail, role: 'edit' }, ownerCookie)).status, 200)
+  assert.equal((await presence(outsider)).status, 200)
+  const updated = await directStream.event('canvas')
+  assert.equal(updated.presence[0].id, member)
+  await directStream.close()
+  const frameState = await fetch(root + framePath + '/' + frame, { headers: { cookie: ownerCookie } })
+  const revision = String((await frameState.json()).frame.revision)
+  assert.equal((await send(framePath, { action: 'edit', frame, revision, title: 'After disconnect' }, outsider)).status, 200)
+  const reconnected = await readStream(canvasPath + '/events?page=' + nextPage, ownerCookie)
+  const current = await reconnected.event('canvas')
+  assert.notEqual(current.revision, initialLive.revision)
+  const response = await fetch(root + canvasPath + '/state?page=' + nextPage, { headers: { cookie: ownerCookie } })
+  assert.equal((await response.json()).revision, current.revision)
+  await reconnected.close()
   assert.equal((await send(canvasPath + '/share', { action: 'revoke' }, ownerCookie)).status, 200)
+  assert.equal((await guestStream.event('revoked')).reason, undefined)
+  assert.equal((await memberStream.event('continue')).location, '/canvas/' + canvas.id)
+  await guestStream.close()
+  await memberStream.close()
   assert.equal((await fetch(root + sharedPath)).status, 404)
   assert.equal((await fetch(root + canvasPath, { headers: { cookie: outsider } })).status, 200)
   assert.equal((await send(canvasPath + '/access', { action: 'revoke', member }, ownerCookie)).status, 200)

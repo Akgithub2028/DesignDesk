@@ -24,9 +24,9 @@ const editorRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')'
 
 const designRoute = /^\/api\/v1\/(workspace|canvas)(?:\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}))?$/
 
-export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = false) {
+export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = false, shutdown?: AbortSignal) {
   const auth = createPostgresAuthHttp(pool, origin, inviteSignupEnabled)
-  const collaborate = createPostgresCollaborationHttp(pool, origin, auth)
+  const collaborate = createPostgresCollaborationHttp(pool, origin, auth, shutdown)
   const workspaces = createPostgresWorkspaces(pool)
   const lifecycle = createCanvasLifecycle(pool)
   const canvases = createPostgresCanvases(pool)

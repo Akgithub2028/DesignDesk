@@ -8,6 +8,8 @@ The [M7 hosted MVP tracker](../MVP_LAUNCH_TRACKER.md) adds deployment evidence f
 
 For **MVP-03**, the disposable PostgreSQL HTTP fixture verifies WSP-01 invitation matching and membership revocation, WSP-02 policy writes, CAN-01 private copies and deep-link fallback, CAN-02 page revision conflicts and frame transfer, CAN-03 guide snapping, CAN-04 through CAN-07 editor writes through the shared layer engine, CAN-08 personal reversals, CAN-09 saved revision reads and restore, and IO-01 private ticketed media persistence. Live share-policy enforcement, stream replay and hosted browser acceptance follow in the [MVP tracker](../MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks).
 
+The [MVP-04 PostgreSQL checkpoint](../MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks) covers local portions of AC-COL-01 through AC-COL-03. The fixture passes scoped sharing and comments, save receipt replay, editor presence, current state after reconnect, and link-only revocation through a local reverse proxy. Frame stream ownership and hosted proxy acceptance remain pending.
+
 | Feature | Priority and evidence | Requirements | Journey | Acceptance | Reference evidence |
 |---|---|---|---|---|---|
 | [ACC-01](FEATURE_INVENTORY.md#acc-01-registration-and-sessions) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-01 | AC-ACC-01 | R1, M |

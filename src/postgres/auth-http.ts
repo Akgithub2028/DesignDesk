@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Sql } from 'postgres'
 import { returnPath } from '../auth-return-path.js'
+import { digest } from '../passwords.js'
 import { readBody, redirect, RequestError, send } from '../http.js'
 import { createSessionCookies } from '../session-cookies.js'
 import { authPage } from '../ui.js'
@@ -11,6 +12,10 @@ export function createPostgresAuthHttp(pool: Sql, origin: URL, inviteSignupEnabl
   const cookies = createSessionCookies(origin)
 
   return {
+    sessionDigest(request: IncomingMessage) {
+      const token = cookies.token(request.headers.cookie)
+      return token ? digest(token) : undefined
+    },
     current(request: IncomingMessage) {
       return accounts.find(cookies.token(request.headers.cookie))
     },

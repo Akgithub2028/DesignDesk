@@ -12,6 +12,8 @@ The [M6 release gate](https://github.com/Akgithub2028/DesignDesk/issues/7) recon
 
 The [MVP-03 PostgreSQL persistence review](https://github.com/Akgithub2028/DesignDesk/pull/161) covers the hosted editor and media data paths for WSP-01, WSP-02, CAN-01 through CAN-09 and IO-01. See [MVP-03 verification and follow-on gates](docs/MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks).
 
+The [MVP-04 checkpoint](docs/MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks) records local PostgreSQL HTTP evidence for COL-01 through COL-03, including save replay, live reconnect and link revocation through a loopback reverse proxy. COL-04, COL-05 and OPS-03 remain open for the hosted implementation.
+
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|
 | ACC-01 | [#11](https://github.com/Akgithub2028/DesignDesk/issues/11) | M2 | P0 | Auth, SMTP or identity provider. | Password signup, SMTP proof, expiry/resend, login/logout, domain policy and authorized canvas return. Provider identity remains follow-up work. | AC-ACC-01 password path passed with HTTP, loopback SMTP and Chromium fixtures. Live relay unverified. |

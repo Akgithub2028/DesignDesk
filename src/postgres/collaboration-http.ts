@@ -1,23 +1,66 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Sql } from 'postgres'
 import { json, readBody, redirect, RequestError, send } from '../http.js'
+import { createLiveCanvases } from '../live-canvas.js'
+import { getCanvas } from './canvases.js'
+import { createPostgresLive } from './live.js'
 import { sharedCanvasPage } from '../ui.js'
 import type { createPostgresAuthHttp } from './auth-http.js'
 import { createPostgresComments } from './comments.js'
 import { editorId } from './editor-ids.js'
 import { createPostgresSharing, readSharedCanvas } from './sharing.js'
 
-const directRoute = new RegExp('^/api/v1/canvas/(' + editorId.source.slice(1, -1) + ')/(access|share|comments)$')
-const linkRoute = /^(\/api\/v1)?\/share\/([a-f0-9]{64})(?:\/(comments))?$/
+const directRoute = new RegExp('^/api/v1/canvas/(' + editorId.source.slice(1, -1) + ')/(access|share|comments|presence|events|state)$')
+const directEvents = new RegExp('^/canvas/(' + editorId.source.slice(1, -1) + ')/events$')
+const linkRoute = /^(\/api\/v1)?\/share\/([a-f0-9]{64})(?:\/(comments|events))?$/
 
-export function createPostgresCollaborationHttp(pool: Sql, origin: URL, auth: ReturnType<typeof createPostgresAuthHttp>) {
+export function createPostgresCollaborationHttp(pool: Sql, origin: URL, auth: ReturnType<typeof createPostgresAuthHttp>, shutdown?: AbortSignal) {
   const sharing = createPostgresSharing(pool)
   const comments = createPostgresComments(pool)
+  const live = createPostgresLive(pool)
+  const stream = createLiveCanvases(shutdown)
 
   return async (request: IncomingMessage, response: ServerResponse, url: URL) => {
     const direct = directRoute.exec(url.pathname)
+    const eventCanvas = directEvents.exec(url.pathname)?.[1] ?? (direct?.[2] === 'events' ? direct[1] : undefined)
     const shared = linkRoute.exec(url.pathname)
-    if (!direct && !shared) return false
+    const eventToken = shared?.[3] === 'events' ? shared[2] : undefined
+    if (!direct && !shared && !eventCanvas) return false
+    if (eventCanvas || eventToken) {
+      if (request.method !== 'GET') {
+        response.setHeader('allow', 'GET')
+        throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Use GET to listen for updates.')
+      }
+      if (request.headers['sec-fetch-site'] === 'cross-site' ||
+          (request.headers.origin && request.headers.origin !== origin.origin)) {
+        throw new RequestError(403, 'ORIGIN_DENIED', 'Live canvases require the DesignDesk origin.')
+      }
+      const original = await auth.current(request)
+      if (eventCanvas && !original) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+      const first = eventToken ? await readSharedCanvas(pool, eventToken, original?.id)
+        : await getCanvas(pool, original!.id, eventCanvas!)
+      if (eventToken) response.setHeader('referrer-policy', 'no-referrer')
+      stream(response, async () => {
+        const actor = await auth.current(request)
+        if (original && original.id !== actor?.id) return undefined
+        try {
+          if (eventToken) return await readSharedCanvas(pool, eventToken, actor?.id)
+          if (actor) return await live.snapshot(actor.id, first.id, url.searchParams.get('page'))
+        } catch (error) {
+          if (!(error instanceof RequestError) || error.status !== 404) throw error
+          if (eventToken && actor) {
+            try {
+              await getCanvas(pool, actor.id, first.id)
+              return { location: '/canvas/' + first.id }
+            } catch (fallback) {
+              if (!(fallback instanceof RequestError) || fallback.status !== 404) throw fallback
+            }
+          }
+        }
+        return undefined
+      })
+      return true
+    }
     const method = request.method
     if (method !== 'GET' && method !== 'POST') {
       response.setHeader('allow', 'GET, POST')
@@ -30,13 +73,27 @@ export function createPostgresCollaborationHttp(pool: Sql, origin: URL, auth: Re
     if (!session && (!shared || method === 'POST' || shared[3])) {
       throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
     }
-    const fields = method === 'POST' ? await readBody(request) : undefined
+    if (direct?.[2] === 'state' && method !== 'GET') {
+      response.setHeader('allow', 'GET')
+      throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Use GET to read canvas state.')
+    }
+    if (direct?.[2] === 'presence' && method !== 'POST') {
+      response.setHeader('allow', 'POST')
+      throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Use POST to broadcast presence.')
+    }
+    const fields = method === 'POST' ? await readBody(request, direct?.[2] === 'presence' ? 2048 : 8192) : undefined
     if (fields && (await auth.current(request))?.id !== session?.id) {
       throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
     }
     if (direct) {
       const [, id, operation] = direct
-      if (operation === 'access') json(response, 200, await sharing.access(session!.id, id!, fields))
+      if (operation === 'presence' && fields) {
+        const credentials = auth.sessionDigest(request)
+        if (!credentials) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        json(response, 200, await live.publish(session!, credentials, id!, fields))
+      }
+      else if (operation === 'state') json(response, 200, await live.snapshot(session!.id, id!, url.searchParams.get('page')))
+      else if (operation === 'access') json(response, 200, await sharing.access(session!.id, id!, fields))
       else if (operation === 'share') {
         const result = await sharing.link(session!.id, id!, fields)
         response.setHeader('referrer-policy', 'no-referrer')
