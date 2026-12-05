@@ -275,6 +275,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const nativeLogout = path === '/api/v1/native/logout'
     const previewGrant = path === '/api/v1/native/editor-grants'
     const previewExchange = path === '/api/v1/native/editor-exchange'
+    const nativeMonitor = /^\/api\/v1\/native\/canvases\/([a-f0-9-]{36})\/tasks\/([a-f0-9-]{36})\/monitor$/.exec(path)
 
     if (path === '/api/v1/integrations/linear/webhook' && post) {
       const signature = request.headers['linear-signature']
@@ -430,7 +431,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (path === '/assets/design-tasks.js') return send(response, 200, 'text/javascript', taskStatusScript)
       if (path === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
     } else if (post && request.headers.origin !== config.origin.origin &&
-        !(request.headers.origin === undefined && (nativePublic || nativeLogout || previewGrant || previewExchange))) {
+        !(request.headers.origin === undefined && (nativePublic || nativeLogout || previewGrant || previewExchange || nativeMonitor))) {
       throw new RequestError(403, 'ORIGIN_DENIED', 'This submission must come from the DesignDesk origin.')
     }
 
@@ -492,6 +493,16 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const document = framePreview(frame.source, frame.fill, frame.layer_document, undefined,
         renderMedia(database, grant.canvas, frame.media_document), true)
       return json(response, 200, { canvas: grant.canvas, frame: frame.id, revision: frame.revision, document })
+    }
+
+    if (nativeMonitor && (method === 'GET' || post)) {
+      const action = post ? (await readBody(request)).action : 'status'
+      const native = nativeAuth.session(request.headers.authorization)
+      if (!native) throw new RequestError(401, 'NATIVE_SESSION_REQUIRED', 'Connect your native client to continue.')
+      if (action !== 'start' && action !== 'stop' && !(method === 'GET' && action === 'status')) {
+        throw new RequestError(422, 'INVALID_MONITOR_ACTION', 'Choose whether to start or stop monitoring.')
+      }
+      return json(response, 200, taskQueue.monitor(native.account.id, native.sessionDigest, nativeMonitor[1]!, nativeMonitor[2]!, action))
     }
 
     if ((path === '/api/v1/native/session' && method === 'GET') ||

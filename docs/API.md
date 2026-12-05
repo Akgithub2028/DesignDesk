@@ -62,6 +62,10 @@ The exchanged bearer token lasts one hour and is accepted by the native session,
 - `POST /api/v1/native/editor-grants` takes `{canvas, frame}` and the native bearer token. It returns `{grant, expiresIn}` for one saved frame revision. Pass the grant to the local editor over a protected channel and keep it out of URLs and logs.
 - `POST /api/v1/native/editor-exchange` takes `{grant}` and returns `{canvas, frame, revision, document}`. A grant expires after 60 seconds, is exchanged at most once, and is invalidated by a server restart. The server rechecks the issuing session, canvas access and frame revision. If the revision changed, request a new grant. Display the sanitized document in a sandboxed view with scripting and network access disabled.
 
+### Native task monitor
+
+Use `/api/v1/native/canvases/:canvas/tasks/:task/monitor` with a current native bearer token. Send `POST {action:"start"}` to opt in, `GET` while monitoring, or `POST {action:"stop"}` to retire the monitor. Starting twice in the same session registers the task once. Only the task requester with current canvas access can monitor it. Responses contain the task ID, state, update time and whether the monitor is still active. End the local notification on a terminal result or a 401 or 404 response. A terminal result retires the registration even if the task was retried before the client's next poll. Signing out revokes registrations for that native session.
+
 ### Canvas discovery
 
 `GET /api/v1/canvas` accepts `q` for title search, `ownership` of `all`, `owned` or `shared`, `workspace` of `all`, `personal` or an accessible workspace ID, and `sort` of `recent` or `title`. A removed or inaccessible workspace resets the scope to all authorized results while preserving the search. Browser users can save their sort and grid/list settings in their account.
