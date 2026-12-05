@@ -34,7 +34,7 @@ def wait_for(description, check, timeout=40):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         result = check()
-        if result:
+        if result is not None and result is not False:
             return result
         time.sleep(0.35)
     raise AssertionError(f"Timed out waiting for {description}")
@@ -77,8 +77,9 @@ def press(text):
 
 
 def permission_button(name):
-    resource = "com.android.permissioncontroller:id/permission_" + name + "_button"
-    return lambda node: node.get("resource-id") == resource
+    button = ":id/permission_" + name + "_button"
+    resources = {"com.android.permissioncontroller" + button, "com.google.android.permissioncontroller" + button}
+    return lambda node: node.get("resource-id") in resources
 
 
 def notification_active():
