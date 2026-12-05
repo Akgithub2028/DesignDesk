@@ -18,7 +18,7 @@ The [MVP tracker](docs/MVP_LAUNCH_TRACKER.md) follows the Neon, Render and Verce
 | `DATABASE_URL` | Full authenticated connection string from Neon, entered in Render Environment Variables after password rotation |
 | Pre-deploy command | Leave empty. The hosted adapter must finish migrations before readiness. |
 
-The storage preparation command can probe a disposable PostgreSQL database with `npm run postgres -- probe` after building. It reads `DATABASE_URL` from the environment. The separate `npm run postgres -- migrate` writes the reviewed initial schema and is intended for a fresh test database until the hosted adapter ships. Treat the connection string as a secret and keep it out of Vercel settings and logs.
+The storage preparation command can probe a disposable PostgreSQL database with `npm run postgres -- probe` after building. It reads `DATABASE_URL` from the environment. The separate `npm run postgres -- migrate` writes the reviewed initial schema and is intended for a fresh test database until the hosted adapter ships. The operator command `npm run postgres -- invite recipient@example.test` creates an expiring, one-use pilot code after migrations run. For now, use only disposable test data. The HTTP signup form still needs the PostgreSQL adapter. Treat the connection string and invitation output as secrets and keep them out of logs.
 
 ## Legacy self-hosted production package
 

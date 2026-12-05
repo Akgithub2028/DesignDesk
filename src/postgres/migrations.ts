@@ -119,6 +119,17 @@ const migrations = [
       CREATE INDEX frames_page ON designdesk.frames(canvas_id, page_id);
     `,
   },
+  {
+    name: 'pilot-signup-invitations',
+    sql: `
+      CREATE TABLE designdesk.signup_invitations (
+        email text PRIMARY KEY,
+        token_digest text NOT NULL UNIQUE,
+        expires_at bigint NOT NULL
+      );
+      CREATE INDEX signup_invitations_expiry ON designdesk.signup_invitations(expires_at);
+    `,
+  },
 ]
 
 const reviewed = migrations.map(({ name, sql }) => ({

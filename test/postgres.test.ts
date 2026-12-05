@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { readConfig } from '../src/config.js'
+import { createPostgresAccounts } from '../src/postgres/accounts.js'
 import { createPostgresPool, postgresConfig } from '../src/postgres/connection.js'
 import { migratePostgres } from '../src/postgres/migrations.js'
 
@@ -15,12 +16,16 @@ test('hosted connections retain verified TLS and cannot fall back to SQLite', ()
   assert.throws(() => readConfig({ RENDER: 'true' }), /still requires persistent SQLite/)
 })
 
-test('native PostgreSQL migrations are atomic, maintain tenant relationships and preserve data', async t => {
+function fixture() {
   const url = process.env.DESIGNDESK_TEST_POSTGRES_URL
   const target = postgresConfig(url)
   assert.ok(typeof target.host === 'string' && ['127.0.0.1', '::1', 'localhost'].includes(target.host) && target.database === 'designdesk_test',
     'Use a disposable loopback PostgreSQL database named designdesk_test.')
-  const pool = createPostgresPool(url)
+  return { url, pool: createPostgresPool(url) }
+}
+
+test('native PostgreSQL migrations are atomic, maintain tenant relationships and preserve data', async t => {
+  const { url, pool } = fixture()
   t.after(() => pool.end())
   const schemas = await pool.unsafe("SELECT 1 FROM pg_namespace WHERE nspname = 'designdesk'")
   assert.equal(schemas.length, 0, 'Start with a fresh test database.')
@@ -35,7 +40,7 @@ test('native PostgreSQL migrations are atomic, maintain tenant relationships and
   await pool.unsafe('DROP TABLE designdesk.canvases')
 
   const attempts = await Promise.all([migratePostgres(pool), migratePostgres(pool)])
-  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 1])
+  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 2])
 
   const owner = randomUUID()
   const canvas = randomUUID()
@@ -60,6 +65,70 @@ test('native PostgreSQL migrations are atomic, maintain tenant relationships and
   assert.equal((await migratePostgres(reopened)).applied, 0)
   const result = await reopened.unsafe('SELECT title, source FROM designdesk.frames WHERE canvas_id = $1', [canvas])
   assert.deepEqual([...result], [{ title: 'Frame', source: '<p>Persisted design</p>' }])
+  const [version] = await pool<{ checksum: string }[]>`
+    SELECT checksum FROM designdesk.schema_migrations WHERE version = 1
+  `
+  assert.ok(version)
   await pool.unsafe("UPDATE designdesk.schema_migrations SET checksum = 'changed' WHERE version = 1")
-  await assert.rejects(migratePostgres(reopened), /history differs/)
+  try {
+    await assert.rejects(migratePostgres(reopened), /history differs/)
+  } finally {
+    await pool`UPDATE designdesk.schema_migrations SET checksum = ${version.checksum} WHERE version = 1`
+  }
+})
+
+test('PostgreSQL invitation signup and sessions survive reconnect, reject replay and expire', async t => {
+  const { url, pool } = fixture()
+  t.after(() => pool.end())
+  await migratePostgres(pool)
+  const started = Date.now()
+  let clock = started
+  const accounts = createPostgresAccounts(pool, () => clock)
+  const email = 'invited-user@example.test'
+  const fields = { email, password: 'synthetic fixture passphrase', name: 'Invited user' }
+  const replaced = await accounts.issueInvitation(email)
+  const invitation = await accounts.issueInvitation(email.toUpperCase())
+  const [stored] = await pool`SELECT token_digest FROM designdesk.signup_invitations WHERE email = ${email}`
+  assert.notEqual(stored?.token_digest, invitation)
+  await assert.rejects(accounts.register({ ...fields, invitation: replaced }, 'fixture'), { status: 403 })
+  await assert.rejects(accounts.register({ ...fields, email: 'other@example.test', invitation }, 'fixture'), { status: 403 })
+
+  await pool`ALTER TABLE designdesk.sessions ADD CONSTRAINT fixture_session_failure CHECK (false) NOT VALID`
+  try {
+    await assert.rejects(accounts.register({ ...fields, invitation }, 'fixture'), { code: '23514' })
+    assert.equal((await pool`SELECT id FROM designdesk.accounts WHERE email = ${email}`).length, 0)
+  } finally {
+    await pool`ALTER TABLE designdesk.sessions DROP CONSTRAINT fixture_session_failure`
+  }
+
+  const attempts = await Promise.allSettled([
+    accounts.register({ ...fields, invitation }, 'fixture'),
+    accounts.register({ ...fields, invitation }, 'fixture'),
+  ])
+  assert.deepEqual(attempts.map(item => item.status).sort(), ['fulfilled', 'rejected'])
+  const success = attempts.find(item => item.status === 'fulfilled')
+  assert.ok(success)
+  const { account, token } = success.value
+  const [profile] = await pool`SELECT email_verified_at FROM designdesk.accounts WHERE id = ${account.id}`
+  assert.equal(profile?.email_verified_at, null)
+
+  const otherPool = createPostgresPool(url)
+  t.after(() => otherPool.end())
+  const reopened = createPostgresAccounts(otherPool, () => clock)
+  assert.deepEqual({ ...await reopened.find(token) }, account)
+  await assert.rejects(reopened.issueInvitation(email), { status: 409 })
+  await assert.rejects(reopened.signIn({ ...fields, password: 'incorrect' }, 'fixture'), { status: 401 })
+  const signedIn = await reopened.signIn(fields, 'fixture', token)
+  assert.equal(await reopened.find(token), undefined)
+  assert.ok(await reopened.find(signedIn.token))
+  await reopened.signOut(signedIn.token)
+  assert.equal(await reopened.find(signedIn.token), undefined)
+
+  const expiringEmail = 'expired@example.test'
+  const expiringInvite = await reopened.issueInvitation(expiringEmail)
+  const expiringSession = await reopened.signIn(fields, 'fixture')
+  clock += 48 * 60 * 60_000
+  await assert.rejects(reopened.register({ ...fields, email: expiringEmail, invitation: expiringInvite }, 'fixture'), { status: 403 })
+  clock = started + 7 * 24 * 60 * 60_000
+  assert.equal(await reopened.find(expiringSession.token), undefined)
 })

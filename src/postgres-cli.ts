@@ -1,19 +1,24 @@
+import { createPostgresAccounts } from './postgres/accounts.js'
 import { createPostgresPool } from './postgres/connection.js'
 import { migratePostgres } from './postgres/migrations.js'
 
 async function main() {
-  const command = process.argv.slice(2)
-  if (command.length !== 1 || (command[0] !== 'probe' && command[0] !== 'migrate')) {
-    throw new Error('Use npm run postgres -- probe or npm run postgres -- migrate.')
+  const [command, email, ...extra] = process.argv.slice(2)
+  if (extra.length || (command === 'invite' ? !email : email !== undefined || (command !== 'probe' && command !== 'migrate'))) {
+    console.error('Usage: npm run postgres -- <probe|migrate|invite recipient-email>')
+    process.exitCode = 2
+    return
   }
 
   const pool = createPostgresPool(process.env.DATABASE_URL)
   try {
-    if (command[0] === 'probe') {
+    if (command === 'probe') {
       await pool`SELECT 1`
       console.log(JSON.stringify({ status: 'ok', database: 'postgresql' }))
-    } else {
+    } else if (command === 'migrate') {
       console.log(JSON.stringify({ status: 'ok', ...(await migratePostgres(pool)) }))
+    } else if (email) {
+      console.log(await createPostgresAccounts(pool).issueInvitation(email))
     }
   } finally {
     await pool.end({ timeout: 5 })
