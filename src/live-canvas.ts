@@ -8,9 +8,11 @@ export function designRevision(page: string | undefined, revision: number, frame
   return JSON.stringify([page ?? '', revision, commentsRevision, ...frames.map(frame => [frame.id, frame.revision])])
 }
 
+type LiveState = (Canvas & { revision?: string, presence?: CanvasPresence[] }) | { location: string } | undefined
+
 export function createLiveCanvases(shutdown?: AbortSignal) {
   let connected = 0
-  return (response: ServerResponse, read: () => (Canvas & { revision?: string, presence?: CanvasPresence[] }) | { location: string } | undefined) => {
+  return (response: ServerResponse, read: () => LiveState | Promise<LiveState>) => {
     if (shutdown?.aborted) throw new RequestError(503, 'SHUTTING_DOWN', 'DesignDesk is restarting.')
     if (connected >= 64) throw new RequestError(503, 'LIVE_CAPACITY', 'Live canvas capacity is temporarily full.')
     response.writeHead(200, {
@@ -23,9 +25,11 @@ export function createLiveCanvases(shutdown?: AbortSignal) {
     connected++
     let last = ''
     let ticks = 0
-    function update() {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    async function update() {
       try {
-        const canvas = read()
+        const canvas = await read()
+        if (response.destroyed || response.writableEnded) return
         if (!canvas) {
           response.end('event: revoked\ndata: {}\n\n')
           return
@@ -38,19 +42,18 @@ export function createLiveCanvases(shutdown?: AbortSignal) {
         const payload = snapshot === last ? ': keepalive\n\n' : `event: canvas\ndata: ${snapshot}\n\n`
         last = snapshot
         if (!response.write(payload) || ++ticks >= 600) response.end()
+        else timer = setTimeout(() => void update(), 1000).unref()
       } catch {
         response.end()
       }
     }
-    const timer = setInterval(update, 1000)
-    timer.unref()
     const endStream = () => response.end()
     shutdown?.addEventListener('abort', endStream, { once: true })
     response.once('close', () => {
       shutdown?.removeEventListener('abort', endStream)
-      clearInterval(timer)
+      clearTimeout(timer)
       connected--
     })
-    update()
+    void update()
   }
 }

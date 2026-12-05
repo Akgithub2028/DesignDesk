@@ -4,9 +4,11 @@ Implementation and new-product tests are pending for every row. The reference ev
 
 The [M6 release gate evidence](../../TEST_REPORT.md#m6-release-gate) covers the full regression and production package checks that supplement individual acceptance cases. First-party provenance approval and bundled license files are recorded in the [license audit](../../LICENSE_AUDIT.md).
 
-The [M7 hosted MVP tracker](../MVP_LAUNCH_TRACKER.md) adds deployment evidence for OPS-01, ACC-01, COL-02 and IO-07. The PostgreSQL fixtures verify the storage foundation and the invite-only HTTP identity handler for ACC-01. The corresponding hosted user journeys still require acceptance.
+The [M7 hosted MVP tracker](../MVP_LAUNCH_TRACKER.md) records local PostgreSQL evidence for OPS-01, ACC-01, and COL-02. MVP-06 verifies migration before startup, PostgreSQL readiness, default-closed registration, retention of a saved canvas and its session across process restart, and graceful closure of a live stream. Public Render and Neon acceptance remains pending. IO-07 PNG/PDF export is deferred for the first release.
 
 For **MVP-03**, the disposable PostgreSQL HTTP fixture verifies WSP-01 invitation matching and membership revocation, WSP-02 policy writes, CAN-01 private copies and deep-link fallback, CAN-02 page revision conflicts and frame transfer, CAN-03 guide snapping, CAN-04 through CAN-07 editor writes through the shared layer engine, CAN-08 personal reversals, CAN-09 saved revision reads and restore, and IO-01 private ticketed media persistence. Live share-policy enforcement, stream replay and hosted browser acceptance follow in the [MVP tracker](../MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks).
+
+The [MVP-04 PostgreSQL verification](../MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks) records local evidence for AC-COL-01 through AC-COL-06, AC-CAN-09, AC-WSP-02 and AC-OPS-03. The loopback reverse proxy covers scoped sharing and comments, save replay, editor presence, reconnect and link-only revocation. PostgreSQL also verifies revision-bound review and handoff, stream ownership and checkpoint replay, eligibility and grouping for comment digests, gallery withdrawal, and independent diagnostics for storage and renderer health. Public proxy acceptance and live delivery remain pending.
 
 | Feature | Priority and evidence | Requirements | Journey | Acceptance | Reference evidence |
 |---|---|---|---|---|---|

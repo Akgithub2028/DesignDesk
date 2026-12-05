@@ -11,6 +11,13 @@ function bounded(input: unknown, min: number, max: number) {
   return input
 }
 
+export function readCanvasPresence(actor: { id: string, name: string }, page: string, fields: Record<string, unknown>): CanvasPresence {
+  return { id: actor.id, name: actor.name, page,
+    x: bounded(fields.x, -16_384, 32_768), y: bounded(fields.y, -16_384, 32_768),
+    scrollLeft: bounded(fields.scrollLeft, 0, 131_072), scrollTop: bounded(fields.scrollTop, 0, 131_072),
+    zoom: bounded(fields.zoom, 0.1, 4) }
+}
+
 export function createPresence() {
   const entries = new Map<string, { canvas: string, display: CanvasPresence, expires: number, allowed: () => boolean }>()
   function prune() {
@@ -22,10 +29,7 @@ export function createPresence() {
       prune()
       const key = canvas + ':' + actor.id
       if (entries.size >= 256 && !entries.has(key)) throw new RequestError(503, 'PRESENCE_CAPACITY', 'Presence capacity is temporarily full.')
-      const display = { id: actor.id, name: actor.name, page,
-        x: bounded(fields.x, -16_384, 32_768), y: bounded(fields.y, -16_384, 32_768),
-        scrollLeft: bounded(fields.scrollLeft, 0, 131_072), scrollTop: bounded(fields.scrollTop, 0, 131_072),
-        zoom: bounded(fields.zoom, 0.1, 4) }
+      const display = readCanvasPresence(actor, page, fields)
       entries.set(key, { canvas, display, expires: Date.now() + 12_000, allowed })
     },
     visible(canvas: string, forActor: string) {

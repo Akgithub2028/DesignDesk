@@ -207,6 +207,103 @@ const migrations = [
       CREATE INDEX page_guides_page ON designdesk.page_guides(canvas_id, page_id);
     `,
   },
+  {
+    name: 'canvas-collaboration',
+    sql: `
+      CREATE TABLE designdesk.canvas_save_receipts (
+        sequence bigint GENERATED ALWAYS AS IDENTITY,
+        canvas_id uuid NOT NULL REFERENCES designdesk.canvases(id) ON DELETE CASCADE,
+        author_id uuid NOT NULL REFERENCES designdesk.accounts(id) ON DELETE CASCADE,
+        request_id uuid NOT NULL,
+        fingerprint text NOT NULL,
+        response_json jsonb NOT NULL,
+        committed_at bigint NOT NULL,
+        PRIMARY KEY (canvas_id, author_id, request_id)
+      );
+      CREATE INDEX canvas_save_receipts_recent ON designdesk.canvas_save_receipts(canvas_id, sequence DESC);
+      CREATE TABLE designdesk.canvas_share_links (
+        canvas_id uuid PRIMARY KEY REFERENCES designdesk.canvases(id) ON DELETE CASCADE,
+        token_digest text NOT NULL UNIQUE,
+        role text NOT NULL CHECK (role IN ('view', 'comment', 'edit'))
+      );
+      CREATE TABLE designdesk.canvas_comments (
+        id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        canvas_id uuid NOT NULL REFERENCES designdesk.canvases(id) ON DELETE CASCADE,
+        author_id uuid REFERENCES designdesk.accounts(id) ON DELETE SET NULL,
+        body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 2000),
+        parent_id integer,
+        page_id uuid,
+        frame_id uuid,
+        layer_id uuid,
+        mention_id uuid REFERENCES designdesk.accounts(id) ON DELETE SET NULL,
+        created_at bigint NOT NULL,
+        resolved boolean NOT NULL DEFAULT false,
+        anchor_x double precision,
+        anchor_y double precision,
+        UNIQUE (canvas_id, id),
+        FOREIGN KEY (canvas_id, parent_id) REFERENCES designdesk.canvas_comments(canvas_id, id) ON DELETE CASCADE
+      );
+      CREATE INDEX canvas_comments_recent ON designdesk.canvas_comments(canvas_id, parent_id, id DESC);
+    `,
+  },
+  {
+    name: 'live-canvas-presence',
+    sql: `
+      CREATE TABLE designdesk.canvas_presence (
+        canvas_id uuid NOT NULL REFERENCES designdesk.canvases(id) ON DELETE CASCADE,
+        account_id uuid NOT NULL REFERENCES designdesk.accounts(id) ON DELETE CASCADE,
+        session_digest text NOT NULL REFERENCES designdesk.sessions(token_digest) ON DELETE CASCADE,
+        page_id uuid NOT NULL,
+        display jsonb NOT NULL,
+        expires_at bigint NOT NULL,
+        PRIMARY KEY (canvas_id, account_id),
+        FOREIGN KEY (canvas_id, page_id) REFERENCES designdesk.pages(canvas_id, id) ON DELETE CASCADE
+      );
+      CREATE INDEX canvas_presence_expiration ON designdesk.canvas_presence(expires_at);
+    `,
+  },
+  {
+    name: 'revision-bound-frame-streams',
+    sql: `
+      ALTER TABLE designdesk.frame_versions ADD COLUMN stream_offsets jsonb NOT NULL DEFAULT '[]';
+      CREATE TABLE designdesk.frame_streams (
+        frame_id uuid PRIMARY KEY REFERENCES designdesk.frames(id) ON DELETE CASCADE,
+        id uuid NOT NULL UNIQUE,
+        author_id uuid NOT NULL REFERENCES designdesk.accounts(id) ON DELETE CASCADE,
+        revision integer NOT NULL,
+        source text NOT NULL DEFAULT '',
+        offsets jsonb NOT NULL DEFAULT '[]',
+        expires_at bigint NOT NULL
+      );
+      CREATE INDEX frame_streams_expiration ON designdesk.frame_streams(expires_at);
+    `,
+  },
+  {
+    name: 'canvas-comment-digests',
+    sql: `
+      ALTER TABLE designdesk.accounts ADD COLUMN comment_digest boolean NOT NULL DEFAULT false;
+      CREATE TABLE designdesk.comment_notifications (
+        canvas_id uuid NOT NULL,
+        account_id uuid NOT NULL REFERENCES designdesk.accounts(id) ON DELETE CASCADE,
+        comment_id integer NOT NULL,
+        due_at bigint NOT NULL,
+        PRIMARY KEY (canvas_id, account_id, comment_id),
+        FOREIGN KEY (canvas_id, comment_id) REFERENCES designdesk.canvas_comments(canvas_id, id) ON DELETE CASCADE
+      );
+      CREATE INDEX comment_notifications_due ON designdesk.comment_notifications(due_at);
+      CREATE INDEX comment_notifications_account ON designdesk.comment_notifications(account_id);
+    `,
+  },
+  {
+    name: 'revocable-canvas-gallery',
+    sql: `
+      CREATE TABLE designdesk.gallery_listings (
+        canvas_id uuid PRIMARY KEY REFERENCES designdesk.canvases(id) ON DELETE CASCADE,
+        published_at bigint NOT NULL,
+        include_content boolean NOT NULL DEFAULT false
+      );
+    `,
+  },
 ]
 
 const reviewed = migrations.map(({ name, sql }) => ({

@@ -1,30 +1,34 @@
 # Deployment
 
-For local development, use the Node version in `.nvmrc`, install with `npm ci`, build with `npm run build`, and start with `npm start`. Use `.env.example` to configure optional local overrides. Local defaults use loopback. The liveness endpoint is `/health/live`. Readiness at `/health/ready` probes the write transaction and returns 503 if storage cannot be used. Startup migrations run before listening.
+## PostgreSQL startup
 
-Production configuration requires a canonical HTTPS `APP_ORIGIN`, a persistent database path and TLS termination in a trusted proxy. Keep SQLite off ephemeral filesystems and use a single service instance. Use the backup and restore procedure below before migrating. A rollback after schema changes needs a compatible binary or a verified snapshot. Production traffic gates remain unverified.
+Use the Node version in `.nvmrc`. Run `npm ci`, copy `.env.example` to `.env`, and set `DATABASE_URL` to a dedicated local PostgreSQL database. Build with `npm run build` and launch with `npm start`. The server verifies and applies the reviewed migrations in a transaction before opening the port. It refuses startup if the database is unreachable, its migration history differs, or it cannot accept writes. `/health/live` checks the process and `/health/ready` checks PostgreSQL write access.
+
+Run `npm run postgres -- probe` to check a connection, or `npm run postgres -- migrate` to apply the same migrations explicitly. `npm run postgres -- invite recipient@example.test` issues an expiring, one-use pilot code after migration. Keep invitation output and database connection strings out of logs.
 
 ## Hosted MVP in preparation
 
-The [MVP tracker](docs/MVP_LAUNCH_TRACKER.md) follows the Neon, Render and Vercel deployment. The web application currently requires SQLite and refuses startup on Render or with `DATABASE_URL`. Wait for the hosted web adapter and review before deploying.
+The [MVP tracker](docs/MVP_LAUNCH_TRACKER.md) specifies one Render service with Neon PostgreSQL. The browser app will use the same origin when it is ready. Review the startup change and verify the intended Neon database and Render service before opening signup.
 
 | Render field | Planned value |
 | --- | --- |
-| Runtime and branch | Node, reviewed commit on `main`, repository root |
-| Instance and region | Free, Singapore |
-| Build and start | `npm ci --include=dev && npm run build` and `npm start` |
+| Runtime and branch | Node pinned by `.nvmrc`, reviewed commit on `main`, repository root |
+| Instance and region | Free, Singapore, subject to current availability |
+| Build and start | `npm ci --include=dev && npm run build` and `node dist/src/index.js` |
+| Production mode | `NODE_ENV=production` |
 | Bind address and port | `HOST=0.0.0.0`, using Render’s supplied `PORT` |
-| Public origin | `APP_ORIGIN` set to the verified Vercel app origin |
+| Public origin | `APP_ORIGIN` set to the service's canonical HTTPS origin |
 | Health check | `/health/ready` |
 | Auto-deploy | Off until hosted acceptance passes |
-| `DATABASE_URL` | Full authenticated connection string from Neon, entered in Render Environment Variables after password rotation |
-| Pre-deploy command | Leave empty. The hosted adapter must finish migrations before readiness. |
+| `DATABASE_URL` | Direct Neon URL from the intended project, branch and database. Store it only in Render's protected environment settings. Keep verified TLS and use channel binding when Neon requires it. |
+| Pre-deploy command | Leave empty. Startup applies migrations before listening. |
+| `INVITE_SIGNUP_ENABLED` | Omit or set to `false`. Enable invite-only signup temporarily for an approved pilot. |
 
-The storage preparation command can probe a disposable PostgreSQL database with `npm run postgres -- probe` after building. It reads `DATABASE_URL` from the environment. The separate `npm run postgres -- migrate` writes the reviewed initial schema and is intended for a fresh test database until the hosted adapter ships. The operator command `npm run postgres -- invite recipient@example.test` creates an expiring, one-use pilot code after migrations run. For now, use only disposable test data. The PostgreSQL signup handler has loopback HTTP coverage and still needs to be wired into the hosted server at cutover. Treat the connection string and invitation output as secrets and keep them out of logs.
+Uploaded media uses the existing PostgreSQL byte limits. The first hosted release requires no separate bucket. New installations start with an empty PostgreSQL database. Existing SQLite data stays in its original database. If operators identify data that needs migration, plan an explicit offline import with backups, ID and count reconciliation, and a rollback plan before switching traffic.
 
 ## Legacy self-hosted production package
 
-The SQLite package remains available during the cutover. See [MVP-06](docs/MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks) for retirement and data import gates.
+The legacy Compose package explicitly starts the SQLite compatibility app. See [MVP-06](docs/MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks) for retirement and data import gates.
 
 Launch a small, single-instance pilot with one persistent Linux host, Caddy for public HTTPS and SSE, one Node process, and SQLite on local durable storage. Build from a reviewed commit using the pinned Node version and lockfile. Proxy and application logs must omit request URLs and bodies that can carry private design data, share tokens or account proofs. Keep the backend port private. Keep the same origin for the browser, API and events.
 

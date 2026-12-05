@@ -1,5 +1,29 @@
 # Development status
 
+## 5 December 2026 · Public DesignDesk homepage
+
+- **M7 #8 / MVP-07** the same Render app now serves a public DesignDesk homepage at `/`. It shows an illustrated workspace preview and introduces canvases, pages, version history and review without a sign-in prompt. The workspace illustration is an original sample project with generated photography. The interactive browser editor and hosted account acceptance remain pending.
+- **Verification** `npm run lint`, `npm run typecheck`, `npm run build`, and `npm test` passed locally, including the public HTML, stylesheet and image checks and private API authentication. Chromium verified homepage navigation, asset loading and responsive layout at 320, 390 and 1440 pixels. The existing Render service returned HTTP 200 and writable storage before the homepage update.
+
+## 5 December 2026 · MVP-06 PostgreSQL startup locally verified
+
+- **M7 #8 / OPS-01 #10, ACC-01 #11, COL-02 #26** normal start, development and the production image now use PostgreSQL. The process checks migrations and storage before listening. Invite-only registration defaults to closed, and shutdown drains HTTP and closes live streams and the PostgreSQL pool. SQLite starts only through its explicit compatibility command and remains available for regression coverage. The initial hosted database starts empty. Any legacy import requires operator identification and approval.
+- **Verification** `npm run lint`, `npm run typecheck`, `npm test` (5 PostgreSQL tests on fresh loopback PostgreSQL 18), `npm run test:legacy` (50 tests), and `CHROMIUM_PATH=/usr/bin/chromium npm run test:browser` (19 tests) passed. The process fixture verifies saved canvas and session persistence across restart and startup refusal when migration history differs. The production image started with verified TLS and required channel binding against a disposable PostgreSQL 18 service, reported writable readiness, applied all ten migrations on first boot and zero on restart, and kept registration closed. A process with an untrusted database certificate failed before listening.
+- **Next** Review the startup branch, configure the intended Neon database in Render's protected `DATABASE_URL`, and verify the single Render backend over HTTPS before building the same-origin browser frontend. Live Neon and Render are pending. MVP-05 PNG/PDF export and the landing page are deferred. GitHub Projects access was denied to the integration.
+
+## 5 December 2026 · MVP-04 PostgreSQL collaboration ready for review
+
+- **M7 #8 / COL-05 #30, COL-02 #26, CAN-09 #28** resume from `7991b30`. Batch review checks the exact saved revision and rolls back if any target is stale. Handoff serves the approved snapshot. Metadata moves preserve approval, content changes invalidate it, and active frame streams block review and competing writes. Stream completion can replay its acknowledgment and saved checkpoints.
+- **COL-04 #29, COL-06 #38, WSP-02 #16, OPS-03 #74** add scoped activity, opt-in comment digests, gallery withdrawal, independent storage readiness and operator-only diagnostics. The fixture covers digest grouping, concurrent claim, read and opt-out suppression, revocation and controlled delivery. It verifies title-only gallery listings, independent copies, and withdrawal that stays effective after workspace policy is re-enabled. Renderer degradation leaves writes available. Deferred administration and automation routes remain gated.
+- **Verification** `npm run lint`, `npm run typecheck`, `npm test` (50 tests), `CHROMIUM_PATH=/usr/bin/chromium npm run test:browser` (19 tests), and `npm run test:postgres` (four fixtures on a fresh loopback PostgreSQL 18 container using the CI image) passed. The PostgreSQL fixture retains sharing, comments, save replay, editor presence, reconnect and link revocation through a loopback reverse proxy. The Node-suite rerun used the fixture clock for the renderer heartbeat timestamp.
+- **Next** Review `feat/8-mvp-04-collaboration`, then start MVP-05 revision-bound PNG and PDF export. Production startup stays gated until MVP-06. Public Vercel-to-Render proxy verification remains MVP-07. A live SMTP relay and deployed renderer remain unverified. GitHub Projects access was denied to the integration.
+
+## 5 December 2026 · MVP-04 checkpoint
+
+- **M7 #8 / COL-01 #12, COL-02 #26, COL-03 #27** pause on `feat/8-mvp-04-collaboration` with PostgreSQL save receipts, direct grants, role-bound share links, pinned threaded comments, canvas state, SSE and editor presence.
+- **Verification** `npm run test:postgres` passed all four fixtures on a disposable PostgreSQL 18 service. The local reverse-proxy fixture verified receipt replay across backend instances, conflicting receipt rejection, guest comment denial, editor presence, recovery of current state after reconnect, and revocation that disconnects the guest while preserving an invited editor’s direct access.
+- **Next** port approval and handoff (COL-05 #30), activity and digest policy (COL-04 #29), operational diagnostics (OPS-03 #74), and frame stream ownership and gallery withdrawal. Public Vercel-to-Render acceptance remains pending. MVP-03 is merged in PR #161.
+
 ## 5 December 2026 · MVP-03 editor persistence ready for review
 
 - **M7 #8 / MVP-03** completes the PostgreSQL persistence slice for WSP-01 #15, WSP-02 #16, CAN-01 through CAN-09, and IO-01 #46. The PostgreSQL HTTP fixture verifies workspace invite matching and role revocation, concurrent page conflicts, stale frame rejection, guide snapping and undo, layer enclosure reversal, page archive and frame transfer reversal, historical frame reads and restore, and independent canvas and asset copies. It also verifies that a matching upload ticket succeeds only once and that private downloads remain scoped.

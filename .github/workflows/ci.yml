@@ -18,7 +18,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      - run: npm run test:legacy
       - run: python3 test/desktop-release.py
       - name: Run browser tests
         run: |
@@ -65,7 +65,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run test:postgres
+      - run: npm test
         env:
           DESIGNDESK_TEST_POSTGRES_URL: postgresql://fixture:fixture-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/designdesk_test?sslmode=disable
   android-debug-package:

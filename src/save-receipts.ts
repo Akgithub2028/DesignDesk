@@ -2,15 +2,22 @@ import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { RequestError } from './http.js'
 
-export function withSaveReceipt<T>(database: DatabaseSync, canvas: string, actor: string, scope: 'page' | 'frame',
-  fields: Record<string, unknown>, mutate: () => T): T {
+export function saveReceipt(scope: 'page' | 'frame', fields: Record<string, unknown>) {
   const id = fields.requestId
-  if (id === undefined) return mutate()
+  if (id === undefined) return undefined
   if (typeof id !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)) {
     throw new RequestError(422, 'INVALID_SAVE_ID', 'Choose a valid save request ID.')
   }
   const ordered = Object.keys(fields).filter(key => key !== 'requestId').sort().map(key => [key, fields[key]])
   const fingerprint = createHash('sha256').update(JSON.stringify([scope, ordered])).digest('hex')
+  return { id, fingerprint }
+}
+
+export function withSaveReceipt<T>(database: DatabaseSync, canvas: string, actor: string, scope: 'page' | 'frame',
+  fields: Record<string, unknown>, mutate: () => T): T {
+  const receipt = saveReceipt(scope, fields)
+  if (!receipt) return mutate()
+  const { id, fingerprint } = receipt
   const cutoff = Date.now() - 60 * 60 * 1000
   const recorded = database.prepare(`
     SELECT fingerprint, response_json FROM canvas_save_receipts

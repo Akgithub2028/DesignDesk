@@ -8,11 +8,11 @@ const commonHeaders = {
   'x-frame-options': 'DENY',
 }
 
-export function send(response: ServerResponse, status: number, type: string, body: string,
+export function send(response: ServerResponse, status: number, type: string, body: string | Uint8Array,
   referrerPolicy = commonHeaders['referrer-policy'], options?: { inlineImages: boolean }) {
   const csp = commonHeaders['content-security-policy']
   response.writeHead(status, { ...commonHeaders, 'content-security-policy': options?.inlineImages ? csp.replace("img-src 'self'", "img-src 'self' data:") : csp,
-    'referrer-policy': referrerPolicy, 'content-type': `${type}; charset=utf-8` })
+    'referrer-policy': referrerPolicy, 'content-type': typeof body === 'string' ? `${type}; charset=utf-8` : type })
   response.end(body)
 }
 

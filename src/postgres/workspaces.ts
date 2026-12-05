@@ -118,6 +118,12 @@ export function createPostgresWorkspaces(pool: Sql) {
         await manager(sql, actor, id, true)
         await sql`UPDATE designdesk.workspaces SET allow_links = ${allowLinks === true || allowLinks === 'on'},
           library_publishers = ${libraryPublishers} WHERE id = ${id}`
+        if (allowLinks === false || allowLinks === 'off') {
+          await sql`DELETE FROM designdesk.canvas_share_links WHERE canvas_id IN (
+            SELECT id FROM designdesk.canvases WHERE workspace_id = ${id})`
+          await sql`DELETE FROM designdesk.gallery_listings WHERE canvas_id IN (
+            SELECT id FROM designdesk.canvases WHERE workspace_id = ${id})`
+        }
         return manager(sql, actor, id)
       })
     },

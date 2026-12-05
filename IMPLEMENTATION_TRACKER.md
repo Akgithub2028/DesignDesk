@@ -6,11 +6,13 @@ Each row records the current implementation and independent verification for its
 
 The [provider acceptance record](docs/STATUS.md#5-december-2026--m5-provider-implementation-acceptance) retains the live verification gates. The [M5 milestone](https://github.com/Akgithub2028/DesignDesk/milestone/6) has the current issue counts.
 
-The [hosted MVP tracker](docs/MVP_LAUNCH_TRACKER.md) tracks [M7 #8](https://github.com/Akgithub2028/DesignDesk/issues/8) across Neon storage, the Render backend, the Vercel frontend and required PNG and PDF exports. The first PostgreSQL migration and connection probe passed a disposable PostgreSQL 18 test. The web adapter and hosted acceptance remain pending. The separate Compose target passed local HTTPS, SQLite restart, backup and restore checks.
+The [hosted MVP tracker](docs/MVP_LAUNCH_TRACKER.md) tracks [M7 #8](https://github.com/Akgithub2028/DesignDesk/issues/8). MVP-06 switches normal startup to PostgreSQL and verifies migrations, readiness, and durable reopening across process restarts. The hosted sequence is one Neon-backed Render service, then a browser app served from the same origin. PNG and PDF exports are deferred.
 
 The [M6 release gate](https://github.com/Akgithub2028/DesignDesk/issues/7) reconciles OPS-03, ADM-01 and ADM-02 and records independent regression and packaging evidence in [TEST_REPORT.md](TEST_REPORT.md). The [license audit](LICENSE_AUDIT.md) records owner approval of first-party Apache-2.0 and the reviewed runtime notice inventory. M7 retains public deployment and any upstream binary redistribution review.
 
 The [MVP-03 PostgreSQL persistence review](https://github.com/Akgithub2028/DesignDesk/pull/161) covers the hosted editor and media data paths for WSP-01, WSP-02, CAN-01 through CAN-09 and IO-01. See [MVP-03 verification and follow-on gates](docs/MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks).
+
+The [MVP-04 verification](docs/MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks) records local PostgreSQL evidence for COL-01 through COL-06, CAN-09, WSP-02 and OPS-03. The fixture covers reverse-proxy reconnect and revocation, stream ownership and replay, revision-bound review and handoff, digest policy, gallery withdrawal and independent diagnostics. Public proxy acceptance remains MVP-07.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|

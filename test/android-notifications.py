@@ -158,7 +158,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="designdesk-android-") as temp:
         database = Path(temp) / "fixture.sqlite"
         with subprocess.Popen(
-            ["node", "dist/src/index.js"], cwd=ROOT,
+            ["node", "dist/src/legacy-index.js"], cwd=ROOT,
             env={**os.environ, "NODE_ENV": "test", "HOST": "127.0.0.1", "PORT": "3390",
                  "APP_ORIGIN": ORIGIN, "DATABASE_PATH": str(database)},
         ) as server:

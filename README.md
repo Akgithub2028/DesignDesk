@@ -4,7 +4,7 @@ A collaborative workspace for designing and reviewing editable screens, under in
 
 ## Run locally
 
-Use the Node version in `.nvmrc`.
+Use the Node version in `.nvmrc` and a dedicated local PostgreSQL database. Copy `.env.example` to `.env` and set `DATABASE_URL` to that database before starting.
 
 ```sh
 npm ci
@@ -12,19 +12,18 @@ npm run build
 npm start
 ```
 
-Open localhost on port 3000. Local defaults keep the SQLite file under `data/`. Copy `.env.example` to `.env` to set a different origin, data path or signup policy. With SMTP configured, new accounts must verify their email. Verified accounts can request a password reset from sign-in. Local development can run without a relay.
+The server applies migrations before listening. Check `/health/ready` on port 3000. Local defaults bind to loopback. Registration is closed until you set `INVITE_SIGNUP_ENABLED=true`. Then `npm run postgres -- invite recipient@example.test` issues a one-time code. Use `npm run dev` to restart on changes to the built server.
 
 ```sh
 npm run lint
 npm run typecheck
+# Set DESIGNDESK_TEST_POSTGRES_URL to a fresh loopback database named designdesk_test.
 npm test
-npx playwright-core install chromium
-npm run test:browser
 ```
 
-With a compatible system Chromium, set `CHROMIUM_PATH` for the browser check.
+The legacy SQLite app and tests remain available for routes awaiting PostgreSQL coverage. Use `npm run start:legacy` with `.env.legacy.example` copied to `.env.legacy`. Run `npm run test:legacy` and `CHROMIUM_PATH=/path/to/chromium npm run test:browser` for its regressions.
 
-The [MVP launch tracker](docs/MVP_LAUNCH_TRACKER.md) tracks the hosted Render, Neon and Vercel cutover. The [deployment guide](DEPLOYMENT.md) also covers the existing single-host HTTPS package. Hosted design tasks can use an explicitly selected bring-your-own-key provider account when configured. Manual editing and local workers are available independently.
+The [MVP launch tracker](docs/MVP_LAUNCH_TRACKER.md) and [deployment guide](DEPLOYMENT.md) cover Neon, Render, the same-origin browser app, and the hosted verification gates.
 
 See [client integrations](integrations/README.md) to install browser tab capture or connect an MCP client over HTTP or stdio.
 
