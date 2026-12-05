@@ -5,8 +5,9 @@ import { canComment, mayResolve, threadId } from '../comments.js'
 import { RequestError } from '../http.js'
 import { frameLayers, layerSelectionBounds, locateLayer } from '../layers.js'
 import { getCanvas, lockCanvas } from './canvases.js'
+import type { createPostgresNotifications } from './notifications.js'
 import { isEditorId } from './editor-ids.js'
-import { lockSharedCanvas, readSharedCanvas } from './sharing.js'
+import { lockSharedCanvas } from './sharing.js'
 
 type Target = { page: string | null, frame: string | null, layer: string | null, x: number | null, y: number | null }
 type AnchorRow = { live_page: string | null, layers: string | null, frame_hidden: boolean | null, frame_x: number | null, frame_y: number | null }
@@ -135,11 +136,12 @@ async function insertComment(sql: TransactionSql, canvas: Canvas, actor: string,
   return inserted!.id
 }
 
-export function createPostgresComments(pool: Sql) {
+export function createPostgresComments(pool: Sql, notifications: ReturnType<typeof createPostgresNotifications>) {
   return {
     list(actor: string, target: Discussion) {
-      return pool.begin('isolation level repeatable read read only', async sql => {
-        const canvas = 'token' in target ? await readSharedCanvas(sql, target.token, actor) : await getCanvas(sql, actor, target.canvas)
+      return pool.begin(async sql => {
+        const canvas = 'token' in target ? await lockSharedCanvas(sql, target.token, actor) : await lockCanvas(sql, actor, target.canvas)
+        await notifications.seen(sql, actor, canvas.id)
         return readThreadList(sql, canvas, actor)
       })
     },
@@ -163,6 +165,7 @@ export function createPostgresComments(pool: Sql) {
         } else {
           if (root?.resolved) throw new RequestError(409, 'THREAD_RESOLVED', 'Reopen this thread before replying.')
           id = await insertComment(sql, canvas, actor, parent, fields)
+          await notifications.enqueue(sql, canvas.id, actor, id)
         }
         await sql`UPDATE designdesk.canvases SET comments_revision = comments_revision + 1 WHERE id = ${canvas.id}`
         return { id, root: parent ?? id }

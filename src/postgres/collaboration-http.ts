@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Sql } from 'postgres'
 import { json, readBody, redirect, RequestError, send } from '../http.js'
 import { createLiveCanvases } from '../live-canvas.js'
+import { readCanvasActivity } from './activity.js'
+import type { createPostgresNotifications } from './notifications.js'
 import { getCanvas } from './canvases.js'
 import { createPostgresLive } from './live.js'
 import { sharedCanvasPage } from '../ui.js'
@@ -10,13 +12,14 @@ import { createPostgresComments } from './comments.js'
 import { editorId } from './editor-ids.js'
 import { createPostgresSharing, readSharedCanvas } from './sharing.js'
 
-const directRoute = new RegExp('^/api/v1/canvas/(' + editorId.source.slice(1, -1) + ')/(access|share|comments|presence|events|state)$')
+const directRoute = new RegExp('^/api/v1/canvas/(' + editorId.source.slice(1, -1) + ')/(access|share|comments|presence|events|state|activity)$')
 const directEvents = new RegExp('^/canvas/(' + editorId.source.slice(1, -1) + ')/events$')
 const linkRoute = /^(\/api\/v1)?\/share\/([a-f0-9]{64})(?:\/(comments|events))?$/
 
-export function createPostgresCollaborationHttp(pool: Sql, origin: URL, auth: ReturnType<typeof createPostgresAuthHttp>, shutdown?: AbortSignal) {
+export function createPostgresCollaborationHttp(pool: Sql, origin: URL, auth: ReturnType<typeof createPostgresAuthHttp>,
+  notifications: ReturnType<typeof createPostgresNotifications>, shutdown?: AbortSignal) {
   const sharing = createPostgresSharing(pool)
-  const comments = createPostgresComments(pool)
+  const comments = createPostgresComments(pool, notifications)
   const live = createPostgresLive(pool)
   const stream = createLiveCanvases(shutdown)
 
@@ -73,7 +76,7 @@ export function createPostgresCollaborationHttp(pool: Sql, origin: URL, auth: Re
     if (!session && (!shared || method === 'POST' || shared[3])) {
       throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
     }
-    if (direct?.[2] === 'state' && method !== 'GET') {
+    if ((direct?.[2] === 'state' || direct?.[2] === 'activity') && method !== 'GET') {
       response.setHeader('allow', 'GET')
       throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Use GET to read canvas state.')
     }
@@ -93,6 +96,7 @@ export function createPostgresCollaborationHttp(pool: Sql, origin: URL, auth: Re
         json(response, 200, await live.publish(session!, credentials, id!, fields))
       }
       else if (operation === 'state') json(response, 200, await live.snapshot(session!.id, id!, url.searchParams.get('page')))
+      else if (operation === 'activity') json(response, 200, await readCanvasActivity(pool, session!.id, id!))
       else if (operation === 'access') json(response, 200, await sharing.access(session!.id, id!, fields))
       else if (operation === 'share') {
         const result = await sharing.link(session!.id, id!, fields)

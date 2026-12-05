@@ -1,10 +1,15 @@
-import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Sql } from 'postgres'
 import { nestedCanvasTargets } from '../auth-return-path.js'
+import { framePreview } from '../frame-preview.js'
+import { createPostgresGallery } from './gallery.js'
 import { mediaExtension, mediaUploadLimit } from '../frame-media.js'
 import { json, readBody, readBytes, RequestError } from '../http.js'
+import type { SendDigest } from '../notifications.js'
+import { createPostgresNotifications } from './notifications.js'
+import { createPostgresOperations } from './operations.js'
+import type { PostgresOperationsOptions } from './operations.js'
 import { createPostgresAuthHttp } from './auth-http.js'
 import { createCanvasLifecycle } from './canvas-lifecycle.js'
 import { createPostgresCollaborationHttp } from './collaboration-http.js'
@@ -24,13 +29,26 @@ const editorRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')'
 
 const approvalRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/approvals$')
 
+const publicationRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/publication$')
+const galleryRoute = new RegExp('^/api/v1/gallery(?:/(' + identifier + ')/(copy|preview))?$')
+
 const designRoute = /^\/api\/v1\/(workspace|canvas)(?:\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}))?$/
 
-export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = false, shutdown?: AbortSignal) {
+type PostgresAppOptions = PostgresOperationsOptions & {
+  sendDigest?: SendDigest
+  now?: () => number
+}
+
+export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = false, shutdown?: AbortSignal,
+  options: PostgresAppOptions = {}) {
   const auth = createPostgresAuthHttp(pool, origin, inviteSignupEnabled)
-  const collaborate = createPostgresCollaborationHttp(pool, origin, auth, shutdown)
+  const operations = createPostgresOperations(pool, { ...options, mailConfigured: Boolean(options.sendDigest) }, options.now)
+  const notifications = createPostgresNotifications(pool, origin, options.sendDigest, options.now,
+    () => operations.record('mail', 'postgres_digest_delivery_uncertain'))
+  const collaborate = createPostgresCollaborationHttp(pool, origin, auth, notifications, shutdown)
   const workspaces = createPostgresWorkspaces(pool)
   const lifecycle = createCanvasLifecycle(pool)
+  const gallery = createPostgresGallery(pool)
   const canvases = createPostgresCanvases(pool)
   const media = createPostgresMedia(pool)
   const pages = createPostgresPages(pool)
@@ -38,6 +56,19 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? '/', origin)
+    if (request.method === 'GET') {
+      if (url.pathname === '/health/live') return json(response, 200, { status: 'ok' })
+      if (url.pathname === '/health/ready') {
+        const storage = await operations.storage()
+        const ready = storage === 'writable'
+        return json(response, ready ? 200 : 503, { status: ready ? 'ok' : 'unavailable', storage })
+      }
+      if (url.pathname === '/health/operations') {
+        if (!operations.authorized(request.headers.authorization)) return json(response, 404, { status: 'unavailable' })
+        const report = await operations.report()
+        return json(response, report.storage === 'writable' ? 200 : 503, report)
+      }
+    }
     if (await auth.handle(request, response, url, request.socket.remoteAddress ?? 'unknown')) return
     if (await collaborate(request, response, url)) return
     const design = designRoute.exec(url.pathname)
@@ -46,8 +77,11 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
     const canvasLifecycle = lifecycleRoute.exec(url.pathname)
     const asset = mediaRoute.exec(url.pathname)
     const membership = membershipRoute.exec(url.pathname)
+    const publication = publicationRoute.exec(url.pathname)
+    const listing = galleryRoute.exec(url.pathname)
     const session = url.pathname === '/api/v1/session'
-    if (!session && !design && !editor && !approval && !asset && !membership && !canvasLifecycle) throw new RequestError(404, 'NOT_FOUND', 'This page is unavailable.')
+    const digestPreference = url.pathname === '/api/v1/account/comment-digest'
+    if (!listing && !publication && !digestPreference && !session && !design && !editor && !approval && !asset && !membership && !canvasLifecycle) throw new RequestError(404, 'NOT_FOUND', 'This page is unavailable.')
     const method = request.method
     if (method !== 'GET' && (method !== 'POST' || session)) {
       response.setHeader('allow', session ? 'GET' : 'GET, POST')
@@ -59,6 +93,41 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
     const account = await auth.current(request)
     if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
     if (session) return json(response, 200, { account })
+    if (digestPreference) {
+      const fields = method === 'POST' ? await readBody(request) : undefined
+      if (fields && (await auth.current(request))?.id !== account.id) {
+        throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+      }
+      return json(response, 200, await notifications.preference(account.id, fields))
+    }
+    if (publication || listing) {
+      const expected = publication || listing?.[2] === 'copy' ? 'POST' : 'GET'
+      if (method !== expected) {
+        response.setHeader('allow', expected)
+        throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Use a supported gallery action.')
+      }
+      if (publication) {
+        const fields = await readBody(request)
+        if ((await auth.current(request))?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        return json(response, 200, await gallery.change(account.id, publication[1]!, fields))
+      }
+      const id = listing?.[1]
+      if (!id) return json(response, 200, await gallery.list())
+      if (method === 'POST') {
+        const canvas = await lifecycle.copy(account.id, id, true)
+        response.setHeader('location', '/api/v1/canvas/' + canvas.id)
+        return json(response, 201, { canvas })
+      }
+      const preview = await gallery.preview(id)
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'",
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+      })
+      return response.end(framePreview(preview?.source ?? '', preview?.fill ?? '#ffffff', preview?.layers ?? '[]'))
+    }
     if (canvasLifecycle) {
       if (method !== 'POST') {
         response.setHeader('allow', 'POST')
@@ -198,15 +267,26 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
     return json(response, 201, { canvas })
   }
 
-  return createServer((request, response) => {
+  const server = createServer((request, response) => {
     void handle(request, response).catch(error => {
       if (error instanceof RequestError) {
         json(response, error.status, { error: error.code, message: error.message })
       } else {
-        const requestId = randomUUID()
-        console.error(JSON.stringify({ event: 'postgres_request_failed', requestId }))
+        const requestId = operations.record('request', 'postgres_request_failed')
         json(response, 500, { error: 'INTERNAL_ERROR', requestId })
       }
     })
   })
+  if (options.sendDigest && !shutdown?.aborted) {
+    const timer = setInterval(() => {
+      void notifications.flush().catch(() => operations.record('mail', 'postgres_digest_flush_failed'))
+    }, 30_000).unref()
+    const stop = () => clearInterval(timer)
+    shutdown?.addEventListener('abort', stop, { once: true })
+    server.once('close', () => {
+      stop()
+      shutdown?.removeEventListener('abort', stop)
+    })
+  }
+  return server
 }

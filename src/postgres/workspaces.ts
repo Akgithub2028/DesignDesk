@@ -121,6 +121,8 @@ export function createPostgresWorkspaces(pool: Sql) {
         if (allowLinks === false || allowLinks === 'off') {
           await sql`DELETE FROM designdesk.canvas_share_links WHERE canvas_id IN (
             SELECT id FROM designdesk.canvases WHERE workspace_id = ${id})`
+          await sql`DELETE FROM designdesk.gallery_listings WHERE canvas_id IN (
+            SELECT id FROM designdesk.canvases WHERE workspace_id = ${id})`
         }
         return manager(sql, actor, id)
       })

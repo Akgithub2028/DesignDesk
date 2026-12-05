@@ -9,6 +9,7 @@ import { readConfig } from '../src/config.js'
 import { createPostgresAccounts } from '../src/postgres/accounts.js'
 import { createPostgresApp } from '../src/postgres/app.js'
 import { createPostgresPool, postgresConfig } from '../src/postgres/connection.js'
+import { createPostgresNotifications } from '../src/postgres/notifications.js'
 import { migratePostgres } from '../src/postgres/migrations.js'
 
 test('hosted connections retain verified TLS and cannot fall back to SQLite', () => {
@@ -45,7 +46,7 @@ test('native PostgreSQL migrations are atomic, maintain tenant relationships and
   await pool.unsafe('DROP TABLE designdesk.canvases')
 
   const attempts = await Promise.all([migratePostgres(pool), migratePostgres(pool)])
-  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 8])
+  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 10])
 
   const owner = randomUUID()
   const canvas = randomUUID()
@@ -143,14 +144,39 @@ test('PostgreSQL HTTP protects browser sessions and private designs across app i
   t.after(() => pool.end())
   await migratePostgres(pool)
   const origin = new URL('https://app.example.test')
+  let clock = Date.now()
+  const operatorToken = Buffer.alloc(32, 3)
+  const sent: { recipient: string, link: string, total: number }[] = []
+  async function sendDigest(recipient: string, link: URL, total: number) {
+    sent.push({ recipient, link: link.href, total })
+  }
   async function listen(database: typeof pool, signup: boolean) {
-    const server = createPostgresApp(database, origin, signup)
+    const server = createPostgresApp(database, origin, signup, undefined, {
+      token: operatorToken, rendererStatus: async () => 'degraded', sendDigest, now: () => clock,
+    })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     t.after(() => new Promise<void>(resolve => server.close(() => resolve())))
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   }
   let root = await listen(pool, false)
+  assert.equal((await fetch(root + '/health/live')).status, 200)
+  assert.deepEqual(await (await fetch(root + '/health/ready')).json(), { status: 'ok', storage: 'writable' })
+  assert.equal((await fetch(root + '/health/operations')).status, 404)
+  const operator = { authorization: 'Bearer ' + operatorToken.toString('hex') }
+  const diagnostics = await fetch(root + '/health/operations', { headers: operator })
+  assert.equal(diagnostics.status, 200)
+  assert.deepEqual(await diagnostics.json(), {
+    application: 'ok', storage: 'writable', renderer: { status: 'degraded' },
+    mail: { configured: true, recentFailure: false }, models: { configured: false },
+    tasks: { dispatch: 'disabled' }, requestFailure: false, analytics: 'disabled',
+  })
+  const unavailablePool = createPostgresPool(url)
+  await unavailablePool.end()
+  const unavailable = await listen(unavailablePool, false)
+  assert.equal((await fetch(unavailable + '/health/live')).status, 200)
+  assert.equal((await fetch(unavailable + '/health/ready')).status, 503)
+  assert.equal((await fetch(unavailable + '/health/operations', { headers: operator })).status, 503)
   const email = 'http-pilot@example.test'
   const fields = { name: 'HTTP pilot', email, password: 'synthetic fixture passphrase' }
 
@@ -501,6 +527,97 @@ test('PostgreSQL HTTP protects browser sessions and private designs across app i
   assert.equal((await fetch(root + canvasPath, { headers: { cookie: outsider } })).status, 200)
   assert.equal((await send(canvasPath + '/access', { action: 'revoke', member }, ownerCookie)).status, 200)
   assert.equal((await fetch(root + canvasPath, { headers: { cookie: outsider } })).status, 404)
+
+  assert.equal((await fetch(root + canvasPath + '/activity', { headers: { cookie: outsider } })).status, 404)
+  const activity = await fetch(root + canvasPath + '/activity', { headers: { cookie: ownerCookie } })
+  assert.equal(activity.status, 200)
+  const events = (await activity.json()).activity as { kind: string, action: string, timestamp: number }[]
+  assert.ok(events.some(event => event.kind === 'comment' && event.action === 'reply' && Number.isFinite(event.timestamp)))
+  assert.ok(events.some(event => event.kind === 'frame' && event.action === 'approve'))
+  assert.doesNotMatch(JSON.stringify(events), /Pinned fixture|Owner reply|<p>/)
+
+  const preferences = '/api/v1/account/comment-digest'
+  const commentsPath = canvasPath + '/comments'
+  const enabled = { enabled: true }
+  assert.deepEqual(await (await fetch(root + preferences, { headers: { cookie: outsider } })).json(),
+    { enabled: false, configured: true })
+  assert.equal((await postJson(preferences, enabled, outsider)).status, 200)
+  await pool`UPDATE designdesk.accounts SET email_verified_at = ${clock} WHERE email = ${otherEmail}`
+  async function grantDigestReader() {
+    assert.equal((await send(canvasPath + '/access', { action: 'grant', email: otherEmail, role: 'comment' }, ownerCookie)).status, 200)
+  }
+  async function addComment() {
+    assert.equal((await postJson(commentsPath, { action: 'reply', thread: threadId, body: 'Digest fixture reply' })).status, 201)
+  }
+  const flush = (database: typeof pool) => createPostgresNotifications(database, origin, sendDigest, () => clock).flush()
+  await grantDigestReader()
+  await addComment()
+  await addComment()
+  await flush(pool)
+  assert.deepEqual(sent, [])
+  clock += 300_001
+  await Promise.all([flush(pool), flush(reopenedPool)])
+  assert.deepEqual(sent, [{ recipient: otherEmail, link: origin.origin + '/canvas/' + canvas.id + '#comments', total: 2 }])
+  await addComment()
+  assert.equal((await fetch(root + commentsPath, { headers: { cookie: outsider } })).status, 200)
+  clock += 300_001
+  await flush(pool)
+  await addComment()
+  assert.equal((await postJson(preferences, { enabled: false }, outsider)).status, 200)
+  clock += 300_001
+  await flush(pool)
+  assert.equal((await postJson(preferences, enabled, outsider)).status, 200)
+  await addComment()
+  assert.equal((await send(canvasPath + '/access', { action: 'revoke', member }, ownerCookie)).status, 200)
+  clock += 300_001
+  await flush(reopenedPool)
+  assert.equal(sent.length, 1)
+
+  const galleryPath = '/api/v1/gallery'
+  const publicationPath = canvasPath + '/publication'
+  const galleryItem = galleryPath + '/' + canvas.id
+  const galleryList = () => fetch(root + galleryPath, { headers: { cookie: outsider } }).then(response => response.json())
+  const preview = () => fetch(root + galleryItem + '/preview', { headers: { cookie: outsider } })
+  assert.equal((await fetch(root + galleryPath)).status, 401)
+  assert.equal((await send(publicationPath, { action: 'publish', includeContent: 'on' }, outsider)).status, 404)
+  assert.equal((await send(publicationPath, { action: 'publish' }, ownerCookie)).status, 200)
+  assert.equal((await galleryList()).publications[0].content, 0)
+  assert.equal((await preview()).status, 404)
+  assert.equal((await send(galleryItem + '/copy', {}, outsider)).status, 404)
+  assert.equal((await send(publicationPath, { action: 'publish', includeContent: 'on' }, ownerCookie)).status, 200)
+  const galleryPreview = await preview()
+  assert.equal(galleryPreview.status, 200)
+  assert.match(galleryPreview.headers.get('content-security-policy') ?? '', /^sandbox;/)
+  assert.match(await galleryPreview.text(), /<title>Frame preview<\/title>/)
+  const galleryCopy = await send(galleryItem + '/copy', {}, outsider)
+  assert.equal(galleryCopy.status, 201)
+  const galleryCanvas = (await galleryCopy.json()).canvas
+  const galleryCopyPath = '/api/v1/canvas/' + galleryCanvas.id
+  const galleryFrames = await fetch(root + galleryCopyPath + '/frames?page=' + galleryCanvas.pages[1].id, { headers: { cookie: outsider } })
+  const copiedSummaries = (await galleryFrames.json()).frames as { id: string, approval: string }[]
+  assert.ok(copiedSummaries.length)
+  assert.ok(copiedSummaries.every(item => item.approval === 'draft'))
+  const gallerySources = await Promise.all(copiedSummaries.map(async item => {
+    const response = await fetch(root + galleryCopyPath + '/frames/' + item.id, { headers: { cookie: outsider } })
+    return (await response.json()).frame.source
+  }))
+  assert.ok(gallerySources.includes(chunk.chunk))
+  assert.equal((await send(publicationPath, { action: 'unpublish' }, ownerCookie)).status, 200)
+  assert.deepEqual((await galleryList()).publications, [])
+  assert.equal((await preview()).status, 404)
+  assert.equal((await send(galleryItem + '/copy', {}, outsider)).status, 404)
+  assert.equal((await fetch(root + galleryCopyPath, { headers: { cookie: outsider } })).status, 200)
+
+  const policyPath = '/api/v1/workspace/' + workspace.id + '/policy'
+  assert.equal((await send(teamPath + '/publication', { action: 'publish' }, ownerCookie)).status, 403)
+  assert.equal((await send(policyPath, { allowLinks: 'on', libraryPublishers: 'managers' }, ownerCookie)).status, 200)
+  assert.equal((await send(teamPath + '/publication', { action: 'publish' }, ownerCookie)).status, 200)
+  assert.equal((await galleryList()).publications.length, 1)
+  assert.equal((await send(policyPath, { allowLinks: 'off', libraryPublishers: 'managers' }, ownerCookie)).status, 200)
+  assert.equal((await send(policyPath, { allowLinks: 'on', libraryPublishers: 'managers' }, ownerCookie)).status, 200)
+  assert.deepEqual((await galleryList()).publications, [])
+  assert.equal((await fetch(root + '/api/v1/admin', { headers: { cookie: ownerCookie } })).status, 404)
+  assert.equal((await send(canvasPath + '/automations', { action: 'run' }, ownerCookie)).status, 404)
 
   const copied = await send(canvasPath + '/duplicate', {}, ownerCookie)
   assert.equal(copied.status, 201)

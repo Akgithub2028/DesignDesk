@@ -278,6 +278,32 @@ const migrations = [
       CREATE INDEX frame_streams_expiration ON designdesk.frame_streams(expires_at);
     `,
   },
+  {
+    name: 'canvas-comment-digests',
+    sql: `
+      ALTER TABLE designdesk.accounts ADD COLUMN comment_digest boolean NOT NULL DEFAULT false;
+      CREATE TABLE designdesk.comment_notifications (
+        canvas_id uuid NOT NULL,
+        account_id uuid NOT NULL REFERENCES designdesk.accounts(id) ON DELETE CASCADE,
+        comment_id integer NOT NULL,
+        due_at bigint NOT NULL,
+        PRIMARY KEY (canvas_id, account_id, comment_id),
+        FOREIGN KEY (canvas_id, comment_id) REFERENCES designdesk.canvas_comments(canvas_id, id) ON DELETE CASCADE
+      );
+      CREATE INDEX comment_notifications_due ON designdesk.comment_notifications(due_at);
+      CREATE INDEX comment_notifications_account ON designdesk.comment_notifications(account_id);
+    `,
+  },
+  {
+    name: 'revocable-canvas-gallery',
+    sql: `
+      CREATE TABLE designdesk.gallery_listings (
+        canvas_id uuid PRIMARY KEY REFERENCES designdesk.canvases(id) ON DELETE CASCADE,
+        published_at bigint NOT NULL,
+        include_content boolean NOT NULL DEFAULT false
+      );
+    `,
+  },
 ]
 
 const reviewed = migrations.map(({ name, sql }) => ({
