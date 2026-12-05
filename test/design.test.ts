@@ -3062,3 +3062,125 @@ test('Meta creative imports stay in the selected account and support scheduled h
   assert.equal(database.prepare('SELECT title FROM frames WHERE id = ?').get(handoff.frames[0])?.title, 'Scheduled launch')
   assert.equal(downloads, 2)
 })
+
+test('GitHub ticket handoffs check approval and never repeat an unconfirmed write after restart', { timeout: 30_000 }, async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'designdesk-tickets-'))
+  const path = join(directory, 'fixture.sqlite')
+  const config = readConfig({ INTEGRATION_KEY: '2c'.repeat(32) })
+  let database = openDatabase(path)
+  let server: ReturnType<typeof createApp> | undefined
+  let origin = '', cookie = '', posts = 0
+  let beforeWrite: (() => Promise<void>) | undefined
+  let loseResponse = true
+  const payloads: { title: string, body: string }[] = []
+  const repository = 'fixture/design-issues'
+  const token = 'github_pat_fixture_only_not_a_real_token'
+  const repositoryPath = '/repos/' + repository
+  const fetchRepository: typeof fetch = async (input, options) => {
+    const url = new URL(String(input))
+    assert.equal(url.origin, 'https://api.github.com')
+    assert.equal(new Headers(options?.headers).get('authorization'), 'Bearer ' + token)
+    assert.equal(options?.redirect, 'error')
+    if (url.pathname === repositoryPath) {
+      const check = beforeWrite
+      beforeWrite = undefined
+      await check?.()
+      return Response.json({ id: 123, full_name: repository, has_issues: true })
+    }
+    assert.equal(url.pathname, repositoryPath + '/issues')
+    assert.equal(options?.method, 'POST')
+    posts++
+    payloads.push(JSON.parse(String(options?.body)))
+    if (loseResponse) throw new Error('Connection lost after GitHub accepted this issue')
+    return Response.json({ number: 2 }, { status: 201 })
+  }
+  async function start() {
+    const app = createApp(database, config, { fetchRepository })
+    app.listen(0, '127.0.0.1')
+    await once(app, 'listening')
+    origin = 'http://127.0.0.1:' + (app.address() as AddressInfo).port
+    config.origin = new URL(origin)
+    server = app
+  }
+  async function stop() {
+    const app = server
+    if (!app) return
+    server = undefined
+    app.closeAllConnections()
+    await new Promise<void>((resolve, reject) => app.close(error => error ? reject(error) : resolve()))
+    database.close()
+  }
+  t.after(async () => { await stop(); rmSync(directory, { recursive: true, force: true }) })
+  await start()
+  function send(route: string, fields?: object) {
+    return fetch(origin + route, { method: fields ? 'POST' : 'GET', redirect: 'manual',
+      headers: { origin, cookie, 'content-type': 'application/json' }, body: fields ? JSON.stringify(fields) : undefined })
+  }
+  const signed = await send('/register', { email: 'tickets@example.test', name: 'Owner', password: 'Ticket fixture passphrase' })
+  assert.equal(signed.status, 303)
+  cookie = signed.headers.getSetCookie()[0]!.split(';')[0]!
+  const makeCanvas = async (title: string) => (await (await send('/api/v1/canvas', { title })).json()).canvas
+  const canvas = await makeCanvas('Ticket handoff')
+  const other = await makeCanvas('Other canvas')
+  const canvasPath = '/api/v1/canvas/' + canvas.id
+  const repositoryRoute = canvasPath + '/repository-import'
+  const connection = await send(repositoryRoute, { action: 'connect', repository, token })
+  assert.equal(connection.status, 200)
+  const { id: ticketGrant } = await connection.json()
+  const route = canvasPath + '/automations'
+  const preset = { action: 'create', trigger: 'manual', name: 'Ticket handoff', preset: 'ticket-handoff', ticketGrant }
+  assert.equal((await send('/api/v1/canvas/' + other.id + '/automations', preset)).status, 404)
+  assert.equal((await send(route, { ...preset, steps: ['ticket', 'record'] })).status, 422)
+  const configured = await send(route, preset)
+  assert.equal(configured.status, 201)
+  const { id } = await configured.json()
+  const run = async (id: string) => send(route, { action: 'run', id })
+  const until = async (id: string, expected: string) => {
+    for (let tries = 0; tries < 100; tries++) {
+      const response = await send(route)
+      const { workflows } = await response.json()
+      const entry = workflows.find((flow: { id: string }) => flow.id === id)?.history[0]
+      if (entry?.state === expected) return entry
+      await delay(50)
+    }
+    throw new Error('Ticket run did not reach ' + expected)
+  }
+  assert.equal((await run(id)).status, 200)
+  const failed = await until(id, 'failed')
+  assert.equal(failed.handoff.ticket.state, 'unconfirmed')
+  assert.match(failed.message, /may have created this ticket/)
+  assert.equal(posts, 1)
+  assert.match(payloads[0]!.body, new RegExp(failed.id))
+  assert.doesNotMatch(payloads[0]!.body, /github_pat_/)
+  await stop()
+  database = openDatabase(path)
+  await start()
+  assert.equal((await run(id)).status, 409)
+  assert.equal((await send(route, { action: 'delete', id })).status, 409)
+  assert.equal((await until(id, 'failed')).handoff.ticket.state, 'unconfirmed')
+  assert.equal(posts, 1)
+  assert.equal((await send(route, { action: 'review-ticket', id, run: failed.id })).status, 200)
+  loseResponse = false
+  assert.equal((await run(id)).status, 200)
+  const created = await until(id, 'completed')
+  assert.deepEqual(created.handoff.ticket, { state: 'sent', repository, url: 'https://github.com/' + repository + '/issues/2' })
+  assert.equal(posts, 2)
+
+  const { frame } = await (await send(canvasPath + '/frames', {
+    action: 'create', page: canvas.pages[0].id, title: 'Review', source: '<p>Private design</p>',
+  })).json()
+  assert.equal((await send(canvasPath + '/approvals', {
+    action: 'approve', frames: [{ frame: frame.id, revision: frame.revision }],
+  })).status, 200)
+  const approval = await send(route, { ...preset, trigger: 'approval' })
+  assert.equal(approval.status, 201)
+  const { id: approvalFlow } = await approval.json()
+  beforeWrite = async () => {
+    assert.equal((await send(canvasPath + '/frames', {
+      action: 'edit', frame: frame.id, revision: 1, source: '<p>Superseded</p>',
+    })).status, 200)
+  }
+  assert.equal((await run(approvalFlow)).status, 200)
+  await until(approvalFlow, 'stopped')
+  assert.equal(posts, 2)
+})
