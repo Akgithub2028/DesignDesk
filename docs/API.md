@@ -64,6 +64,10 @@ With `edit` scope and the current canvas role, post `create`, `edit`, `undo` or 
 
 Post to `/api/v1/native/read-only` to downgrade an edit token immediately. Switching back to editing requires a new browser-approved challenge. A revoked canvas grant makes the resource unavailable on the next request.
 
+Download a frame with `GET /api/v1/native/canvases/:canvas/frames/:frame/png` using `read` or `edit` scope. Pass `revision` to export a specific saved revision, or omit it for the current frame. The response includes the saved revision in `X-DesignDesk-Frame-Revision`. PNG requires the isolated renderer and supports whole-pixel dimensions up to 2048 × 2048. An expired session or revoked canvas grant prevents delivery even if the render already started.
+
+Use `GET /api/v1/native/canvases/:canvas/tasks` for the signed-in requester's tasks. With `edit` scope and an editable canvas, `POST` to the same route with `action: "queue"`, `requestId` (UUID), `page`, `brief` and `drafts`. The standard design-task options and validation apply. Keep the submission UUID and payload through reconnects. An identical retry returns the original task and a changed payload with the same UUID returns 409.
+
 ### Desktop links and editor previews
 
 - `GET /api/v1/native/canvases/:canvas` requires the native bearer token and current canvas access. Add `?frame=FRAME_ID` to resolve a frame on that canvas. The response has `canvas` and an absolute `destination` on the configured DesignDesk origin. The destination still requires normal browser authorization.

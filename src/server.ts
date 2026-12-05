@@ -252,6 +252,19 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     })
     return response.end(bytes)
   }
+
+  async function exportFramePng(response: ServerResponse, actor: string, canvasId: string,
+    frame: ReturnType<typeof canvases.frame>, revision: string | null, layer: string | null, checkSession: () => void) {
+    const design = revision === null ? frame : canvases.version(actor, canvasId, frame.id, revision)
+    const media = renderMedia(database, canvasId, design.media_document)
+    const snapshot = layer === null
+      ? { ...design, html: framePreview(design.source, design.fill, design.layer_document, undefined, media, true) }
+      : layerExport(design.layer_document, layer, design, media)
+    const bytes = await renderPng(response, snapshot)
+    checkSession()
+    canvases.frame(actor, canvasId, frame.id)
+    return sendPng(response, bytes, design.revision, layer === null ? 'designdesk-frame.png' : 'designdesk-layer.png')
+  }
   const modelAccounts = createModelAccounts(database, config.modelKeyring)
   const modelApi = createModelProvider(options.fetchModelProvider)
   const imageTools = createImageTools(database, canvases, modelAccounts, modelApi, config.imageTools, options.now)
@@ -293,7 +306,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const previewGrant = path === '/api/v1/native/editor-grants'
     const previewExchange = path === '/api/v1/native/editor-exchange'
     const nativeMonitor = /^\/api\/v1\/native\/canvases\/([a-f0-9-]{36})\/tasks\/([a-f0-9-]{36})\/monitor$/.exec(path)
-    const nativeContent = /^\/api\/v1\/native\/canvases\/([a-f0-9-]{36})\/(pages|comments|frames(?:\/([a-f0-9-]{36}))?)$/.exec(path)
+    const nativeContent = /^\/api\/v1\/native\/canvases\/([a-f0-9-]{36})\/(pages|comments|tasks|frames(?:\/([a-f0-9-]{36})(\/png)?)?)$/.exec(path)
     const nativeReadOnly = path === '/api/v1/native/read-only'
 
     if (path === '/api/v1/integrations/slack/events' && post) {
@@ -533,8 +546,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     }
 
     if (nativeContent && (method === 'GET' || post)) {
-      const [, canvasId, section, frameId] = nativeContent
-      const fields = post ? await readBody(request, section === 'frames' ? 160 * 1024 : 8192) : undefined
+      const [, canvasId, section, frameId, png] = nativeContent
+      const fields = post ? await readBody(request, section === 'frames' ? 160 * 1024 : section === 'tasks' ? 64 * 1024 : 8192) : undefined
       const native = nativeAuth.session(request.headers.authorization)
       if (!native) throw new RequestError(401, 'NATIVE_SESSION_REQUIRED', 'Connect your native client to continue.')
       if (native.scope === 'browse' || (post && native.scope !== 'edit')) {
@@ -542,6 +555,14 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
       const actor = native.account.id
       const canvas = canvases.get(actor, canvasId!)
+      if (section === 'tasks') {
+        if (!fields) return json(response, 200, { tasks: taskQueue.list(actor, canvas.id) })
+        if (fields.action !== 'queue' || typeof fields.requestId !== 'string') {
+          throw new RequestError(422, 'INVALID_NATIVE_ACTION', 'Queue a design task with a submission UUID.')
+        }
+        const task = taskQueue.change(actor, canvas.id, fields)
+        return json(response, 'repeated' in task ? 200 : 201, task)
+      }
       if (section === 'comments') {
         if (!fields) return json(response, 200, { comments: comments.list(canvas, actor) })
         if (fields.action !== undefined && fields.action !== 'add' && fields.action !== 'reply') {
@@ -551,7 +572,15 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
       if (!fields) {
         if (section === 'pages') return json(response, 200, { pages: canvas.pages, revision: canvas.pageRevision })
-        if (frameId) return json(response, 200, { frame: canvases.frame(actor, canvas.id, frameId) })
+        if (frameId) {
+          const frame = canvases.frame(actor, canvas.id, frameId)
+          if (!png) return json(response, 200, { frame })
+          return exportFramePng(response, actor, canvas.id, frame, url.searchParams.get('revision'), null, () => {
+            if (nativeAuth.session(request.headers.authorization)?.sessionDigest !== native.sessionDigest) {
+              throw new RequestError(401, 'NATIVE_SESSION_REQUIRED', 'Connect your native client to download this frame.')
+            }
+          })
+        }
         const page = url.searchParams.get('page') ?? canvas.pages[0]?.id
         return json(response, 200, { frames: page ? canvases.frames(actor, canvas.id, page) : [] })
       }
@@ -1841,16 +1870,9 @@ export function createApp(database: DatabaseSync, config: Config, options: {
             return json(response, 200, info)
           }
           if (operation === 'png') {
-            const requested = url.searchParams.get('revision')
-            const design = requested === null ? frame : canvases.version(account.id, canvasId!, frameId, requested)
-            const layer = url.searchParams.get('layer')
-            const media = renderMedia(database, canvasId!, design.media_document)
-            const snapshot = layer === null ? { ...design, html: framePreview(design.source, design.fill, design.layer_document, undefined, media, true) }
-              : layerExport(design.layer_document, layer, design, media)
-            const bytes = await renderPng(response, snapshot)
-            if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to download this frame.')
-            canvases.frame(account.id, canvasId!, frameId)
-            return sendPng(response, bytes, design.revision, layer === null ? 'designdesk-frame.png' : 'designdesk-layer.png')
+            return exportFramePng(response, account.id, canvasId!, frame, url.searchParams.get('revision'), url.searchParams.get('layer'), () => {
+              if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to download this frame.')
+            })
           }
           if (operation === 'replay' && !api) {
             const version = canvases.version(account.id, canvasId!, frameId, url.searchParams.get('revision'))
