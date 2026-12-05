@@ -1,3 +1,4 @@
+import type { AdminOverview } from './instance-admin.js'
 import type { WorkspaceBillingSummary } from './workspace-billing.js'
 import type { frameHistory } from './frame-history.js'
 import { taskSpecialists } from './task-context.js'
@@ -1020,6 +1021,69 @@ export function workspacePage(name: string, team: Workspace, canvases: Canvas[],
         <label><input type="checkbox" name="confirm" value="yes" required> Confirm workspace deletion</label>
         <button type="submit">Delete workspace</button>
       </form></details>` : ''}` : ''}
+  </main>`)
+}
+
+export function instanceAdminPage(actor: string, list: AdminOverview) {
+  const results = (page: number) => '/admin?' + escape(new URLSearchParams({ q: list.search, page: String(page) }).toString())
+  return shell('Instance administration', actor, `<main id="main" class="gallery">
+    <h1>Instance administration</h1>
+    <form method="get" action="/admin">
+      <label>Search records<input name="q" maxlength="120" value="${escape(list.search)}"></label>
+      <button type="submit">Search</button>
+    </form>
+    <section aria-labelledby="admin-people">
+      <h2 id="admin-people">Accounts</h2>
+      <ul class="members">${list.people.map(person => `<li><strong>${escape(person.name)}</strong>
+        <span>${escape(person.email)} · ${person.verified ? 'Verified' : 'Unverified'}</span></li>`).join('')}</ul>
+    </section>
+    <section aria-labelledby="admin-workspaces">
+      <h2 id="admin-workspaces">Workspaces</h2>
+      <ul class="members">${list.workspaces.map(workspace => `<li><strong>${escape(workspace.name)}</strong>
+        <form method="post" action="/admin" class="access-grant">
+          <input type="hidden" name="workspace" value="${escape(workspace.id)}">
+          <label>Verified account email<input name="email" type="email" required maxlength="254"></label>
+          <button name="action" value="add-member">Add member</button>
+        </form></li>`).join('')}</ul>
+    </section>
+    <section aria-labelledby="admin-canvases">
+      <h2 id="admin-canvases">Canvases</h2>
+      <ul class="members">${list.canvases.map(canvas => `<li><div><strong>${escape(canvas.title)}</strong><br>
+        <small>${escape(canvas.workspace ?? 'Personal canvas')}</small></div>
+        <form method="post" action="/admin/support" class="access-grant">
+          <input type="hidden" name="canvas" value="${escape(canvas.id)}">
+          <label>Support reason<input name="reason" required maxlength="240"></label>
+          <button name="action" value="enter">Open read-only support view</button>
+        </form></li>`).join('')}</ul>
+    </section>
+    <section aria-labelledby="admin-feedback"><h2 id="admin-feedback">Product feedback</h2>
+      <ul class="members">${list.feedback.map(item => `<li><div><strong>${escape(item.category)}</strong>
+        <p>${escape(item.body)}</p></div><span>${date.format(item.created_at)}</span></li>`).join('')}</ul>
+    </section>
+    <section aria-labelledby="admin-actions"><h2 id="admin-actions">Audit history</h2>
+      <ul class="members">${list.actions.map(item => `<li><div><strong>${escape(item.action.replaceAll('_', ' '))}</strong>
+        <p>Actor ${escape(item.actor)} · Record ${escape(item.target)}</p>${item.detail ? `<p>${escape(item.detail)}</p>` : ''}</div>
+        <span>${date.format(item.created_at)}</span></li>`).join('')}</ul>
+    </section>
+    <nav aria-label="Admin records">${list.page > 1 ? `<a href="${results(list.page - 1)}">Previous page</a>` : ''}
+      ${list.next ? `<a href="${results(list.page + 1)}">Next page</a>` : ''}</nav>
+  </main>`)
+}
+
+export function supportViewPage(support: { title: string, expires: number },
+  frames: { id: string, title: string, page: string }[], frame: string | null) {
+  const selected = frames.find(item => item.id === frame) ?? frames[0]
+  return html('Read-only support view', `<header class="topbar">
+    <strong>Read-only support view</strong>
+    <form method="post" action="/admin/support"><button name="action" value="exit">Exit support view</button></form>
+  </header>
+  <main id="main" class="canvas">
+    <h1>${escape(support.title)}</h1>
+    <p>Support access expires at ${escape(new Date(support.expires).toISOString().slice(11, 16))} UTC.</p>
+    ${selected ? `<nav aria-label="Frames"><ul class="members">${frames.map(item =>
+      `<li><a href="/admin/support?frame=${escape(item.id)}">${escape(item.page)} · ${escape(item.title)}</a></li>`).join('')}</ul></nav>
+      <div class="prototype-screen"><iframe sandbox title="${escape(selected.title)} preview"
+        src="/admin/support/preview?frame=${escape(selected.id)}"></iframe></div>` : '<p>This canvas has no saved frames.</p>'}
   </main>`)
 }
 

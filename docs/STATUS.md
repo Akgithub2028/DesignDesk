@@ -6,6 +6,12 @@
 - **Verification** `npm run lint`, `npm run build`, `node --test dist/test/foundation.test.js`, and renderer script syntax passed. The HTTP fixture verifies access protection, healthy canvas writes during renderer degradation, renderer recovery and staleness, storage failure, and email failure redaction.
 - **Next** continue ADM-01 #73 with verified bootstrap and auditable read-only support access, then ADM-02 #75 with guarded instance settings.
 
+## 5 December 2026 · M6 instance administration
+
+- **ADM-01 #73** adds verified-email admin bootstrap, curated account, workspace, feedback and audit lists, and audited addition of verified members. Ordinary canvas authorization remains scoped to membership.
+- **Verification** `npm run lint`, `npm run build` and `node --test dist/test/admin.test.js` passed. The fixture denies the unverified claimant and unprivileged account, verifies a sandboxed single-canvas preview, blocks writes and token creation in support mode, and checks exit, expiry and audit entries.
+- **Next** ADM-02 #75 will add guarded instance defaults. Test accounts and optional email or OIDC configuration remain operator-controlled.
+
 ## 5 December 2026 · M5 Stripe test billing
 
 - **WSP-03 #71** adds an owner-managed, explicitly enrolled Stripe test pilot. Checkout and portal changes use provider-confirmed quantities. Signed webhook retries reconcile from current Stripe state. Inactive workspaces keep access to their existing canvases and cannot add members or canvases.

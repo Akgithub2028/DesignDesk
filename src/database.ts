@@ -844,6 +844,20 @@ const migrations = [
     received_at INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX stripe_billing_receipts_time ON stripe_billing_receipts(received_at);`,
+  `CREATE TABLE instance_support (
+    session_digest TEXT PRIMARY KEY REFERENCES sessions(token_digest) ON DELETE CASCADE,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE instance_audit (
+    id TEXT PRIMARY KEY,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX instance_audit_recent ON instance_audit(created_at DESC, id);`,
 ]
 
 export function writeTransaction<T>(database: DatabaseSync, work: () => T) {

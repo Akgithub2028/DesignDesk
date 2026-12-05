@@ -117,6 +117,12 @@ Set `OPERATIONS_TOKEN` to 32 random bytes in hexadecimal to enable the private `
 
 The service emits a generated `X-Request-Id` response header. Correlate a reported error with that ID in JSON logs. Monitor credentials, URLs, email addresses, private design contents and exception messages are excluded from the diagnostics.
 
+## Instance administration
+
+Set `ADMIN_EMAILS` in the app environment to a comma-separated list of exact account email addresses. Each account must complete email verification or verified OpenID Connect linking before it can open `/admin`. Administrators can search instance records and feedback and add an existing verified account as a workspace member. The normal canvas and integration APIs still enforce ordinary membership.
+
+In the admin canvas list, enter a support reason and open the read-only view for the selected canvas. The browser session is restricted to that canvas's previews for up to 15 minutes. Use **Exit support view** to restore the administrator session. Session expiry and sign-out remove support access. Workspace membership and support actions have an operator audit record.
+
 ## Optional private PNG and PDF renderer
 
 Enable rendering by adding `-f deploy/renderer.compose.yaml` to the existing Compose invocation. Set `DESIGNDESK_RENDER_SPOOL` in `deploy/production.env` to a dedicated absolute host directory writable by the container's `node` user (UID/GID 1000 inside each container). On a rootful Docker host, prepare it with owner 1000:1000 and mode 0700. For rootless Docker, use the mapped UID/GID. Keep this directory separate from app data, configuration and backups.
