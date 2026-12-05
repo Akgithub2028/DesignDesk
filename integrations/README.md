@@ -2,6 +2,10 @@
 
 ## Desktop and editor handoff
 
+Build DesignDesk with `npm run build` and run `python3 integrations/desktop/designdesk.py` with Python and Tk installed. Enter your instance origin and approve the device code in your browser. Add canvas or frame links, reorder tabs and resume them later. Tab state is scoped to your instance and account. DesignDesk checks current access before restoring or opening a tab. Tabs open the web editor in your browser. A frame tab can save a static HTML preview through the native file dialog. Choose a new filename to preserve existing files.
+
+The source launcher requires an installed Node runtime. Installer signing and update distribution remain separate platform work.
+
 Set `DESIGNDESK_URL` to the instance origin and run `npm run cli -- login` from the built checkout. Approve the displayed code in that instance's browser. A local client can use `npm run cli -- resolve-link --url CANVAS_URL` to confirm access before opening the returned destination in a browser. Use `npm run cli -- editor-preview --canvas CANVAS_ID --frame FRAME_ID --file preview.html` to save a static preview locally. Treat the file as private design data and remove it when finished. Run `npm run cli -- logout` to revoke the native session.
 
 See the [editor grant API](../docs/API.md#desktop-links-and-editor-previews) for editor hosts that exchange grants directly.

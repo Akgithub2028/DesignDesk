@@ -205,15 +205,15 @@ async function run() {
     args = parseArgs({ args: process.argv.slice(2), allowPositionals: true, options: {
       frame: { type: 'string' }, file: { type: 'string' }, revision: { type: 'string' }, timeout: { type: 'string' },
       canvas: { type: 'string' }, format: { type: 'string' }, tool: { type: 'string' }, arguments: { type: 'string' },
-      url: { type: 'string' },
+      url: { type: 'string' }, account: { type: 'string' },
     } })
   } catch {
     throw input('Use a supported DesignDesk command with its documented flags.')
   }
   const { positionals: [command], values } = args
   if (args.positionals.length !== 1 || !['login', 'logout', 'link', 'status', 'pull', 'diff', 'push',
-    'inspect', 'render', 'export', 'wait', 'mcp', 'resolve-link', 'editor-preview'].includes(command ?? '')) {
-    throw input('Choose login, logout, link, status, pull, diff, push, inspect, render, export, wait, mcp, resolve-link or editor-preview.')
+    'inspect', 'render', 'export', 'wait', 'mcp', 'session', 'resolve-link', 'editor-preview'].includes(command ?? '')) {
+    throw input('Choose login, logout, link, status, pull, diff, push, inspect, render, export, wait, mcp, session, resolve-link or editor-preview.')
   }
   const deadlineLimit = command === 'login' ? 300000 : 120000
   const timeout = values.timeout === undefined ? (command === 'login' ? 300000 : 10000) : Number(values.timeout)
@@ -221,18 +221,33 @@ async function run() {
     throw input(`Use a timeout from 1 to ${deadlineLimit} milliseconds.`)
   }
   const origin = canonicalOrigin(required(process.env.DESIGNDESK_URL, 'DESIGNDESK_URL'))
+  async function desktopSession(token: string) {
+    const { status, data } = await nativeRequest(origin, 'session', timeout, { token })
+    if (status !== 200) throw remote(data.error?.code, 'The instance could not confirm the desktop session.')
+    const account = data.account
+    if (typeof account?.id !== 'string' || !/^[a-f0-9-]{36}$/.test(account.id) || typeof account.name !== 'string') {
+      throw remote('INVALID_RESPONSE', 'The instance returned an invalid desktop account.')
+    }
+    if (values.account !== undefined && values.account !== account.id) {
+      throw remote('NATIVE_SESSION_REQUIRED', 'The desktop account changed. Resume the current session.')
+    }
+    return { origin: origin.origin, account: { id: account.id, name: account.name } }
+  }
   if (command === 'login') return login(origin, timeout)
   if (command === 'logout') {
     const session = await loadSession(origin)
     if (!session) return { signedOut: true }
+    if (values.account !== undefined) await desktopSession(session.token)
     const reply = await nativeRequest(origin, 'logout', timeout, { token: session.token, body: {} })
     if (reply.status !== 200 && reply.status !== 401) throw remote(reply.data.error?.code, 'The instance could not revoke this native session.')
     await removeSession(origin, session.token)
     return { signedOut: true }
   }
-  if (command === 'resolve-link' || command === 'editor-preview') {
+  if (command === 'session' || command === 'resolve-link' || command === 'editor-preview') {
     const session = await loadSession(origin)
     if (!session || session.expiresAt <= Date.now()) throw remote('NATIVE_SESSION_REQUIRED', 'Run login on this instance first.')
+    if (command === 'session') return desktopSession(session.token)
+    if (values.account !== undefined) await desktopSession(session.token)
     if (command === 'resolve-link') {
       let target: URL
       try { target = new URL(required(values.url, '--url')) } catch {
