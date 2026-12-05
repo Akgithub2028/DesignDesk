@@ -82,8 +82,12 @@ export function createPostgresCanvases(pool: Sql, now = Date.now) {
 
     async list(actor: string, search: string, workspace: string | null = null) {
       if (search.length > 120) throw new RequestError(422, 'INVALID_QUERY', 'Enter a shorter search term.')
-      const rows = await pool<CanvasRow[]>`
-        SELECT c.id, c.title, c.updated_at, c.workspace_id, c.role, c.manage_members
+      const rows = await pool<(CanvasRow & { preview_frame: string | null })[]>`
+        SELECT c.id, c.title, c.updated_at, c.workspace_id, c.role, c.manage_members,
+          (SELECT f.id FROM designdesk.frames f
+            JOIN designdesk.pages p ON p.canvas_id = f.canvas_id AND p.id = f.page_id
+            WHERE f.canvas_id = c.id AND NOT f.hidden AND NOT f.archived AND NOT p.archived
+            ORDER BY p.position, f.created_order LIMIT 1) AS preview_frame
         FROM (${accessibleCanvases(pool, actor)}) AS c
         WHERE strpos(lower(c.title), lower(${search})) > 0
           AND (${workspace}::uuid IS NULL OR c.workspace_id = ${workspace}::uuid)

@@ -218,6 +218,14 @@ export function createPostgresFrames(pool: Sql) {
       })
     },
 
+    preview(actor: string, canvas: string, id: string, revision: string | null) {
+      return pool.begin('isolation level repeatable read read only', async sql => {
+        const design = await getCanvas(sql, actor, canvas)
+        const current = await frame(sql, canvas, id, design.role === 'owner' || design.role === 'edit')
+        return revision === null ? current : savedRevision(sql, current.id, revision)
+      })
+    },
+
     handoff(actor: string, canvas: string, id: string, revision: string | null) {
       return pool.begin('isolation level repeatable read read only', async sql => {
         const design = await getCanvas(sql, actor, canvas)
