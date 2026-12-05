@@ -1157,6 +1157,9 @@ export function designSkillsPage(name: string, canvas: Canvas, skills: ReturnTyp
 export function modelAccountsPage(name: string, settings: ReturnType<ReturnType<typeof createModelAccounts>['list']>) {
   const path = '/account/models'
   const key = '<label>Provider API key<input type="password" name="key" autocomplete="new-password" required maxlength="512"></label>'
+  const defaultAccount = settings.accounts.find(account => account.id === settings.default?.connection)
+  const defaultAvailable = settings.enabled && settings.default && defaultAccount?.revoked_at === null &&
+    defaultAccount.models.some(model => model === settings.default?.model)
   return shell('Model accounts', name, `<main id="main" class="gallery">
     <h1>Model accounts</h1><a href="/account">Account</a>
     ${settings.enabled ? `<p>Hosted runs use the selected provider account’s quota and billing. Local workers can still run design tasks.</p>
@@ -1166,7 +1169,7 @@ export function modelAccountsPage(name: string, settings: ReturnType<ReturnType<
       <label>Account label<input name="label" required maxlength="60"></label>${key}
       <button name="action" value="connect">Connect provider</button>
     </form>` : '<p>Hosted model connections require instance configuration. Local task workers are available.</p>'}
-    ${settings.default ? `<p>Hosted default ${escape(settings.default.model)}</p>
+    ${settings.default ? `<p>Hosted default ${escape(settings.default.model)}${defaultAvailable ? '' : ' · Unavailable'}</p>
       <form method="post" action="${path}"><button name="action" value="local-default">Clear hosted default</button></form>` : ''}
     ${settings.accounts.map(account => `<details class="canvas-access">
       <summary>${escape(account.label)} · ${modelProviders[account.provider].label} · ${account.revoked_at === null ? 'Connected' : 'Disconnected'}</summary>
@@ -1182,7 +1185,8 @@ export function modelAccountsPage(name: string, settings: ReturnType<ReturnType<
         <input type="hidden" name="revision" value="${account.revision}">
         ${settings.enabled && account.models.length ? `<label>Model<select name="model">${account.models.map(model =>
           `<option value="${escape(model)}">${escape(model)}</option>`).join('')}</select></label>
-        <button name="action" value="default">Set hosted default</button>` : ''}
+        <button name="action" value="default">Set hosted default</button>` : settings.enabled ? '<p>No supported design models are available on this account.</p>' : ''}
+        ${settings.enabled ? '<button name="action" value="refresh-catalog">Refresh models</button>' : ''}
         <button name="action" value="disconnect">Disconnect</button>
       </form>` : ''}
     </details>`).join('')}
@@ -1202,8 +1206,10 @@ export function designTasksPage(name: string, canvas: Canvas & { pages: Page[] }
   const editable = canvas.role === 'owner' || canvas.role === 'edit'
   const images = media.filter(item => item.kind === 'image')
   const statuses: Record<string, string> = { queued: 'Queued', running: 'Running', completed: 'Completed', failed: 'Failed', stopped: 'Stopped' }
-  const hostedDefault = models?.enabled && models.default && models.accounts.some(account =>
-    account.id === models.default?.connection && account.revoked_at === null) ? models.default.model : undefined
+  const choice = models?.default
+  const hostedDefault = models?.enabled && choice && models.accounts.some(account =>
+    account.id === choice.connection && account.revoked_at === null && account.models.some(model => model === choice.model))
+    ? choice.model : undefined
   const specialties = [...taskSpecialists].map(([value, label]) => `<option value="${value}">${label}</option>`).join('')
   const preview = (id: string, saved: { attempt: number, slot: number, sequence: number, title: string }) =>
     `<iframe sandbox loading="lazy" title="Preview of ${escape(saved.title)}"

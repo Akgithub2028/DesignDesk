@@ -2534,6 +2534,8 @@ test('hosted model accounts isolate encrypted credentials, route explicit usage,
   const nextModel = 'claude-sonnet-4-20250514'
   const calls: { provider: string, model: string, key: string }[] = []
   let missing = false
+  let catalogStatus = 200
+  let pauseCatalog: (() => Promise<void>) | undefined
   let waiting = false
   let abortObserved = false
   let wake!: () => void
@@ -2546,9 +2548,13 @@ test('hosted model accounts isolate encrypted credentials, route explicit usage,
     const headers = new Headers(options?.headers)
     const key = openai ? headers.get('authorization')?.replace(/^Bearer /, '') : headers.get('x-api-key')
     if (key !== (openai ? firstKey : nextKey)) return new Response(null, { status: 401 })
-    if (url.pathname === '/v1/models') return Response.json({
-      data: missing && openai ? [] : [{ id: openai ? firstModel : nextModel }, { id: 'unsupported-fixture' }],
-    })
+    if (url.pathname === '/v1/models') {
+      const pause = pauseCatalog
+      pauseCatalog = undefined
+      await pause?.()
+      if (openai && catalogStatus !== 200) return new Response(null, { status: catalogStatus })
+      return Response.json({ data: missing && openai ? [] : [{ id: openai ? firstModel : nextModel }, { id: 'unsupported-fixture' }] })
+    }
     assert.equal(url.pathname, openai ? '/v1/chat/completions' : '/v1/messages')
     const body = JSON.parse(String(options?.body))
     assert.doesNotMatch(JSON.stringify(body), /fixture-first-openai-key|fixture-next-anthropic-key/)
@@ -2643,11 +2649,44 @@ test('hosted model accounts isolate encrypted credentials, route explicit usage,
   assert.equal((await settings(first)).usage[0].input_tokens, 31)
   assert.equal((await settings(next)).usage[0].input_tokens, 29)
 
+  const refresh = (owner: typeof first, revision = 0) =>
+    send(path, owner.cookie, { action: 'refresh-catalog', connection: connections[0], revision })
+  assert.equal((await refresh(next)).status, 409)
+  assert.match(await (await send('/account/models', first.cookie)).text(), /Refresh models/)
+  catalogStatus = 503
+  assert.equal((await refresh(first)).status, 503)
+  assert.deepEqual((await settings(first)).accounts[0].models, [firstModel])
+  catalogStatus = 401
+  const expired = await queue(first)
+  assert.match((await settled(first, expired)).failure, /rejected this key/)
+  assert.equal(calls.length, 2)
+  catalogStatus = 200
+
   missing = true
   const withdrawn = await queue(first)
   assert.match((await settled(first, withdrawn)).failure, /no longer available/)
   assert.equal(calls.length, 2)
+  const refreshed = await refresh(first)
+  assert.equal(refreshed.status, 200)
+  assert.deepEqual(await refreshed.json(), { id: connections[0], revision: 0 })
+  assert.deepEqual((await settings(first)).accounts[0].models, [])
+  assert.match(await (await send('/account/models', first.cookie)).text(), /Hosted default gpt-4\.1-mini · Unavailable/)
+  assert.equal((await setDefault(first, connections[0], firstModel)).status, 409)
   missing = false
+  assert.equal((await refresh(first)).status, 200)
+  assert.deepEqual((await settings(first)).accounts[0].models, [firstModel])
+
+  const entered = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  pauseCatalog = () => { entered.resolve(); return resume.promise }
+  const staleRefresh = refresh(first)
+  await Promise.race([entered.promise, delay(3000, undefined, { ref: false }).then(() => { throw new Error('No catalog request') })])
+  const reconnected = await send(path, first.cookie, { action: 'connect', provider: 'openai', label: 'OpenAI renewed',
+    key: firstKey, connection: connections[0], revision: 0 })
+  resume.resolve()
+  assert.equal(reconnected.status, 200)
+  assert.equal((await staleRefresh).status, 409)
+  assert.deepEqual((await settings(first)).accounts[0].models, [firstModel])
 
   waiting = true
   const revoked = await queue(next)
