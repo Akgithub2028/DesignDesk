@@ -43,7 +43,7 @@ test('native PostgreSQL migrations are atomic, maintain tenant relationships and
   await pool.unsafe('DROP TABLE designdesk.canvases')
 
   const attempts = await Promise.all([migratePostgres(pool), migratePostgres(pool)])
-  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 2])
+  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 3])
 
   const owner = randomUUID()
   const canvas = randomUUID()
@@ -214,6 +214,27 @@ test('PostgreSQL HTTP protects browser sessions and private designs across app i
   const renamed = await send(canvasPath, { title: 'Saved private design' }, ownerCookie)
   assert.equal(renamed.status, 200)
 
+  const pagePath = canvasPath + '/pages'
+  const framePath = canvasPath + '/frames'
+  const page = canvas.pages[0].id
+  const createdPage = await send(pagePath, { action: 'add', title: 'Alternate', revision: '0' }, ownerCookie)
+  assert.equal(createdPage.status, 200)
+  const nextPage = (await createdPage.json()).active
+  const concurrent = await Promise.all([
+    send(pagePath, { action: 'rename', page, revision: '1', title: 'Draft A' }, ownerCookie),
+    send(pagePath, { action: 'rename', page, revision: '1', title: 'Draft B' }, ownerCookie),
+  ])
+  assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 409])
+  const createdFrame = await send(framePath, { action: 'create', page, title: 'Frame', source: '<p>Original</p>' }, ownerCookie)
+  assert.equal(createdFrame.status, 201)
+  const frame = (await createdFrame.json()).frame.id
+  assert.equal((await send(framePath, { action: 'edit', frame, revision: '0', source: '<p>Edited</p>' }, ownerCookie)).status, 200)
+  assert.equal((await send(framePath, { action: 'edit', frame, revision: '0', title: 'Stale' }, ownerCookie)).status, 409)
+  assert.equal((await send(framePath, { action: 'transfer', frame, revision: '1', page: nextPage }, ownerCookie)).status, 200)
+  assert.equal((await send(framePath, { action: 'restore', frame, revision: '2', version: '0' }, ownerCookie)).status, 200)
+  const history = await fetch(root + framePath + '/' + frame + '/history', { headers: { cookie: ownerCookie } })
+  assert.deepEqual((await history.json()).history.map((entry: { revision: number }) => entry.revision), [3, 2, 1, 0])
+
   const teamDesign = await send('/api/v1/canvas', { title: 'Team design', workspaceId: workspace.id }, ownerCookie)
   assert.equal(teamDesign.status, 201)
   const teamPath = '/api/v1/canvas/' + (await teamDesign.json()).canvas.id
@@ -226,12 +247,19 @@ test('PostgreSQL HTTP protects browser sessions and private designs across app i
   const saved = (await reopened.json()).canvas
   assert.equal(saved.title, 'Saved private design')
   assert.equal(saved.pages[0].id, canvas.pages[0].id)
+  const stored = await fetch(root + framePath + '/' + frame, { headers: { cookie: ownerCookie } })
+  const reopenedFrame = (await stored.json()).frame
+  assert.equal(reopenedFrame.source, '<p>Original</p>')
+  assert.equal(reopenedFrame.page_id, nextPage)
+  assert.equal(reopenedFrame.revision, 3)
 
   const otherEmail = 'http-outsider@example.test'
   const otherInvitation = await createPostgresAccounts(reopenedPool).issueInvitation(otherEmail)
   const outsider = readCookie(await send('/register', { ...fields, email: otherEmail, invitation: otherInvitation }))
   assert.equal((await fetch(root + canvasPath, { headers: { cookie: outsider } })).status, 404)
   assert.equal((await send(canvasPath, { title: 'Unauthorized' }, outsider)).status, 404)
+  assert.equal((await fetch(root + framePath + '/' + frame + '/history', { headers: { cookie: outsider } })).status, 404)
+  assert.equal((await send(pagePath, { action: 'rename', page, title: 'Unauthorized', revision: '2' }, outsider)).status, 404)
   assert.equal((await fetch(root + '/api/v1/workspace/' + workspace.id, { headers: { cookie: outsider } })).status, 404)
   assert.equal((await send('/api/v1/canvas', { title: 'Unauthorized', workspaceId: workspace.id }, outsider)).status, 404)
 

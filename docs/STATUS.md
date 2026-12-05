@@ -1,5 +1,9 @@
 # Development status
 
+## 5 December 2026 · PostgreSQL editor saves
+
+- **M7 #8 / MVP-03** adds PostgreSQL page and frame CRUD, layer edits, frame transfer, and durable frame history and restore. The PostgreSQL 18 HTTP fixture passes concurrent page revision rejection, stale frame denial, saved revision restore, reopen from a second backend, and cross-account denial. Membership management, durable media, and remaining editor parity are in progress.
+
 ## 5 December 2026 · PostgreSQL cutover handoff
 
 - **M7 #8 / MVP-01** is in review in [PR #161](https://github.com/Akgithub2028/DesignDesk/pull/161). The PostgreSQL fixture, 50 existing Node tests, 19 existing Chromium tests, both npm audits and the production Docker dependency-notice build passed locally.

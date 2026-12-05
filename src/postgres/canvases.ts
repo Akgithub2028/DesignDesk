@@ -36,7 +36,7 @@ function workspaceId(value: unknown) {
   return value
 }
 
-async function get(sql: Sql | TransactionSql, actor: string, id: string) {
+export async function getCanvas(sql: Sql | TransactionSql, actor: string, id: string) {
   const [row] = await sql<DesignRow[]>`
     SELECT c.id, c.title, c.updated_at, c.workspace_id, c.role, c.manage_members,
       c.pages_revision AS "pageRevision",
@@ -50,9 +50,23 @@ async function get(sql: Sql | TransactionSql, actor: string, id: string) {
   return { ...row, updated_at: Number(row.updated_at) }
 }
 
+export async function lockCanvasForEdit(transaction: TransactionSql, actor: string, id: string) {
+  const [locked] = await transaction<{ workspace_id: string | null }[]>`
+    SELECT workspace_id FROM designdesk.canvases WHERE id = ${id} FOR UPDATE
+  `
+  if (locked?.workspace_id) {
+    await transaction`SELECT id FROM designdesk.workspaces WHERE id = ${locked.workspace_id} FOR SHARE`
+  }
+  const canvas = await getCanvas(transaction, actor, id)
+  if (canvas.role !== 'owner' && canvas.role !== 'edit') {
+    throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your canvas role cannot edit this design.')
+  }
+  return canvas
+}
+
 export function createPostgresCanvases(pool: Sql, now = Date.now) {
   return {
-    get: (actor: string, id: string) => get(pool, actor, id),
+    get: (actor: string, id: string) => getCanvas(pool, actor, id),
 
     async list(actor: string, search: string, workspace: string | null = null) {
       if (search.length > 120) throw new RequestError(422, 'INVALID_QUERY', 'Enter a shorter search term.')
@@ -83,7 +97,7 @@ export function createPostgresCanvases(pool: Sql, now = Date.now) {
         await transaction`
           INSERT INTO designdesk.pages (id, canvas_id, title, position) VALUES (${randomUUID()}, ${id}, 'Page 1', 0)
         `
-        return get(transaction, actor, id)
+        return getCanvas(transaction, actor, id)
       })
     },
 
@@ -98,7 +112,7 @@ export function createPostgresCanvases(pool: Sql, now = Date.now) {
           )
           RETURNING c.id
         `
-        const current = await get(transaction, actor, id)
+        const current = await getCanvas(transaction, actor, id)
         if (!changed.length) throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your canvas role cannot edit the title.')
         return current
       })

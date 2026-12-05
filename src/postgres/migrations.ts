@@ -130,6 +130,30 @@ const migrations = [
       CREATE INDEX signup_invitations_expiry ON designdesk.signup_invitations(expires_at);
     `,
   },
+  {
+    name: 'editor-revision-history',
+    sql: `
+      CREATE TABLE designdesk.frame_versions (
+        frame_id uuid NOT NULL REFERENCES designdesk.frames(id) ON DELETE CASCADE,
+        revision integer NOT NULL,
+        author_id uuid REFERENCES designdesk.accounts(id) ON DELETE SET NULL,
+        timestamp bigint NOT NULL,
+        operation text NOT NULL,
+        snapshot jsonb NOT NULL,
+        PRIMARY KEY (frame_id, revision)
+      );
+      ALTER TABLE designdesk.frames ADD COLUMN created_order bigint GENERATED ALWAYS AS IDENTITY;
+      CREATE TABLE designdesk.page_versions (
+        canvas_id uuid NOT NULL REFERENCES designdesk.canvases(id) ON DELETE CASCADE,
+        revision integer NOT NULL,
+        author_id uuid REFERENCES designdesk.accounts(id) ON DELETE SET NULL,
+        action text NOT NULL,
+        before_state jsonb NOT NULL,
+        after_state jsonb NOT NULL,
+        PRIMARY KEY (canvas_id, revision)
+      );
+    `,
+  },
 ]
 
 const reviewed = migrations.map(({ name, sql }) => ({
