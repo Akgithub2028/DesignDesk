@@ -17,6 +17,31 @@ if (root) {
     if (error.status === 401) location.assign('/signin?next=' + encodeURIComponent(path + location.search))
     else root.innerHTML = `<main id="desk-main" class="loading"><p>${escape(error.message)}</p><a href="/app">All canvases</a></main>`
   })
+} else if (document.body.dataset.sharedEvents) {
+  const frames = document.querySelectorAll('.shared-frame iframe')
+  function fitShared() {
+    frames.forEach(frame => {
+      const width = Number(frame.getAttribute('width'))
+      const height = Number(frame.getAttribute('height'))
+      const scale = Math.min(1, (innerWidth - 54) / width, (innerHeight - 210) / height)
+      const window = frame.parentElement
+      window.style.width = width * scale + 'px'
+      window.style.height = height * scale + 'px'
+      frame.style.transform = `scale(${scale})`
+    })
+  }
+  fitShared()
+  window.addEventListener('resize', fitShared)
+  const events = new EventSource(document.body.dataset.sharedEvents)
+  events.addEventListener('canvas', event => {
+    document.querySelector('[data-shared-title]').textContent = JSON.parse(event.data).title
+  })
+  events.addEventListener('revoked', () => {
+    events.close()
+    document.querySelector('.demo-viewport').textContent = 'This canvas is unavailable.'
+  })
+  events.addEventListener('continue', event => location.assign(JSON.parse(event.data).location))
+  addEventListener('pagehide', () => events.close(), { once: true })
 } else if (document.body.classList.contains('demo')) {
   const preview = document.querySelector('.demo-frame')
   const reset = document.querySelector('[data-demo-zoom="0"]')

@@ -216,7 +216,7 @@ export async function openEditor(root, account, id) {
       if (node) world.append(node)
     }
     world.querySelectorAll('[data-layer]').forEach(node => node.classList.toggle('selected', node.dataset.layer === selectedLayer))
-    let empty = viewport.querySelector('.editor-empty')
+    let empty = editor.querySelector('.editor-empty')
     if (!frames.length && !layers.length) {
       if (!empty) {
         empty = document.createElement('div')

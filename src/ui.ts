@@ -512,6 +512,40 @@ export function sharedCanvasPage(canvas: Canvas & { pages: Page[] }, path: strin
     </main>${liveScript}`)
 }
 
+export function browserSharedCanvas(canvas: Canvas & { pages: Page[] }, path: string, signedIn: boolean,
+  page: Page | undefined, frames: Pick<FrameSummary, 'id' | 'title' | 'width' | 'height'>[], comments: CanvasComment[]) {
+  const canRename = canvas.role === 'owner' || canvas.role === 'edit'
+  const signIn = '/signin?next=' + encodeURIComponent(path)
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>${escape(canvas.title)} · DesignDesk</title>
+<link rel="stylesheet" href="/assets/desk.css"><link rel="stylesheet" href="/assets/home.css">
+<script type="module" src="/assets/desk.js"></script></head>
+<body class="desk demo shared-demo" data-shared-events="${escape(path)}/events">
+<header class="demo-header">
+  <div class="floating demo-title"><a href="/" class="desk-mark" aria-label="DesignDesk home">D</a><strong data-shared-title>${escape(canvas.title)}</strong>
+  <span class="view-badge">${escape(roleLabels[canvas.role])}</span></div>
+  ${signedIn ? '<a href="/app" class="button floating">My canvases</a>' : `<a href="${signIn}" class="button floating demo-signin">Sign in</a>`}
+</header>
+<main class="demo-viewport" aria-label="Shared canvas" tabindex="0">
+  <div class="shared-content">
+    ${canvas.pages.length > 1 ? `<nav class="shared-pages" aria-label="Pages">${canvas.pages.map(item =>
+      `<a class="button" href="?page=${item.id}"${item.id === page?.id ? ' aria-current="page"' : ''}>${escape(item.title)}</a>`).join('')}</nav>` : ''}
+    <div class="shared-frames">${frames.map(frame => `<figure class="shared-frame">
+      <figcaption>${escape(frame.title)}</figcaption>
+      <div class="shared-frame-window"><iframe title="${escape(frame.title)} preview" width="${frame.width}" height="${frame.height}" loading="lazy" sandbox referrerpolicy="no-referrer"
+        src="${escape(path)}/frames/${frame.id}/preview"></iframe></div>
+    </figure>`).join('') || '<p class="shared-empty">This page is empty.</p>'}</div>
+    ${canRename ? `<form class="floating shared-comments" method="post" action="${escape(path)}">
+      <label>Canvas title<input name="title" value="${escape(canvas.title)}" required maxlength="120"></label>
+      <button type="submit">Save title</button></form>` : ''}
+    ${signedIn ? '<div class="floating shared-comments">' + commentPanel(canvas, path, comments) + '</div>' : ''}
+  </div>
+</main>
+${signedIn ? '' : `<footer class="demo-sheet"><a class="button primary" href="${signIn}">Sign in</a></footer>`}
+</body></html>`
+}
+
 function pageTools(canvasId: string, pages: Page[], active: Page | undefined, revision: number) {
   const path = `/canvas/${canvasId}/pages`
   const hidden = `<input type="hidden" name="revision" value="${revision}">`

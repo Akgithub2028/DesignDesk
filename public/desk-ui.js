@@ -80,10 +80,18 @@ export function bindForm(container, handler) {
     const form = event.currentTarget
     const buttons = Array.from(form.querySelectorAll('button[type=submit]'), button => [button, button.disabled])
     for (const [button] of buttons) button.disabled = true
+    const existingError = form.querySelector('[role="alert"]')
+    existingError?.remove()
     try {
       await handler(Object.fromEntries(new FormData(form)), event.submitter?.value)
     } catch (error) {
-      announce(error.message)
+      if (dialog?.contains(form)) {
+        const feedback = document.createElement('p')
+        feedback.className = 'danger'
+        feedback.setAttribute('role', 'alert')
+        feedback.textContent = error.message
+        form.append(feedback)
+      } else announce(error.message)
     } finally {
       for (const [button, disabled] of buttons) button.disabled = disabled
     }

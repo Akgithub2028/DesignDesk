@@ -28,7 +28,7 @@ function frameColumns(sql: Sql | TransactionSql) {
     f.revision, f.approval, f.approved_revision, f.approved_by`
 }
 
-async function frame(sql: Sql | TransactionSql, canvas: string, id: unknown, editor: boolean) {
+export async function readPostgresFrame(sql: Sql | TransactionSql, canvas: string, id: unknown, editor: boolean) {
   if (!isEditorId(id)) throw unavailable()
   const [result] = await sql<Frame[]>`
     SELECT ${frameColumns(sql)} FROM designdesk.frames f
@@ -65,7 +65,7 @@ export async function insertFrame(sql: TransactionSql, canvas: string, page: str
     VALUES (${id}, ${canvas}, ${page}, ${design.title}, ${design.x}, ${design.y},
       ${design.width}, ${design.height}, ${design.rotation}, ${design.fill}, ${design.source}, ${layers}::text::jsonb, ${media}::text::jsonb, ${hidden})
   `
-  const created = await frame(sql, canvas, id, true)
+  const created = await readPostgresFrame(sql, canvas, id, true)
   await recordFrameVersion(sql, created, actor, 'create')
   return created
 }
@@ -169,7 +169,7 @@ export function createPostgresFrames(pool: Sql) {
         let current: Frame | undefined
         if (requestedFrame) {
           try {
-            current = await frame(sql, canvas, requestedFrame, editor)
+            current = await readPostgresFrame(sql, canvas, requestedFrame, editor)
           } catch (error) {
             if (!(error instanceof RequestError) || error.status !== 404) throw error
           }
@@ -201,7 +201,7 @@ export function createPostgresFrames(pool: Sql) {
         await lockCanvasForEdit(sql, actor, canvas)
         const reviewed = []
         for (const [id, revision] of targets) {
-          const current = await frame(sql, canvas, id, true)
+          const current = await readPostgresFrame(sql, canvas, id, true)
           requireCurrentRevision(current, revision)
           if (current.locked) throw new RequestError(409, 'FRAME_LOCKED', 'This frame is locked.')
           await requireIdleFrame(sql, id)
@@ -209,7 +209,7 @@ export function createPostgresFrames(pool: Sql) {
           await sql`UPDATE designdesk.frames SET approval = ${approve ? 'approved' : 'draft'},
             approved_revision = ${approve ? current.revision : null}, approved_by = ${approve ? actor : null},
             revision = revision + 1 WHERE canvas_id = ${canvas} AND id = ${id}`
-          const saved = await frame(sql, canvas, id, true)
+          const saved = await readPostgresFrame(sql, canvas, id, true)
           await recordFrameVersion(sql, saved, actor, action)
           reviewed.push(saved)
         }
@@ -221,7 +221,7 @@ export function createPostgresFrames(pool: Sql) {
     preview(actor: string, canvas: string, id: string, revision: string | null) {
       return pool.begin('isolation level repeatable read read only', async sql => {
         const design = await getCanvas(sql, actor, canvas)
-        const current = await frame(sql, canvas, id, design.role === 'owner' || design.role === 'edit')
+        const current = await readPostgresFrame(sql, canvas, id, design.role === 'owner' || design.role === 'edit')
         return revision === null ? current : savedRevision(sql, current.id, revision)
       })
     },
@@ -229,7 +229,7 @@ export function createPostgresFrames(pool: Sql) {
     handoff(actor: string, canvas: string, id: string, revision: string | null) {
       return pool.begin('isolation level repeatable read read only', async sql => {
         const design = await getCanvas(sql, actor, canvas)
-        const current = await frame(sql, canvas, id, design.role === 'owner' || design.role === 'edit')
+        const current = await readPostgresFrame(sql, canvas, id, design.role === 'owner' || design.role === 'edit')
         await requireIdleFrame(sql, id)
         if (current.approval !== 'approved' || String(current.approved_revision) !== revision) {
           throw new RequestError(409, 'APPROVAL_STALE', 'This revision is no longer approved for handoff.')
@@ -243,7 +243,7 @@ export function createPostgresFrames(pool: Sql) {
         const design = await getCanvas(sql, actor, canvas)
         const editor = design.role === 'owner' || design.role === 'edit'
         if (id) {
-          const current = await frame(sql, canvas, id, editor)
+          const current = await readPostgresFrame(sql, canvas, id, editor)
           if (!history) return { frame: revision === null ? current : await savedRevision(sql, current.id, revision, step) }
           const versions = await sql<{ revision: number, timestamp: string, operation: string, author: string | null, steps: number }[]>`
             SELECT v.revision, v.timestamp, v.operation, a.name AS author, jsonb_array_length(v.stream_offsets) AS steps
@@ -271,7 +271,7 @@ export function createPostgresFrames(pool: Sql) {
             const page = await requirePage(sql, canvas, fields.page)
             return { frame: await insertFrame(sql, canvas, page, actor, readDesign(fields)), page }
           }
-          const current = await frame(sql, canvas, fields.frame, true)
+          const current = await readPostgresFrame(sql, canvas, fields.frame, true)
           requireCurrentRevision(current, fields.revision)
           if (current.locked && (action !== 'unlock' || (access.role !== 'owner' && current.locked_by !== actor))) {
             throw new RequestError(409, 'FRAME_LOCKED', 'This frame is locked.')
@@ -281,7 +281,7 @@ export function createPostgresFrames(pool: Sql) {
               const approval = nextApproval(current, { ...current, source })
               await sql`UPDATE designdesk.frames SET source = ${source}, approval = ${approval}, revision = revision + 1
                 WHERE canvas_id = ${canvas} AND id = ${current.id}`
-              const saved = await frame(sql, canvas, current.id, true)
+              const saved = await readPostgresFrame(sql, canvas, current.id, true)
               await recordFrameVersion(sql, saved, actor, action, offsets)
               return saved
             })
@@ -367,7 +367,7 @@ export function createPostgresFrames(pool: Sql) {
             source = ${next.source}, layer_document = ${next.layer_document}::text::jsonb, media_document = ${next.media_document}::text::jsonb,
             hidden = ${Boolean(next.hidden)}, locked = ${Boolean(next.locked)}, locked_by = ${next.locked_by},
             approval = ${approval}, revision = revision + 1 WHERE canvas_id = ${canvas} AND id = ${current.id}`
-          const saved = await frame(sql, canvas, current.id, true)
+          const saved = await readPostgresFrame(sql, canvas, current.id, true)
           await recordFrameVersion(sql, saved, actor, action)
           return { frame: saved, page: saved.page_id }
         })

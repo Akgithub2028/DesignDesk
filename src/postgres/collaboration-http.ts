@@ -4,9 +4,11 @@ import { json, readBody, redirect, RequestError, send } from '../http.js'
 import { createLiveCanvases } from '../live-canvas.js'
 import { readCanvasActivity } from './activity.js'
 import type { createPostgresNotifications } from './notifications.js'
+import { sendBrowserFrame } from './browser.js'
+import { readPostgresFrame } from './frames.js'
 import { getCanvas } from './canvases.js'
 import { createPostgresLive } from './live.js'
-import { sharedCanvasPage } from '../ui.js'
+import { browserSharedCanvas } from '../ui.js'
 import type { createPostgresAuthHttp } from './auth-http.js'
 import { createPostgresComments } from './comments.js'
 import { editorId } from './editor-ids.js'
@@ -14,6 +16,7 @@ import { createPostgresSharing, readSharedCanvas } from './sharing.js'
 
 const directRoute = new RegExp('^/api/v1/canvas/(' + editorId.source.slice(1, -1) + ')/(access|share|comments|presence|events|state|activity)$')
 const directEvents = new RegExp('^/canvas/(' + editorId.source.slice(1, -1) + ')/events$')
+const sharedPreviewRoute = new RegExp('^/share/([a-f0-9]{64})/frames/(' + editorId.source.slice(1, -1) + ')/preview$')
 const linkRoute = /^(\/api\/v1)?\/share\/([a-f0-9]{64})(?:\/(comments|events))?$/
 
 export function createPostgresCollaborationHttp(pool: Sql, origin: URL, auth: ReturnType<typeof createPostgresAuthHttp>,
@@ -24,6 +27,16 @@ export function createPostgresCollaborationHttp(pool: Sql, origin: URL, auth: Re
   const stream = createLiveCanvases(shutdown)
 
   return async (request: IncomingMessage, response: ServerResponse, url: URL) => {
+    const preview = sharedPreviewRoute.exec(url.pathname)
+    if (preview && (request.method === 'GET' || request.method === 'HEAD')) {
+      const actor = await auth.current(request)
+      const frame = await pool.begin('isolation level repeatable read read only', async sql => {
+        const canvas = await readSharedCanvas(sql, preview[1]!, actor?.id)
+        return readPostgresFrame(sql, canvas.id, preview[2]!, false)
+      })
+      sendBrowserFrame(response, frame, false)
+      return true
+    }
     const direct = directRoute.exec(url.pathname)
     const eventCanvas = directEvents.exec(url.pathname)?.[1] ?? (direct?.[2] === 'events' ? direct[1] : undefined)
     const shared = linkRoute.exec(url.pathname)
@@ -128,8 +141,15 @@ export function createPostgresCollaborationHttp(pool: Sql, origin: URL, auth: Re
     if (api) send(response, 200, 'application/json',
       JSON.stringify({ canvas: { title: canvas.title, role: canvas.role, pages: canvas.pages } }), 'no-referrer')
     else if (fields) redirect(response, path)
-    else send(response, 200, 'text/html', sharedCanvasPage(canvas, path, Boolean(session), undefined,
-      session ? await comments.list(session.id, { token }) : []), 'no-referrer')
+    else {
+      const page = canvas.pages.find(item => item.id === url.searchParams.get('page')) ?? canvas.pages[0]
+      const frames = page ? await pool<{ id: string, title: string, width: number, height: number }[]>`
+        SELECT id, title, width, height FROM designdesk.frames
+        WHERE canvas_id = ${canvas.id} AND page_id = ${page.id} AND NOT archived AND NOT hidden
+        ORDER BY created_order` : []
+      send(response, 200, 'text/html', browserSharedCanvas(canvas, path, Boolean(session),
+        page, frames, session ? await comments.list(session.id, { token }) : []), 'no-referrer')
+    }
     return true
   }
 }
