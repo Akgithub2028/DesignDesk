@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
+import { readMediaAttachment } from '../frame-media.js'
 import { readDesign } from '../frames.js'
 import type { Frame } from '../frames.js'
 import { RequestError } from '../http.js'
@@ -59,7 +60,7 @@ export async function insertFrame(sql: TransactionSql, canvas: string, page: str
   await sql`
     INSERT INTO designdesk.frames (id, canvas_id, page_id, title, x, y, width, height, rotation, fill, source, layer_document, media_document)
     VALUES (${id}, ${canvas}, ${page}, ${design.title}, ${design.x}, ${design.y},
-      ${design.width}, ${design.height}, ${design.rotation}, ${design.fill}, ${design.source}, ${layers}::jsonb, ${media}::jsonb)
+      ${design.width}, ${design.height}, ${design.rotation}, ${design.fill}, ${design.source}, ${layers}::text::jsonb, ${media}::text::jsonb)
   `
   const created = await frame(sql, canvas, id, true)
   await recordFrameVersion(sql, created, actor, 'create')
@@ -145,6 +146,19 @@ export function createPostgresFrames(pool: Sql) {
             next.layer_document = changeLayerDocument(current.layer_document, fields)
             if (next.layer_document === current.layer_document) return { frame: current, page: current.page_id }
             break
+          case 'media': {
+            const select = async (id: unknown, kind: string) => {
+              if (!id) return null
+              if (!isEditorId(id) || !(await sql`SELECT id FROM designdesk.canvas_media
+                WHERE canvas_id = ${canvas} AND id = ${id} AND kind = ${kind}`).length) {
+                throw new RequestError(422, 'INVALID_CANVAS_MEDIA', 'Choose a media file from this canvas.')
+              }
+              return id
+            }
+            next.media_document = JSON.stringify(readMediaAttachment(fields,
+              await select(fields.font, 'font'), await select(fields.image, 'image')))
+            break
+          }
           case 'transfer':
             next.page_id = await requirePage(sql, canvas, fields.page)
             if (next.page_id === current.page_id) return { frame: current, page: current.page_id }
@@ -179,7 +193,7 @@ export function createPostgresFrames(pool: Sql) {
           ? 'needs-review' : current.approval
         await sql`UPDATE designdesk.frames SET page_id = ${next.page_id}, title = ${next.title}, x = ${next.x}, y = ${next.y},
           width = ${next.width}, height = ${next.height}, rotation = ${next.rotation}, fill = ${next.fill},
-          source = ${next.source}, layer_document = ${next.layer_document}::jsonb, media_document = ${next.media_document}::jsonb,
+          source = ${next.source}, layer_document = ${next.layer_document}::text::jsonb, media_document = ${next.media_document}::text::jsonb,
           hidden = ${Boolean(next.hidden)}, locked = ${Boolean(next.locked)}, locked_by = ${next.locked_by},
           approval = ${approval}, revision = revision + 1 WHERE canvas_id = ${canvas} AND id = ${current.id}`
         const saved = await frame(sql, canvas, current.id, true)

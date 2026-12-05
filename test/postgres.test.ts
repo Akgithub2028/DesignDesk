@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -43,7 +44,7 @@ test('native PostgreSQL migrations are atomic, maintain tenant relationships and
   await pool.unsafe('DROP TABLE designdesk.canvases')
 
   const attempts = await Promise.all([migratePostgres(pool), migratePostgres(pool)])
-  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 3])
+  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 4])
 
   const owner = randomUUID()
   const canvas = randomUUID()
@@ -254,25 +255,52 @@ test('PostgreSQL HTTP protects browser sessions and private designs across app i
   assert.equal(reopenedFrame.revision, 3)
 
   const otherEmail = 'http-outsider@example.test'
+  const rosterPath = '/api/v1/workspace/' + workspace.id + '/members'
+  assert.equal((await send(rosterPath, { action: 'invite', email: otherEmail.toUpperCase(), role: 'member' }, ownerCookie)).status, 200)
   const otherInvitation = await createPostgresAccounts(reopenedPool).issueInvitation(otherEmail)
   const outsider = readCookie(await send('/register', { ...fields, email: otherEmail, invitation: otherInvitation }))
   assert.equal((await fetch(root + canvasPath, { headers: { cookie: outsider } })).status, 404)
   assert.equal((await send(canvasPath, { title: 'Unauthorized' }, outsider)).status, 404)
   assert.equal((await fetch(root + framePath + '/' + frame + '/history', { headers: { cookie: outsider } })).status, 404)
   assert.equal((await send(pagePath, { action: 'rename', page, title: 'Unauthorized', revision: '2' }, outsider)).status, 404)
-  assert.equal((await fetch(root + '/api/v1/workspace/' + workspace.id, { headers: { cookie: outsider } })).status, 404)
-  assert.equal((await send('/api/v1/canvas', { title: 'Unauthorized', workspaceId: workspace.id }, outsider)).status, 404)
-
-  await pool`
-    INSERT INTO designdesk.workspace_members (workspace_id, account_id, role)
-    SELECT ${workspace.id}, id, 'member' FROM designdesk.accounts WHERE email = ${otherEmail}
-  `
+  assert.equal((await fetch(root + rosterPath, { headers: { cookie: outsider } })).status, 403)
+  assert.equal((await send(rosterPath, { action: 'invite', email: otherEmail, role: 'admin' }, outsider)).status, 403)
   assert.equal((await fetch(root + teamPath, { headers: { cookie: outsider } })).status, 200)
   assert.equal((await send(teamPath, { title: 'Shared edit' }, outsider)).status, 200)
   assert.equal((await fetch(root + canvasPath, { headers: { cookie: outsider } })).status, 404)
-  await pool`
-    DELETE FROM designdesk.workspace_members
-    WHERE workspace_id = ${workspace.id} AND account_id = (SELECT id FROM designdesk.accounts WHERE email = ${otherEmail})
-  `
+  assert.equal((await send(rosterPath, { action: 'remove', email: otherEmail }, ownerCookie)).status, 200)
   assert.equal((await fetch(root + teamPath, { headers: { cookie: outsider } })).status, 404)
+  assert.equal((await send(teamPath, { title: 'Revoked edit' }, outsider)).status, 404)
+  const policy = await send('/api/v1/workspace/' + workspace.id + '/policy',
+    { allowLinks: 'off', libraryPublishers: 'managers' }, ownerCookie)
+  assert.equal((await policy.json()).workspace.allow_links, 0)
+
+  const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
+  const mediaPath = canvasPath + '/media'
+  const ticketResponse = await fetch(root + mediaPath + '/tickets', {
+    method: 'POST', headers: { origin: origin.origin, cookie: ownerCookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'image', size: png.length }),
+  })
+  assert.equal(ticketResponse.status, 201)
+  const { ticket } = await ticketResponse.json()
+  function upload(bytes: Buffer, path = mediaPath) {
+    const form = new FormData()
+    form.set('kind', 'image')
+    form.set('name', 'Fixture')
+    form.set('ticket', ticket)
+    form.set('file', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'asset.png')
+    return fetch(root + path, { method: 'POST', headers: { origin: origin.origin, cookie: ownerCookie }, body: form })
+  }
+  assert.equal((await upload(png, teamPath + '/media')).status, 409)
+  assert.equal((await upload(Buffer.alloc(png.length))).status, 422)
+  const uploads = await Promise.all([upload(png), upload(png)])
+  assert.deepEqual(uploads.map(response => response.status).sort(), [201, 409])
+  const asset = (await uploads.find(response => response.status === 201)!.json()).id
+  const download = await fetch(root + mediaPath + '/' + asset, { headers: { cookie: ownerCookie } })
+  assert.equal(download.status, 200)
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), png)
+  assert.equal((await fetch(root + mediaPath + '/' + asset, { headers: { cookie: outsider } })).status, 404)
+  assert.equal((await send(mediaPath, { operation: 'apply', frame, image: asset, revision: '3' }, ownerCookie)).status, 200)
+  assert.equal((await send(mediaPath, { operation: 'remove', id: asset }, ownerCookie)).status, 409)
+
 })

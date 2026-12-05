@@ -154,6 +154,44 @@ const migrations = [
       );
     `,
   },
+  {
+    name: 'durable-canvas-media',
+    sql: `
+      UPDATE designdesk.pages SET layer_document = (layer_document #>> '{}')::jsonb
+        WHERE jsonb_typeof(layer_document) = 'string';
+      UPDATE designdesk.frames SET layer_document = (layer_document #>> '{}')::jsonb
+        WHERE jsonb_typeof(layer_document) = 'string';
+      UPDATE designdesk.frames SET media_document = (media_document #>> '{}')::jsonb
+        WHERE jsonb_typeof(media_document) = 'string';
+      UPDATE designdesk.frame_versions SET snapshot = jsonb_set(snapshot, '{layer_document}',
+        to_jsonb((snapshot->>'layer_document')::jsonb #>> '{}'))
+        WHERE jsonb_typeof((snapshot->>'layer_document')::jsonb) = 'string';
+      UPDATE designdesk.frame_versions SET snapshot = jsonb_set(snapshot, '{media_document}',
+        to_jsonb((snapshot->>'media_document')::jsonb #>> '{}'))
+        WHERE jsonb_typeof((snapshot->>'media_document')::jsonb) = 'string';
+      CREATE TABLE designdesk.canvas_media (
+        id uuid PRIMARY KEY,
+        canvas_id uuid NOT NULL REFERENCES designdesk.canvases(id) ON DELETE CASCADE,
+        name text NOT NULL,
+        kind text NOT NULL CHECK (kind IN ('font', 'image')),
+        mime text NOT NULL CHECK (mime IN ('font/woff2', 'image/png', 'image/svg+xml')),
+        width integer NOT NULL,
+        height integer NOT NULL,
+        bytes bytea NOT NULL CHECK (octet_length(bytes) BETWEEN 1 AND 5242880),
+        checksum text NOT NULL,
+        UNIQUE (canvas_id, kind, checksum)
+      );
+      CREATE TABLE designdesk.canvas_media_tickets (
+        id uuid PRIMARY KEY,
+        canvas_id uuid NOT NULL REFERENCES designdesk.canvases(id) ON DELETE CASCADE,
+        account_id uuid NOT NULL REFERENCES designdesk.accounts(id) ON DELETE CASCADE,
+        kind text NOT NULL CHECK (kind IN ('font', 'image')),
+        size integer NOT NULL CHECK (size BETWEEN 1 AND 5242880),
+        expires_at bigint NOT NULL
+      );
+      CREATE INDEX canvas_media_tickets_account ON designdesk.canvas_media_tickets(account_id, expires_at);
+    `,
+  },
 ]
 
 const reviewed = migrations.map(({ name, sql }) => ({

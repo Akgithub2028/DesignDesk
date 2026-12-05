@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
-import type { Workspace } from '../workspaces.js'
+import type { Workspace, WorkspaceMember, WorkspaceInvite } from '../workspaces.js'
+import { readAccountEmail } from '../passwords.js'
 import { RequestError } from '../http.js'
 
 export function accessibleWorkspaces(sql: Sql | TransactionSql, actor: string) {
@@ -13,6 +14,40 @@ export function accessibleWorkspaces(sql: Sql | TransactionSql, actor: string) {
     LEFT JOIN designdesk.workspace_members AS m ON m.workspace_id = w.id AND m.account_id = ${actor}
     WHERE w.owner_id = ${actor} OR m.account_id IS NOT NULL
   `
+}
+
+export function lockWorkspaceRecipient(sql: TransactionSql, email: string) {
+  return sql`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 8501))`
+}
+
+export async function applyWorkspaceInvites(sql: TransactionSql, id: string, email: string) {
+  await sql`SELECT w.id FROM designdesk.workspaces w
+    JOIN designdesk.workspace_invitations i ON i.workspace_id = w.id
+    WHERE i.email = ${email} ORDER BY w.id FOR UPDATE OF w`
+  await sql`INSERT INTO designdesk.workspace_members (workspace_id, account_id, role)
+    SELECT workspace_id, ${id}, role FROM designdesk.workspace_invitations WHERE email = ${email}
+    ON CONFLICT (workspace_id, account_id) DO NOTHING`
+  await sql`DELETE FROM designdesk.workspace_invitations WHERE email = ${email}`
+}
+
+async function manager(sql: TransactionSql, actor: string, id: string, write = false) {
+  if (write) await sql`SELECT id FROM designdesk.workspaces WHERE id = ${id} FOR UPDATE`
+  const [workspace] = await sql<Workspace[]>`
+    SELECT * FROM (${accessibleWorkspaces(sql, actor)}) AS permitted WHERE id = ${id}`
+  if (!workspace) throw new RequestError(404, 'WORKSPACE_UNAVAILABLE', 'This workspace is unavailable.')
+  if (workspace.role === 'member') {
+    throw new RequestError(403, 'WORKSPACE_MANAGE_REQUIRED', 'Only workspace managers can make this change.')
+  }
+  return workspace
+}
+
+async function roster(sql: TransactionSql, id: string) {
+  const members = await sql<WorkspaceMember[]>`
+    SELECT a.id, a.name, a.email, m.role FROM designdesk.workspace_members m
+    JOIN designdesk.accounts a ON a.id = m.account_id WHERE m.workspace_id = ${id} ORDER BY a.email`
+  const invitations = await sql<WorkspaceInvite[]>`
+    SELECT email, role FROM designdesk.workspace_invitations WHERE workspace_id = ${id} ORDER BY email`
+  return { members: [...members], invitations: [...invitations] }
 }
 
 export function createPostgresWorkspaces(pool: Sql) {
@@ -30,6 +65,61 @@ export function createPostgresWorkspaces(pool: Sql) {
       return [...await pool<Workspace[]>`
         ${accessibleWorkspaces(pool, actor)} ORDER BY w.name, w.id LIMIT 100
       `]
+    },
+    roster(actor: string, id: string) {
+      return pool.begin('isolation level repeatable read read only', async sql => {
+        await manager(sql, actor, id)
+        return roster(sql, id)
+      })
+    },
+    changeMembers(actor: string, id: string, fields: Record<string, unknown>) {
+      const email = readAccountEmail(fields.email)
+      const role = fields.role
+      const action = fields.action
+      if (action !== 'remove' && (action !== 'invite' || (role !== 'admin' && role !== 'member'))) {
+        throw new RequestError(422, 'INVALID_WORKSPACE_MEMBER_ACTION', 'Choose a valid membership change.')
+      }
+      return pool.begin(async sql => {
+        await lockWorkspaceRecipient(sql, email)
+        const workspace = await manager(sql, actor, id, true)
+        const [member] = await sql<{ id: string, owner: boolean, role: string | null }[]>`
+          SELECT a.id, w.owner_id = a.id AS owner, m.role FROM designdesk.accounts a
+          JOIN designdesk.workspaces w ON w.id = ${id}
+          LEFT JOIN designdesk.workspace_members m ON m.workspace_id = w.id AND m.account_id = a.id
+          WHERE a.email = ${email}`
+        const [pending] = await sql<WorkspaceInvite[]>`
+          SELECT role FROM designdesk.workspace_invitations WHERE workspace_id = ${id} AND email = ${email}`
+        if (member?.owner || (workspace.role !== 'owner' &&
+            (role === 'admin' || member?.role === 'admin' || pending?.role === 'admin'))) {
+          throw new RequestError(403, 'WORKSPACE_ROLE_FORBIDDEN', 'Your role cannot manage this workspace member.')
+        }
+        if (action === 'remove') {
+          if (!member?.role && !pending) throw new RequestError(404, 'INVITATION_UNAVAILABLE', 'This membership or invitation is unavailable.')
+          if (member) await sql`DELETE FROM designdesk.workspace_members WHERE workspace_id = ${id} AND account_id = ${member.id}`
+          await sql`DELETE FROM designdesk.workspace_invitations WHERE workspace_id = ${id} AND email = ${email}`
+        } else if (member) {
+          await sql`INSERT INTO designdesk.workspace_members VALUES (${id}, ${member.id}, ${role as string})
+            ON CONFLICT (workspace_id, account_id) DO UPDATE SET role = excluded.role`
+          await sql`DELETE FROM designdesk.workspace_invitations WHERE workspace_id = ${id} AND email = ${email}`
+        } else {
+          await sql`INSERT INTO designdesk.workspace_invitations VALUES (${id}, ${email}, ${role as string})
+            ON CONFLICT (workspace_id, email) DO UPDATE SET role = excluded.role`
+        }
+        return roster(sql, id)
+      })
+    },
+    setPolicy(actor: string, id: string, fields: Record<string, unknown>) {
+      const { allowLinks, libraryPublishers } = fields
+      if ((allowLinks !== true && allowLinks !== false && allowLinks !== 'on' && allowLinks !== 'off') ||
+          (libraryPublishers !== 'managers' && libraryPublishers !== 'members')) {
+        throw new RequestError(422, 'INVALID_WORKSPACE_POLICY', 'Choose a valid sharing and publishing policy.')
+      }
+      return pool.begin(async sql => {
+        await manager(sql, actor, id, true)
+        await sql`UPDATE designdesk.workspaces SET allow_links = ${allowLinks === true || allowLinks === 'on'},
+          library_publishers = ${libraryPublishers} WHERE id = ${id}`
+        return manager(sql, actor, id)
+      })
     },
     async create(actor: string, value: unknown) {
       const name = typeof value === 'string' ? value.trim() : ''

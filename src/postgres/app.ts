@@ -2,15 +2,20 @@ import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Sql } from 'postgres'
-import { json, readBody, RequestError } from '../http.js'
+import { mediaExtension, mediaUploadLimit } from '../frame-media.js'
+import { json, readBody, readBytes, RequestError } from '../http.js'
 import { createPostgresAuthHttp } from './auth-http.js'
 import { createPostgresCanvases } from './canvases.js'
 import { createPostgresFrames } from './frames.js'
+import { createPostgresMedia } from './media.js'
 import { createPostgresPages } from './pages.js'
 import { editorId } from './editor-ids.js'
 import { createPostgresWorkspaces } from './workspaces.js'
 
-const editorRoute = new RegExp('^/api/v1/canvas/(' + editorId.source.slice(1, -1) + ')'
+const identifier = editorId.source.slice(1, -1)
+const mediaRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/media(?:/(tickets|' + identifier + '))?$')
+const membershipRoute = new RegExp('^/api/v1/workspace/(' + identifier + ')/(members|policy)$')
+const editorRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')'
   + '/(pages|frames)(?:/(' + editorId.source.slice(1, -1) + ')(/history)?)?$')
 
 const designRoute = /^\/api\/v1\/(workspace|canvas)(?:\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}))?$/
@@ -19,6 +24,7 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
   const auth = createPostgresAuthHttp(pool, origin, inviteSignupEnabled)
   const workspaces = createPostgresWorkspaces(pool)
   const canvases = createPostgresCanvases(pool)
+  const media = createPostgresMedia(pool)
   const pages = createPostgresPages(pool)
   const frames = createPostgresFrames(pool)
 
@@ -27,8 +33,10 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
     if (await auth.handle(request, response, url, request.socket.remoteAddress ?? 'unknown')) return
     const design = designRoute.exec(url.pathname)
     const editor = editorRoute.exec(url.pathname)
+    const asset = mediaRoute.exec(url.pathname)
+    const membership = membershipRoute.exec(url.pathname)
     const session = url.pathname === '/api/v1/session'
-    if (!session && !design && !editor) throw new RequestError(404, 'NOT_FOUND', 'This page is unavailable.')
+    if (!session && !design && !editor && !asset && !membership) throw new RequestError(404, 'NOT_FOUND', 'This page is unavailable.')
     const method = request.method
     if (method !== 'GET' && (method !== 'POST' || session)) {
       response.setHeader('allow', session ? 'GET' : 'GET, POST')
@@ -40,6 +48,61 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
     const account = await auth.current(request)
     if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
     if (session) return json(response, 200, { account })
+    if (membership) {
+      const id = membership[1]!
+      if (membership[2] === 'members') {
+        const result = method === 'GET' ? await workspaces.roster(account.id, id)
+          : await workspaces.changeMembers(account.id, id, await readBody(request))
+        return json(response, 200, result)
+      }
+      if (method === 'POST') {
+        return json(response, 200, { workspace: await workspaces.setPolicy(account.id, id, await readBody(request)) })
+      }
+      response.setHeader('allow', 'POST')
+      throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Use a supported workspace operation.')
+    }
+    if (asset) {
+      const canvas = asset[1]!
+      const resource = asset[2]
+      if (method === 'GET' && !resource) return json(response, 200, await media.read(account.id, canvas))
+      if (method === 'GET' && resource && resource !== 'tickets') {
+        const file = await media.download(account.id, canvas, resource)
+        response.writeHead(200, {
+          'cache-control': 'private, no-store',
+          'content-type': file.mime,
+          'content-length': file.bytes.length,
+          'content-disposition': `attachment; filename="${file.id}.${mediaExtension[file.mime]}"`,
+          'content-security-policy': "sandbox; default-src 'none'",
+          'x-content-type-options': 'nosniff',
+          'cross-origin-resource-policy': 'same-origin',
+        })
+        response.end(file.bytes)
+        return
+      }
+      if (method === 'POST' && resource === 'tickets') {
+        return json(response, 201, await media.issueTicket(account.id, canvas, await readBody(request)))
+      }
+      if (method === 'POST' && !resource) {
+        const type = request.headers['content-type'] ?? ''
+        if (type.startsWith('multipart/form-data;')) {
+          const bytes = await readBytes(request, mediaUploadLimit + 32 * 1024)
+          let form: FormData
+          try {
+            form = await new Response(new Uint8Array(bytes), { headers: { 'content-type': type } }).formData()
+          } catch {
+            throw new RequestError(400, 'INVALID_UPLOAD', 'Choose a media file.')
+          }
+          if ((await auth.current(request))?.id !== account.id) {
+            throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+          }
+          return json(response, 201, await media.upload(account.id, canvas, form))
+        }
+        const fields = await readBody(request)
+        if (fields.operation === 'remove') return json(response, 200, await media.remove(account.id, canvas, fields.id))
+        if (fields.operation === 'apply') return json(response, 200, await frames.write(account.id, canvas, { ...fields, action: 'media' }))
+      }
+      throw new RequestError(422, 'INVALID_CANVAS_MEDIA', 'Choose a media action.')
+    }
     if (editor) {
       const [, canvas, resource, frame, history] = editor
       const active = url.searchParams.get('page')

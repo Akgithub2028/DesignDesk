@@ -2,7 +2,7 @@
 
 ## 5 December 2026 · PostgreSQL editor saves
 
-- **M7 #8 / MVP-03** adds PostgreSQL page and frame CRUD, layer edits, frame transfer, and durable frame history and restore. The PostgreSQL 18 HTTP fixture passes concurrent page revision rejection, stale frame denial, saved revision restore, reopen from a second backend, and cross-account denial. Membership management, durable media, and remaining editor parity are in progress.
+- **M7 #8 / MVP-03** adds PostgreSQL page and frame CRUD, layer edits, frame transfer, and durable frame history and restore. The PostgreSQL 18 HTTP fixture passes concurrent page revision rejection, stale frame denial, saved revision restore, reopen from a second backend, and cross-account denial. The same suite now verifies case-insensitive workspace invitations, signup matching and access revocation, and ticket-bound PNG uploads, failed validation rollback, single-use races, private download and attached asset retention. Remaining editor acceptance is in progress.
 
 ## 5 December 2026 · PostgreSQL cutover handoff
 

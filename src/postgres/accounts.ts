@@ -1,3 +1,4 @@
+import { applyWorkspaceInvites, lockWorkspaceRecipient } from './workspaces.js'
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
 import { RequestError } from '../http.js'
@@ -56,6 +57,7 @@ export function createPostgresAccounts(pool: Sql, now = Date.now) {
       const hash = (await boundedDerive(password, salt, address)).toString('hex')
       const account = { id: randomUUID(), email, name }
       return pool.begin(async transaction => {
+        await lockWorkspaceRecipient(transaction, email)
         const rows = sessionTokenPattern.test(invitation) ? await transaction`
           DELETE FROM designdesk.signup_invitations
           WHERE email = ${email} AND token_digest = ${digest(invitation)} AND expires_at > ${now()}
@@ -72,6 +74,7 @@ export function createPostgresAccounts(pool: Sql, now = Date.now) {
         if (!inserted.length) {
           throw new RequestError(409, 'SIGNUP_UNAVAILABLE', 'Could not create an account with these details.')
         }
+        await applyWorkspaceInvites(transaction, account.id, email)
         return { account, token: await begin(transaction, account.id, previousToken) }
       })
     },

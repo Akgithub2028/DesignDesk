@@ -52,7 +52,7 @@ export function createPostgresPages(pool: Sql) {
           active = randomUUID()
           const position = await nextPosition(sql, canvas)
           await sql`INSERT INTO designdesk.pages (id, canvas_id, title, position, background, layer_document)
-            VALUES (${active}, ${canvas}, ${name}, ${position}, ${template ? selected?.background ?? null : null}, ${layers}::jsonb)`
+            VALUES (${active}, ${canvas}, ${name}, ${position}, ${template ? selected?.background ?? null : null}, ${layers}::text::jsonb)`
           if (template) await copyFrames(sql, canvas, template, active, actor)
           before = null
           after = { page: active, position }
@@ -78,7 +78,7 @@ export function createPostgresPages(pool: Sql) {
               const original = await layerDocument(sql, canvas, page)
               changedLayers = changeLayerDocument(original, fields)
               if (changedLayers === original) return { pages, active, revision: pageRevision, layerDocument: original }
-              await sql`UPDATE designdesk.pages SET layer_document = ${changedLayers}::jsonb WHERE canvas_id = ${canvas} AND id = ${page}`
+              await sql`UPDATE designdesk.pages SET layer_document = ${changedLayers}::text::jsonb WHERE canvas_id = ${canvas} AND id = ${page}`
               before = { page, layers: original }
               after = { page, layers: changedLayers }
               break
@@ -116,7 +116,7 @@ export function createPostgresPages(pool: Sql) {
         const revision = pageRevision + 1
         await sql`UPDATE designdesk.canvases SET pages_revision = ${revision}, updated_at = ${Date.now()} WHERE id = ${canvas}`
         await sql`INSERT INTO designdesk.page_versions VALUES
-          (${canvas}, ${revision}, ${actor}, ${action}, ${JSON.stringify(before)}::jsonb, ${sql.json(after)})`
+          (${canvas}, ${revision}, ${actor}, ${action}, ${JSON.stringify(before)}::text::jsonb, ${sql.json(after)})`
         await sql`DELETE FROM designdesk.page_versions WHERE canvas_id = ${canvas} AND revision <= ${revision - 50}`
         const saved = await getCanvas(sql, actor, canvas)
         return { pages: saved.pages, active, revision, layerDocument: changedLayers }
