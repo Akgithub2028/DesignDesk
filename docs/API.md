@@ -58,6 +58,8 @@ The exchanged bearer token lasts one hour. A challenge accepts `scope: "browse" 
 
 ### Native design access
 
+Use `GET /api/v1/native/canvases` with an approved native bearer to search by `q` and filter by `ownership` (`all`, `owned`, or `shared`). Native clients with `edit` scope can post `{ "action": "create", "title": "…" }` to create a private canvas. Post `rename` with `title` or `duplicate` to `/api/v1/native/canvases/:canvas`. Renames require the current canvas edit role. Duplication requires current durable canvas access and creates an independent private copy.
+
 Use a native bearer with `read` or `edit` to list pages, frames and comments at `GET /api/v1/native/canvases/:canvas/pages`, `/frames` and `/comments`. Pass `page` to the frame list or append a frame ID to read the saved frame. Authorized design fields can contain authored markup.
 
 With `edit` scope and the current canvas role, post `create`, `edit`, `undo` or `redo` to the native frame collection using the same fields and revision requirements as the browser API. Use a UUID `requestId` to recover a frame save after a network interruption. Post `add` or `reply` to the native comments collection with current comment rights. The normal frame and comment role checks still apply.

@@ -187,6 +187,30 @@ test('native sign-in, design access, editor previews and task monitors enforce i
   const editGrant = await editSession.json()
   assert.equal(editGrant.scope, 'edit')
   const editorHeaders = { authorization: 'Bearer ' + editGrant.token }
+  const libraryPath = '/api/v1/native/canvases'
+  const newCanvas = { action: 'create', title: 'Native 私有 canvas' }
+  assert.equal((await post(origin, libraryPath, newCanvas, { authorization })).status, 403)
+  assert.equal((await post(origin, libraryPath, newCanvas, { cookie: session, origin })).status, 401)
+  assert.equal((await post(origin, libraryPath, newCanvas, { ...editorHeaders, origin: otherOrigin })).status, 403)
+  assert.equal((await post(otherOrigin, libraryPath, newCanvas, editorHeaders)).status, 401)
+  const own = await post(origin, libraryPath, newCanvas, editorHeaders)
+  assert.equal(own.status, 201)
+  const { canvas: privateCanvas } = await own.json()
+  assert.equal(privateCanvas.workspace_id, null)
+  assert.equal(privateCanvas.pages.length, 1)
+  const ownPath = libraryPath + '/' + privateCanvas.id
+  const ownTitle = { action: 'rename', title: 'Renamed 私有 canvas' }
+  assert.equal((await post(origin, ownPath, ownTitle, editorHeaders)).status, 200)
+  const copied = await post(origin, ownPath, { action: 'duplicate' }, editorHeaders)
+  assert.equal(copied.status, 201)
+  const { canvas: duplicate } = await copied.json()
+  assert.notEqual(duplicate.id, privateCanvas.id)
+  assert.notEqual(duplicate.pages[0].id, privateCanvas.pages[0].id)
+  const list = (query: string) => fetch(origin + libraryPath + query, { headers: editorHeaders })
+  const owned = await (await list('?ownership=owned&q=canvas')).json()
+  assert.deepEqual(new Set(owned.canvases.map((item: { id: string }) => item.id)), new Set([privateCanvas.id, duplicate.id]))
+  const shared = await (await list('?ownership=shared')).json()
+  assert.deepEqual(shared.canvases.map((item: { id: string }) => item.id), [canvas.id])
   const readDesign = (path: string, base = origin) => fetch(base + nativePath + path, { headers: editorHeaders })
   const mutate = (path: string, fields: object) => post(origin, nativePath + path, fields, editorHeaders)
   assert.equal((await readDesign('/pages', otherOrigin)).status, 401)
@@ -207,6 +231,7 @@ test('native sign-in, design access, editor previews and task monitors enforce i
   assert.equal((await mutate('/comments', { body: '検討してください', page: pages.pages[0].id, frame: draft.id })).status, 201)
   assert.match(JSON.stringify(await (await readDesign('/comments')).json()), /検討してください/)
   assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'comment' })).status, 200)
+  assert.equal((await post(origin, nativePath, ownTitle, editorHeaders)).status, 403)
   assert.equal((await mutate('/frames', { action: 'edit', frame: draft.id, revision: draft.revision + 2, x: 75 })).status, 403)
   assert.equal((await mutate('/comments', { body: 'Comment role retained' })).status, 201)
   const queue = { action: 'queue', page: canvas.pages[0].id, brief: 'Private monitoring fixture', drafts: 1, requestId: randomUUID() }
@@ -221,6 +246,9 @@ test('native sign-in, design access, editor previews and task monitors enforce i
   assert.deepEqual(await retriedTask.json(), { id: task, state: 'queued', repeated: true })
   assert.equal((await mutate('/tasks', { ...queue, brief: 'Different brief' })).status, 409)
   assert.deepEqual(await (await post(origin, '/api/v1/native/read-only', {}, editorHeaders)).json(), { scope: 'read' })
+  assert.equal((await post(origin, libraryPath, newCanvas, editorHeaders)).status, 403)
+  assert.equal((await post(origin, ownPath, ownTitle, editorHeaders)).status, 403)
+  assert.equal((await post(origin, ownPath, { action: 'duplicate' }, editorHeaders)).status, 403)
   assert.equal((await mutate('/frames', { action: 'edit', frame: draft.id, revision: draft.revision + 2, x: 75 })).status, 403)
   assert.equal((await mutate('/comments', { body: 'Denied while read-only' })).status, 403)
   assert.equal((await readDesign('/frames/' + draft.id)).status, 200)
