@@ -15,7 +15,7 @@
 ## 5 December 2026 · M6 instance settings and free-tier checks
 
 - **ADM-02 #75** adds administrator overrides for password signup, verified default-workspace enrollment, and automatic OIDC sign-in. Successful administrator sign-in through the configured issuer is required to enable the redirect. Direct password sign-in remains available at `/signin?manual=1`.
-- **Verification** lint, type checking, build, and all 13 selected foundation, administration, workspace and OIDC tests passed. The fixtures cover role denial, signup toggles and default reset, verified enrollment, support-session denial and the SSO lockout safeguard.
+- **Verification** lint, type checking, build, and all 13 selected foundation, administration, workspace and OIDC tests passed. The fixtures cover role denial, signup toggles and default reset, verified enrollment, support-session denial and the SSO lockout safeguard. Chromium verified the support preview and exit, and exercised signup off and reset through the settings form.
 - **M6 #7** lockfile review found six runtime entries with MIT, MIT-0 or BSD-2-Clause declarations. Both npm audit commands reported zero known advisories. Release artifact notices and licensing sign-off remain open in the [license audit](../LICENSE_AUDIT.md).
 
 ## 5 December 2026 · Free-tier launch MVP
