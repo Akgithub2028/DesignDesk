@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
@@ -13,7 +13,7 @@ import { readConfig } from '../src/config.js'
 import { openDatabase } from '../src/database.js'
 import { createApp } from '../src/server.js'
 
-test('native sign-in, canvas links, editor previews and task monitors enforce instance and access', async t => {
+test('native sign-in, design access, editor previews and task monitors enforce instance and scope', async t => {
   let clock = Date.now()
   async function instance() {
     const database = openDatabase(':memory:')
@@ -44,16 +44,17 @@ test('native sign-in, canvas links, editor previews and task monitors enforce in
   const otherSession = cookie(await post(otherOrigin, '/register', credentials, { origin: otherOrigin }))
   assert.ok(session)
   assert.ok(otherSession)
-  const start = async () => {
-    const response = await post(origin, '/api/v1/native/challenges', {})
+  const start = async (scope?: string) => {
+    const response = await post(origin, '/api/v1/native/challenges', { scope })
     assert.equal(response.status, 201)
     const challenge = await response.json()
     assert.equal(challenge.verificationUri, origin + '/native/signin')
     assert.equal(challenge.expiresIn, 300)
+    assert.equal(challenge.scope, scope ?? 'browse')
     return challenge
   }
-  const approve = (code: string, value = password) =>
-    post(origin, '/native/signin', { code, password: value }, { origin, cookie: session })
+  const approve = (code: string, value = password, access?: string) =>
+    post(origin, '/native/signin', { code, password: value, access }, { origin, cookie: session })
   const exchange = (proof: string, base = origin) => post(base, '/api/v1/native/exchange', { proof })
   const expired = await start()
   clock += 300_000
@@ -172,6 +173,45 @@ test('native sign-in, canvas links, editor previews and task monitors enforce in
   assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'edit' })).status, 200)
   const disconnectGrant = await issueGrant()
 
+  const nativePath = '/api/v1/native/canvases/' + canvas.id
+  assert.equal((await get(nativePath + '/pages')).status, 403)
+  assert.equal((await post(origin, '/api/v1/native/challenges', { scope: '*' })).status, 422)
+  const nativeDesignChallenge = await start('edit')
+  assert.equal((await approve(nativeDesignChallenge.code, password, 'read')).status, 422)
+  assert.equal((await approve(nativeDesignChallenge.code, password, 'edit')).status, 200)
+  const editSession = await exchange(nativeDesignChallenge.proof)
+  assert.equal(editSession.status, 200)
+  const editGrant = await editSession.json()
+  assert.equal(editGrant.scope, 'edit')
+  const editorHeaders = { authorization: 'Bearer ' + editGrant.token }
+  const readDesign = (path: string, base = origin) => fetch(base + nativePath + path, { headers: editorHeaders })
+  const mutate = (path: string, fields: object) => post(origin, nativePath + path, fields, editorHeaders)
+  assert.equal((await readDesign('/pages', otherOrigin)).status, 401)
+  const pages = await (await readDesign('/pages')).json()
+  assert.equal(pages.pages[0].id, canvas.pages[0].id)
+  const frameSave = { action: 'create', page: pages.pages[0].id, title: 'Native frame', source: '<main>初稿</main>', requestId: randomUUID() }
+  assert.equal((await post(origin, nativePath + '/frames', frameSave, { ...editorHeaders, origin: otherOrigin })).status, 403)
+  const nativeFrame = await mutate('/frames', frameSave)
+  assert.equal(nativeFrame.status, 201)
+  const { frame: draft } = await nativeFrame.json()
+  assert.equal((await (await mutate('/frames', frameSave)).json()).frame.id, draft.id)
+  assert.equal((await (await readDesign('/frames')).json()).frames.length, 2)
+  assert.equal((await mutate('/frames', { action: 'edit', frame: draft.id, revision: draft.revision, x: 25 })).status, 200)
+  assert.equal((await mutate('/frames', { action: 'edit', frame: draft.id, revision: draft.revision, x: 51 })).status, 409)
+  assert.equal((await (await readDesign('/frames/' + draft.id)).json()).frame.x, 25)
+  assert.equal((await mutate('/frames', { action: 'undo', frame: draft.id, revision: draft.revision + 1 })).status, 200)
+  assert.equal((await (await readDesign('/frames/' + draft.id)).json()).frame.x, draft.x)
+  assert.equal((await mutate('/comments', { body: '検討してください', page: pages.pages[0].id, frame: draft.id })).status, 201)
+  assert.match(JSON.stringify(await (await readDesign('/comments')).json()), /検討してください/)
+  assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'comment' })).status, 200)
+  assert.equal((await mutate('/frames', { action: 'edit', frame: draft.id, revision: draft.revision + 2, x: 75 })).status, 403)
+  assert.equal((await mutate('/comments', { body: 'Comment role retained' })).status, 201)
+  assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'edit' })).status, 200)
+  assert.deepEqual(await (await post(origin, '/api/v1/native/read-only', {}, editorHeaders)).json(), { scope: 'read' })
+  assert.equal((await mutate('/frames', { action: 'edit', frame: draft.id, revision: draft.revision + 2, x: 75 })).status, 403)
+  assert.equal((await mutate('/comments', { body: 'Denied while read-only' })).status, 403)
+  assert.equal((await readDesign('/frames/' + draft.id)).status, 200)
+
   const taskPath = canvasPath + '/design-tasks'
   const userPost = (path: string, fields: object) => post(origin, path, fields, { origin, cookie: session })
   const queue = { action: 'queue', page: canvas.pages[0].id, brief: 'Private monitoring fixture', drafts: 1 }
@@ -203,6 +243,7 @@ test('native sign-in, canvas links, editor previews and task monitors enforce in
   assert.equal((await watch('start')).status, 200)
   assert.equal((await ownerPost(canvasPath + '/access', { action: 'revoke', member: account.id })).status, 200)
   assert.equal((await get(monitor)).status, 404)
+  assert.equal((await readDesign('/frames/' + draft.id)).status, 404)
   assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'edit' })).status, 200)
   assert.equal((await get(monitor)).status, 404)
   assert.equal((await watch('start')).status, 200)

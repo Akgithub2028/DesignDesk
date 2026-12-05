@@ -48,6 +48,13 @@
 
 Read-only connection probes from Cloud returned proxy `403` for OpenAI, Anthropic, Linear, Slack, Meta and Stripe on 5 December. Live acceptance evidence remains pending for the affected provider work.
 
+## 5 December 2026 · M5 native design API
+
+- **P2 MOB-01 #68 and MOB-02 #69** add explicit browser approval for native design reads and edits, including revision-checked frame saves, undo and anchored comments. The device can downgrade its own session to read-only. Previously issued device tokens remain browse-scoped.
+- **Verification** lint, type checking, build and the native HTTP fixture passed. The fixture exercises edit consent, replayed frame saves, stale revisions, Unicode comments, canvas role enforcement, device read-only mode and access loss. The SQLite upgrade from 60 to 61 preserved the previous access of active sessions and pending challenges.
+- **Remaining P2 work** CLI-02 #55 still needs the native desktop host and signed updates. MOB-01–03 #68–70 need platform app and notification implementation and device verification. The merged provider work under #53, #59, #60 and #61 needs approved test accounts and provider egress. WSP-03 #71 requires an approved Stripe test pilot.
+- **P3 AI-06 #72** remains gated on confirmed provider terms and approved pilot enrollment. No pilot verification is recorded.
+
 ## 5 December 2026 · Native task monitor
 
 - **MOB-03 #70** adds opt-in native polling for an account's tasks. The server registers one monitor per task and native session, records terminal status even if the task is quickly retried, and retires the registration after delivery or sign-out.

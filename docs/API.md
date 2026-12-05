@@ -54,7 +54,15 @@ Authorized accounts can list recent comments at `GET /api/v1/canvas/:id/comments
 
 The native client starts at `POST /api/v1/native/challenges`. Show the returned `code` and open `verificationUri` on the same instance. The signed-in user enters the code and confirms their password there. Keep the returned `proof` in the native process. Poll `POST /api/v1/native/exchange` with `{ "proof": "…" }` at the returned interval while approval is pending. The challenge lasts five minutes and can be exchanged once.
 
-The exchanged bearer token lasts one hour and is accepted by the native session, canvas, editor grant, and logout routes. It cannot be used as a browser cookie or for canvas writes. Avoid logging proofs and bearer tokens.
+The exchanged bearer token lasts one hour. A challenge accepts `scope: "browse" | "read" | "edit"` and defaults to `browse`. The browser must explicitly approve `read` or `edit`, and approval cannot expand the requested scope. The exchange and native session endpoints report the granted scope. Existing tokens keep browse access for canvas discovery, editor grants and task monitoring. Keep proofs and bearer tokens out of logs and browser cookies.
+
+### Native design access
+
+Use a native bearer with `read` or `edit` to list pages, frames and comments at `GET /api/v1/native/canvases/:canvas/pages`, `/frames` and `/comments`. Pass `page` to the frame list or append a frame ID to read the saved frame. Authorized design fields can contain authored markup.
+
+With `edit` scope and the current canvas role, post `create`, `edit`, `undo` or `redo` to the native frame collection using the same fields and revision requirements as the browser API. Use a UUID `requestId` to recover a frame save after a network interruption. Post `add` or `reply` to the native comments collection with current comment rights. The normal frame and comment role checks still apply.
+
+Post to `/api/v1/native/read-only` to downgrade an edit token immediately. Switching back to editing requires a new browser-approved challenge. A revoked canvas grant makes the resource unavailable on the next request.
 
 ### Desktop links and editor previews
 

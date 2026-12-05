@@ -8,6 +8,7 @@ const pollDelay = 5000
 const embedAge = 60_000
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 const random = () => randomBytes(32).toString('hex')
+type NativeScope = 'browse' | 'read' | 'edit'
 
 function expired() {
   return new RequestError(422, 'HANDOFF_EXPIRED', 'This sign-in request is invalid, expired or already used.')
@@ -37,21 +38,26 @@ export function createNativeAuth(database: DatabaseSync, now = Date.now) {
 
   function sessionAccount(session: string) {
     return database.prepare(`
-      SELECT a.id, a.email, a.name FROM native_sessions AS s JOIN accounts AS a ON a.id = s.account_id
+      SELECT a.id, a.email, a.name, s.scope FROM native_sessions AS s JOIN accounts AS a ON a.id = s.account_id
       WHERE s.token_digest = ? AND s.expires_at > ?
-    `).get(session, now()) as { id: string, email: string, name: string } | undefined
+    `).get(session, now()) as { id: string, email: string, name: string, scope: NativeScope } | undefined
   }
 
   function session(authorization: string | undefined) {
     const token = accessToken(authorization)
     if (!token) return undefined
     const sessionDigest = digest(token)
-    const account = sessionAccount(sessionDigest)
-    return account ? { account, sessionDigest } : undefined
+    const current = sessionAccount(sessionDigest)
+    if (!current) return undefined
+    const { scope, ...account } = current
+    return { account, sessionDigest, scope }
   }
 
   return {
-    start(address: string) {
+    start(address: string, scope: unknown = 'browse') {
+      if (scope !== 'browse' && scope !== 'read' && scope !== 'edit') {
+        throw new RequestError(422, 'INVALID_NATIVE_SCOPE', 'Choose browse, read or edit access.')
+      }
       limitRequests(address)
       const time = now()
       database.prepare('DELETE FROM native_challenges WHERE expires_at <= ?').run(time)
@@ -59,21 +65,29 @@ export function createNativeAuth(database: DatabaseSync, now = Date.now) {
       const proof = random()
       const code = randomBytes(5).toString('hex').toUpperCase()
       const row = database.prepare(`
-        INSERT OR IGNORE INTO native_challenges (proof_digest, code_digest, expires_at)
-        SELECT ?, ?, ? WHERE (SELECT count(*) FROM native_challenges) < 256
-      `).run(digest(proof), digest(code), time + challengeAge)
+        INSERT OR IGNORE INTO native_challenges (proof_digest, code_digest, expires_at, scope)
+        SELECT ?, ?, ?, ? WHERE (SELECT count(*) FROM native_challenges) < 256
+      `).run(digest(proof), digest(code), time + challengeAge, scope)
       if (!row.changes) throw new RequestError(429, 'HANDOFF_LIMIT', 'Too many sign-in requests. Try again shortly.')
-      return { proof, code, expiresIn: challengeAge / 1000, interval: pollDelay / 1000 }
+      return { proof, code, scope, expiresIn: challengeAge / 1000, interval: pollDelay / 1000 }
     },
 
-    approve(id: string, value: unknown) {
+    approve(id: string, value: unknown, approval: unknown) {
       const code = typeof value === 'string' ? value.trim().toUpperCase() : ''
       if (!/^[A-F0-9]{10}$/.test(code)) throw expired()
+      const scope = approval === 'read' || approval === 'edit' ? approval : 'browse'
+      const time = now()
       const approved = database.prepare(`
         UPDATE native_challenges SET account_id = ?
         WHERE code_digest = ? AND expires_at > ? AND account_id IS NULL
-      `).run(id, digest(code), now())
-      if (!approved.changes) throw expired()
+          AND (scope = 'browse' OR scope = ? OR (scope = 'read' AND ? = 'edit'))
+      `).run(id, digest(code), time, scope, scope)
+      if (!approved.changes) {
+        const pending = database.prepare('SELECT scope FROM native_challenges WHERE code_digest = ? AND expires_at > ? AND account_id IS NULL')
+          .get(digest(code), time)
+        if (pending) throw new RequestError(422, 'HANDOFF_SCOPE_REQUIRED', 'Approve the access requested by the trusted client or start a request with less access.')
+        throw expired()
+      }
     },
 
     exchange(value: unknown) {
@@ -83,7 +97,7 @@ export function createNativeAuth(database: DatabaseSync, now = Date.now) {
       database.exec('BEGIN IMMEDIATE')
       try {
         const pending = database.prepare(`
-          SELECT account_id, last_polled_at FROM native_challenges WHERE proof_digest = ? AND expires_at > ?
+          SELECT account_id, last_polled_at, scope FROM native_challenges WHERE proof_digest = ? AND expires_at > ?
         `).get(proof, time)
         if (!pending) throw expired()
         if (typeof pending.last_polled_at === 'number' && time - pending.last_polled_at < pollDelay) {
@@ -95,10 +109,12 @@ export function createNativeAuth(database: DatabaseSync, now = Date.now) {
           return null
         }
         const token = random()
-        database.prepare('INSERT INTO native_sessions VALUES (?, ?, ?)').run(digest(token), pending.account_id, time + tokenAge)
+        const scope = pending.scope as NativeScope
+        database.prepare('INSERT INTO native_sessions (token_digest, account_id, expires_at, scope) VALUES (?, ?, ?, ?)')
+          .run(digest(token), pending.account_id, time + tokenAge, scope)
         database.prepare('DELETE FROM native_challenges WHERE proof_digest = ?').run(proof)
         database.exec('COMMIT')
-        return { token, expiresIn: tokenAge / 1000 }
+        return { token, scope, expiresIn: tokenAge / 1000 }
       } catch (error) {
         database.exec('ROLLBACK')
         throw error
@@ -109,6 +125,12 @@ export function createNativeAuth(database: DatabaseSync, now = Date.now) {
       return session(authorization)?.account
     },
     session,
+
+    restrictToRead(sessionDigest: string) {
+      const downgraded = database.prepare("UPDATE native_sessions SET scope = 'read' WHERE token_digest = ? AND scope = 'edit'")
+        .run(sessionDigest)
+      return { scope: downgraded.changes ? 'read' : sessionAccount(sessionDigest)?.scope }
+    },
 
     grantPreview(authorization: string | undefined, origin: string, canvas: string, frame: string, revision: number) {
       const token = accessToken(authorization)

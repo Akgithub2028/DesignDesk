@@ -823,6 +823,8 @@ const migrations = [
   ) STRICT;
   CREATE INDEX IF NOT EXISTS meta_creative_frame ON meta_creative_frames(frame_id);
   ${nativeTaskMonitorSchema}`,
+  `ALTER TABLE native_challenges ADD COLUMN scope TEXT NOT NULL DEFAULT 'browse' CHECK(scope IN ('browse', 'read', 'edit'));
+  ALTER TABLE native_sessions ADD COLUMN scope TEXT NOT NULL DEFAULT 'browse' CHECK(scope IN ('browse', 'read', 'edit'));`,
 ]
 
 export function writeTransaction<T>(database: DatabaseSync, work: () => T) {

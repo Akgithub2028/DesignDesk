@@ -177,11 +177,16 @@ export function nativeSignInPage(email: string, approved = false, error?: string
   return html('Connect native client', `<header class="topbar">${brand}</header>
     <main id="main" class="auth-form"><h1>Connect native client</h1>
       ${approved ? '<p role="status">Client approved. Return to the app that displayed your code.</p>' : `
-      <p>Connect a client as ${escape(email)}. Enter the code shown in the app you opened. The client can read your account and find canvases you can access.</p>
+      <p>Connect a client as ${escape(email)}. Enter the code shown in the app you opened and approve the access it needs.</p>
       ${feedback(error)}
       <form method="post" action="/native/signin">
         <label>Client code<input name="code" maxlength="10" autocapitalize="characters" autocomplete="off" required></label>
         <label>Current password<input name="password" type="password" autocomplete="current-password" required></label>
+        <label>Approve up to<select name="access">
+          <option value="browse">Find canvases and open editor previews</option>
+          <option value="read">Also read frames and comments</option>
+          <option value="edit">Also edit frames and post comments</option>
+        </select></label>
         <button class="primary" type="submit">Approve client</button>
       </form>`}
       <a href="/">Back to canvases</a>

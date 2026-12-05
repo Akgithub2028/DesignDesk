@@ -293,6 +293,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const previewGrant = path === '/api/v1/native/editor-grants'
     const previewExchange = path === '/api/v1/native/editor-exchange'
     const nativeMonitor = /^\/api\/v1\/native\/canvases\/([a-f0-9-]{36})\/tasks\/([a-f0-9-]{36})\/monitor$/.exec(path)
+    const nativeContent = /^\/api\/v1\/native\/canvases\/([a-f0-9-]{36})\/(pages|comments|frames(?:\/([a-f0-9-]{36}))?)$/.exec(path)
+    const nativeReadOnly = path === '/api/v1/native/read-only'
 
     if (path === '/api/v1/integrations/slack/events' && post) {
       const signature = request.headers['x-slack-signature'], timestamp = request.headers['x-slack-request-timestamp']
@@ -454,7 +456,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (path === '/assets/design-tasks.js') return send(response, 200, 'text/javascript', taskStatusScript)
       if (path === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
     } else if (post && request.headers.origin !== config.origin.origin &&
-        !(request.headers.origin === undefined && (nativePublic || nativeLogout || previewGrant || previewExchange || nativeMonitor))) {
+        !(request.headers.origin === undefined && (nativePublic || nativeLogout || previewGrant || previewExchange ||
+          nativeMonitor || nativeContent || nativeReadOnly))) {
       throw new RequestError(403, 'ORIGIN_DENIED', 'This submission must come from the DesignDesk origin.')
     }
 
@@ -472,7 +475,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
 
     if (nativePublic && post) {
       if (path === '/api/v1/native/challenges') {
-        return json(response, 201, { ...nativeAuth.start(address), verificationUri: new URL('/native/signin', config.origin).href })
+        const fields = request.headers['content-type'] ? await readBody(request) : undefined
+        return json(response, 201, { ...nativeAuth.start(address, fields?.scope), verificationUri: new URL('/native/signin', config.origin).href })
       }
       const fields = await readBody(request)
       const grant = nativeAuth.exchange(fields.proof)
@@ -528,16 +532,46 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       return json(response, 200, taskQueue.monitor(native.account.id, native.sessionDigest, nativeMonitor[1]!, nativeMonitor[2]!, action))
     }
 
+    if (nativeContent && (method === 'GET' || post)) {
+      const [, canvasId, section, frameId] = nativeContent
+      const fields = post ? await readBody(request, section === 'frames' ? 160 * 1024 : 8192) : undefined
+      const native = nativeAuth.session(request.headers.authorization)
+      if (!native) throw new RequestError(401, 'NATIVE_SESSION_REQUIRED', 'Connect your native client to continue.')
+      if (native.scope === 'browse' || (post && native.scope !== 'edit')) {
+        throw new RequestError(403, 'NATIVE_SCOPE_REQUIRED', 'Approve a native client with the requested design access.')
+      }
+      const actor = native.account.id
+      const canvas = canvases.get(actor, canvasId!)
+      if (section === 'comments') {
+        if (!fields) return json(response, 200, { comments: comments.list(canvas, actor) })
+        if (fields.action !== undefined && fields.action !== 'add' && fields.action !== 'reply') {
+          throw new RequestError(422, 'INVALID_NATIVE_ACTION', 'Add a comment or reply from the native client.')
+        }
+        return json(response, 201, comments.change(canvas, actor, fields))
+      }
+      if (!fields) {
+        if (section === 'pages') return json(response, 200, { pages: canvas.pages, revision: canvas.pageRevision })
+        if (frameId) return json(response, 200, { frame: canvases.frame(actor, canvas.id, frameId) })
+        const page = url.searchParams.get('page') ?? canvas.pages[0]?.id
+        return json(response, 200, { frames: page ? canvases.frames(actor, canvas.id, page) : [] })
+      }
+      if (section !== 'frames' || (fields.action !== 'create' && fields.action !== 'edit' && fields.action !== 'undo' && fields.action !== 'redo')) {
+        throw new RequestError(422, 'INVALID_NATIVE_ACTION', 'Create, edit, undo or redo a frame from the native client.')
+      }
+      return json(response, fields.action === 'create' ? 201 : 200, canvases.editFrame(actor, canvas.id, fields))
+    }
+
     if ((path === '/api/v1/native/session' && method === 'GET') ||
-        (path === '/api/v1/native/canvases' && method === 'GET') || (nativeLogout && post)) {
-      const native = nativeAuth.find(request.headers.authorization)
+        (path === '/api/v1/native/canvases' && method === 'GET') || ((nativeLogout || nativeReadOnly) && post)) {
+      const native = nativeAuth.session(request.headers.authorization)
       if (!native) throw new RequestError(401, 'NATIVE_SESSION_REQUIRED', 'Connect your native client to continue.')
       if (nativeLogout) {
         nativeAuth.end(request.headers.authorization)
         return json(response, 200, { signedOut: true })
       }
-      if (path === '/api/v1/native/session') return json(response, 200, { account: native })
-      return json(response, 200, { canvases: canvases.list(native.id, (url.searchParams.get('q') ?? '').trim()) })
+      if (nativeReadOnly) return json(response, 200, nativeAuth.restrictToRead(native.sessionDigest))
+      if (path === '/api/v1/native/session') return json(response, 200, { account: native.account, scope: native.scope })
+      return json(response, 200, { canvases: canvases.list(native.account.id, (url.searchParams.get('q') ?? '').trim()) })
     }
 
     if (path === '/native/signin' && (method === 'GET' || post)) {
@@ -546,7 +580,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const fields = await readBody(request)
       try {
         await confirmPassword(fields.password)
-        nativeAuth.approve(account.id, fields.code)
+        nativeAuth.approve(account.id, fields.code, fields.access)
         return html(response, nativeSignInPage(account.email, true))
       } catch (error) {
         if (!(error instanceof RequestError)) throw error
