@@ -6,6 +6,7 @@ import type { createModelAccounts } from './model-accounts.js'
 import type { createIntegrations } from './integrations.js'
 import type { createImageTools } from './image-tools.js'
 import type { createLinearDelegation } from './linear-delegation.js'
+import type { SlackDeliveryStatus } from './slack-delegation.js'
 import type { createRepositoryImport } from './repository-import.js'
 import type { createDesignTasks } from './design-tasks.js'
 import type { memoryHistory, readMemory } from './design-memory.js'
@@ -1421,7 +1422,8 @@ export function repositoryImportPage(name: string, canvas: Canvas & { pages: Pag
     </main>`)
 }
 
-export function automationsPage(name: string, canvas: Canvas & { pages: Page[] }, workflows: ReturnType<ReturnType<typeof createAutomations>['list']>) {
+export function automationsPage(name: string, canvas: Canvas & { pages: Page[] }, workflows: ReturnType<ReturnType<typeof createAutomations>['list']>,
+  slack?: SlackDeliveryStatus[]) {
   type Workflow = typeof workflows[number]
   const path = `/canvas/${canvas.id}/automations`
   const fields = (flow?: Workflow) => {
@@ -1431,7 +1433,8 @@ export function automationsPage(name: string, canvas: Canvas & { pages: Page[] }
     return `<label>Name<input name="name" required maxlength="80" value="${escape(flow?.name ?? '')}"></label>
       <label>Trigger<select name="trigger">${options(['manual', 'approval', 'schedule'], flow?.trigger)}</select></label>
       <label>State<select name="enabled"><option value="off">Disabled</option><option value="on"${flow?.enabled ? ' selected' : ''}>Enabled</option></select></label>
-      <label>Preset<select name="preset"><option value="record">Record handoff</option><option value="design-handoff">Queue design and record handoff</option></select></label>
+      <label>Preset<select name="preset"><option value="record">Record handoff</option><option value="design-handoff">Queue design and record handoff</option>
+        ${slack ? '<option value="slack-handoff">Record handoff and post to Slack</option>' : ''}</select></label>
       ${flow ? `<label>Steps, separated by commas<input name="steps" value="${flow.definition.steps.join(', ')}"></label>` : ''}
       <label>Design destination<select name="page"><option value="">No design task</option>${canvas.pages.map(page =>
         `<option value="${page.id}"${flow?.definition.page === page.id ? ' selected' : ''}>${escape(page.title)}</option>`).join('')}</select></label>
@@ -1451,13 +1454,19 @@ export function automationsPage(name: string, canvas: Canvas & { pages: Page[] }
         ${fields(flow)}<button name="action" value="update">Save automation</button>
         <button name="action" value="run" formnovalidate>Run now</button><button name="action" value="stop" formnovalidate>Stop run</button>
         <button name="action" value="delete" formnovalidate>Delete automation</button></form>
-      ${flow.history.length ? `<ul>${flow.history.map(run => `<li>${escape(run.trigger)} · ${escape(run.state)} · step ${run.step}
+      ${flow.history.length ? `<ul>${flow.history.map(run => {
+        const posted = slack?.find(item => item.run === run.id)
+        const mayPost = slack && run.state === 'completed' && run.handoff && (run.handoff.frames.length || run.handoff.approvals.length)
+        return `<li>${escape(run.trigger)} · ${escape(run.state)} · step ${run.step}
         ${run.message ? `· ${escape(run.message)}` : ''}
         ${run.task ? `<a href="/canvas/${canvas.id}/design-tasks">Design task</a>` : ''}
         ${(run.handoff?.frames ?? []).map(frame =>
           `<a href="/canvas/${canvas.id}?frame=${frame}">Open generated frame</a>`).join(' ')}
         ${(run.handoff?.approvals ?? []).map(({ frame, revision }) =>
-          `<a href="/canvas/${canvas.id}/frames/${frame}/preview?revision=${revision}">Open approved revision</a>`).join(' ')}</li>`).join('')}</ul>` : '<p>No runs yet.</p>'}</section>`).join('')}
+          `<a href="/canvas/${canvas.id}/frames/${frame}/preview?revision=${revision}">Open approved revision</a>`).join(' ')}
+        ${posted ? `<span>Slack delivery ${escape(posted.delivery)}</span>` : mayPost ? `<form method="post" action="${path}">
+          <input type="hidden" name="run" value="${run.id}"><button name="action" value="slack-handoff">Post handoff to Slack</button></form>` : ''}</li>`
+      }).join('')}</ul>` : '<p>No runs yet.</p>'}</section>`).join('')}
   </main>`)
 }
 

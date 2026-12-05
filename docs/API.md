@@ -166,6 +166,8 @@ Owners can `GET /api/v1/canvas/:id/automations` for definitions and recent runs,
 
 Use the `record` preset to save an approval handoff or `design-handoff` to queue a local design task, wait for it, then record generated frame links. For explicit workflows use up to six `steps` from `queue`, `wait` and `record`. Every queue step requires a wait before another queue or handoff. A design step needs a destination `page` and a `brief`. Canvas access and approval are rechecked before each step. The engine stops dependent work when approval is stale and limits each run to one hour.
 
+An owner with a Slack grant for the canvas can use the `slack-handoff` preset or put `slack` last, immediately after `record`. The run waits for posting to the configured channel. It stops if approval or access lapses and records an unconfirmed outcome when Slack may have accepted the post. To explicitly share an already completed run, send `{action:"slack-handoff", run}` to the same endpoint. A posted handoff contains a DesignDesk link. Existing canvas permissions still control access to the linked content.
+
 Schedules accept an IANA `zone`, local `time` in `HH:mm`, and `frequency` of `daily`, `weekdays` or `weekly`. Weekly schedules also require `weekday` from `Mon` through `Sun`. An occurrence is keyed by the local date. When a clock moves forward past the selected time, that day's run becomes due at the next available time. When a clock moves back, the repeated local hour cannot create a second run. The scheduler resumes from persisted state and evaluates the current local day after restart.
 
 ## Local runner availability
@@ -239,6 +241,14 @@ The CLI writes a JSON result on stdout or a JSON error on stderr. Device login p
 `GET /api/v1/integrations` lists configured providers, connected account metadata and currently available actions. `POST` with `{action:"connect", provider:"github"}` or `provider:"linear"` returns the browser consent destination. Complete consent using the same signed-in browser session. The callback is single-use and expires after five minutes.
 
 `GET /api/v1/integrations/:provider/profile` verifies and returns the current provider profile. `POST /api/v1/integrations` with `{action:"disconnect", provider}` deletes the local credential and disables provider actions for that account. Callback codes and access tokens are not returned by the API.
+
+## Slack delegation
+
+Install an approved Slack app with `app_mentions:read` and `chat:write`, invite it to one designated channel, and point Events API `app_mention` at `POST /api/v1/integrations/slack/events`. Configure the app's signing secret and bot token as `SLACK_SIGNING_SECRET` and `SLACK_BOT_TOKEN`. Set `SLACK_APP_ID`, `SLACK_TEAM_ID`, `SLACK_CHANNEL_ID`, `SLACK_REQUESTER_ID` and `SLACK_BOT_USER_ID` for the installation. The designated canvas owner provides a scoped edit key with Allow task intake enabled as `SLACK_INTAKE_KEY`. Set `SLACK_PAGE_ID` to a page on that canvas. Rotate or revoke the key through Agent connections. Keep both tokens in protected instance configuration.
+
+DesignDesk authenticates the raw event within a five-minute signature window, accepts mentions from the selected Slack user and channel, and deduplicates on the workspace and event ID. The application queues the mention text as untrusted task context. The bot posts a queued message and a terminal result to the originating thread after checking its Slack installation and the owner's current grant. Replies contain status and a private DesignDesk link. The owner can retrieve recent delivery states through `GET /api/v1/integrations/slack`.
+
+An `unconfirmed` delivery may already appear in Slack. DesignDesk keeps the receipt for inspection and avoids an automatic second post. `canceled` means access or approval lapsed before the provider write. `rejected` means Slack rejected the destination or the bot credentials, or the installation check repeatedly failed.
 
 ## Linear delegation
 

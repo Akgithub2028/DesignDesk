@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · M5 integration merge and Slack verification
+
+- **INT-02 #59 and AI-08 #51** merged in PRs #135 and #136 after the verification and production-package jobs passed. The combined revision passed 44 Node tests and preserved Linear activity receipts while installing the image schema. Both issues still require live provider acceptance.
+- **INT-03 #60** implements signed Slack mention intake and scoped thread replies. **AUT-02 #53** adds an owner-configured Slack posting step and explicit posting from completed handoffs. Fixture acceptance exercises out-of-scope input, duplicate events, ambiguous posting and approval revocation during provider preflight.
+- **Blocked verification** Slack requires an approved test app, one matched workspace, channel and actor, a canvas-owner intake grant and outbound access to `slack.com`. The Cloud connection probe returned proxy `403`. AUT-02 still needs Meta pulls and issue creation. INT-04 #61 still needs an approved Meta test installation and provider access.
+
 ## 5 December 2026 · M5 verification status
 
 [M5 #6](https://github.com/Akgithub2028/DesignDesk/issues/6) has 20 closed feature issues and 12 open. AI-05 #50, INT-01 #58, IO-05 #65 and IO-09 #67 merged in PRs #131–134 after the verification and production-package jobs passed. The repository work-card suite passed all 42 local tests. The GitHub Project board was unavailable to the integration. The issues, PRs and this file carry the handoff state.

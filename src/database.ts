@@ -758,6 +758,33 @@ const migrations = [
   ) STRICT;
   CREATE INDEX canvas_image_request_time ON canvas_image_requests(canvas_id, created_at);
   CREATE INDEX canvas_image_request_expiry ON canvas_image_requests(created_at);`,
+  `CREATE TABLE slack_mentions (
+    team TEXT NOT NULL,
+    event TEXT NOT NULL,
+    binding TEXT NOT NULL,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    thread TEXT NOT NULL,
+    task TEXT REFERENCES design_tasks(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (team, event)
+  ) STRICT;
+  CREATE TABLE slack_deliveries (
+    id TEXT PRIMARY KEY,
+    binding TEXT NOT NULL,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    thread TEXT,
+    kind TEXT NOT NULL CHECK(kind IN ('queued', 'finished', 'handoff', 'automation')),
+    task TEXT REFERENCES design_tasks(id) ON DELETE CASCADE,
+    run TEXT REFERENCES automation_runs(id) ON DELETE CASCADE,
+    delivery TEXT NOT NULL DEFAULT 'pending' CHECK(delivery IN ('pending', 'sent', 'unconfirmed', 'rejected', 'canceled')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_at INTEGER NOT NULL,
+    UNIQUE(task, kind), UNIQUE(run)
+  ) STRICT;
+  CREATE INDEX slack_deliveries_due ON slack_deliveries(delivery, next_at);
+  CREATE INDEX slack_deliveries_owner ON slack_deliveries(account_id, binding);`,
 ]
 
 export function writeTransaction<T>(database: DatabaseSync, work: () => T) {

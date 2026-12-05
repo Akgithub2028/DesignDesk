@@ -7,6 +7,7 @@ import { createAutomations } from './automations.js'
 import { createIntegrations } from './integrations.js'
 import { createImageTools } from './image-tools.js'
 import { createLinearDelegation, linearWebhookBodyLimit } from './linear-delegation.js'
+import { createSlackDelegation, slackBodyLimit } from './slack-delegation.js'
 import { createRepositoryImport } from './repository-import.js'
 import { createCaptureSync } from './capture-sync.js'
 import { createWebhooks } from './webhooks.js'
@@ -124,6 +125,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   downloadWebsite?: DownloadWebsite,
   sendWebhook?: WebhookSend,
   fetchIntegrationProvider?: typeof fetch,
+  fetchSlack?: typeof fetch,
   fetchRepository?: typeof fetch,
 } = {}) {
   const nativeAuth = createNativeAuth(database, options.now)
@@ -244,10 +246,13 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const taskQueue = createDesignTasks(database, canvases, options.now, modelAccounts)
   const repositories = createRepositoryImport(database, canvases, taskQueue, config.integrations.key, options.fetchRepository)
   const linear = createLinearDelegation(database, config.integrations, integrations, canvases, taskQueue, () => config.origin, options.now)
-  const automations = createAutomations(database, canvases, taskQueue, options.now)
   const hostedWorker = createHostedDesignWorker(database, taskQueue, modelAccounts, modelApi, options.now, options.shutdown)
   let activeModelChecks = 0
   const agentTools = createAgentTools(database, canvases, taskQueue, options.now)
+  const slack = createSlackDelegation(database, config.slack, agentTools, canvases, taskQueue, () => config.origin, options.fetchSlack, options.now)
+  const automations = createAutomations(database, canvases, taskQueue, options.now, {
+    available: (account, canvas) => slack.list(account).canvas === canvas, post: slack.automation,
+  })
   const agentOAuth = createAgentOAuth(database, canvases, () => config.origin, config.agentOAuthClients, options.now)
   function canReadCanvas(actor: string, id: string) {
     try {
@@ -273,6 +278,12 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const post = method === 'POST'
     const nativePublic = path === '/api/v1/native/challenges' || path === '/api/v1/native/exchange'
     const nativeLogout = path === '/api/v1/native/logout'
+
+    if (path === '/api/v1/integrations/slack/events' && post) {
+      const signature = request.headers['x-slack-signature'], timestamp = request.headers['x-slack-request-timestamp']
+      return json(response, 200, slack.accept(await readBytes(request, slackBodyLimit),
+        typeof timestamp === 'string' ? timestamp : undefined, typeof signature === 'string' ? signature : undefined))
+    }
 
     if (path === '/api/v1/integrations/linear/webhook' && post) {
       const signature = request.headers['linear-signature']
@@ -513,6 +524,11 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         return api ? json(response, 200, { disconnected: true }) : redirect(response, '/account/integrations')
       }
       throw new RequestError(422, 'INVALID_INTEGRATION_ACTION', 'Choose whether to connect or disconnect the provider.')
+    }
+
+    if (path === '/api/v1/integrations/slack' && method === 'GET') {
+      if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access Slack delivery status.')
+      return json(response, 200, slack.list(account.id))
     }
 
     const integrationProfile = /^\/api\/v1\/integrations\/([a-z]+)\/profile$/.exec(path)
@@ -1098,13 +1114,15 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (post) {
         const fields = await readBody(request, 24 * 1024)
         if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
-        const result = automations.manage(account.id, id, fields)
+        const result = fields.action === 'slack-handoff' ? slack.handoff(account.id, id, fields.run) : automations.manage(account.id, id, fields)
         if (api) return json(response, fields.action === 'create' ? 201 : 200, result)
         return redirect(response, `/canvas/${id}/automations`)
       }
       const workflows = automations.list(account.id, id)
       if (api) return json(response, 200, { workflows })
-      return html(response, automationsPage(account.name, canvases.get(account.id, id), workflows))
+      const slackStatus = slack.list(account.id)
+      return html(response, automationsPage(account.name, canvases.get(account.id, id), workflows,
+        slackStatus.canvas === id ? slackStatus.deliveries : undefined))
     }
 
     const webhookRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/webhooks$/.exec(path)
@@ -1971,6 +1989,14 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const timer = setInterval(() => {
       if (options.shutdown?.aborted) return
       void linear.tick().catch(() => console.error(JSON.stringify({ event: 'linear_activity_tick_failed' })))
+    }, 1_000)
+    timer.unref()
+    server.once('close', () => clearInterval(timer))
+  }
+  if (config.slack) {
+    const timer = setInterval(() => {
+      if (options.shutdown?.aborted) return
+      void slack.tick().catch(() => console.error(JSON.stringify({ event: 'slack_delivery_tick_failed' })))
     }, 1_000)
     timer.unref()
     server.once('close', () => clearInterval(timer))
