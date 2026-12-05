@@ -1,5 +1,7 @@
 # License audit
 
+The browser interface serves Inter and Hanken Grotesk Latin WOFF2 files under the SIL Open Font License 1.1. Their copyright and license text are included next to the fonts in [public/fonts](public/fonts/).
+
 The DesignDesk owner reviewed the private source and asset provenance and approved Apache-2.0 for first-party project files on 5 December 2026. The approved terms are in [LICENSE](LICENSE), and [NOTICE](NOTICE) identifies the project and the location of bundled notices. Private provenance stays outside this repository.
 
 ## Source and assets

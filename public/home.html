@@ -3,36 +3,141 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="DesignDesk is a shared workspace for designing, organizing, and reviewing editable screens.">
-  <meta name="theme-color" content="#151515">
-  <title>DesignDesk · Workspace preview</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/desk.css">
+  <meta name="description" content="Design, organize, and review editable screens together on a DesignDesk canvas.">
+  <meta name="theme-color" content="#fafafa">
+  <title>DesignDesk · Design together</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/desk.css">
   <link rel="stylesheet" href="/assets/home.css">
-  <script type="module" src="/assets/desk.js"></script>
 </head>
-<body class="desk demo">
-  <header class="demo-header">
-    <div class="floating demo-title"><span class="desk-mark" aria-hidden="true">D</span><strong>DesignDesk</strong><span class="view-badge">View only</span></div>
-    <a class="button floating demo-signin" href="/signin?next=/app">Sign in</a>
-  </header>
-  <main class="demo-viewport" aria-label="Workspace preview" tabindex="0">
-    <div class="demo-world">
-      <figure class="demo-frame">
-        <figcaption>Fieldwork Studio — Website concept</figcaption>
-        <article class="sample-page">
-          <header><strong>Fieldwork.</strong><span>Studio &nbsp; Projects &nbsp; Contact</span></header>
-          <div class="sample-intro"><h1>Spaces shaped<br>by their <i>surroundings.</i></h1><p>An independent architecture and design studio working between landscape and the built environment.</p></div>
-          <img src="/assets/fieldwork.webp" alt="Timber house opening onto a sunlit landscape" width="1200" height="800">
-          <footer id="features"><span>Selected work</span><strong>The landscape house</strong></footer>
-        </article>
-      </figure>
+<body class="desk home-page">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <nav class="home-nav" aria-label="Main navigation">
+    <a class="home-identity" href="/"><span class="desk-mark" aria-hidden="true">D</span>DesignDesk</a>
+    <div class="home-nav-links">
+      <details class="home-menu">
+        <summary>Product <span aria-hidden="true">⌄</span></summary>
+        <div class="home-popover">
+          <a href="#app"><strong>Canvas</strong><small>Design screens side by side.</small></a>
+          <a href="#features"><strong>Collaboration</strong><small>Review work in context.</small></a>
+          <a href="/preview"><strong>Workspace preview</strong><small>Explore a sample design.</small></a>
+        </div>
+      </details>
+      <a href="#features">Features</a>
+      <a href="#faq">FAQ</a>
     </div>
+    <div class="home-nav-end">
+      <a class="button nav-signin" href="/signin?next=/app">Sign in</a>
+      <a class="button primary" href="/app">Open app <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4 12l8-8M5 4h7v7"/></svg></a>
+    </div>
+  </nav>
+  <main id="main">
+    <header class="landing-hero">
+      <div class="landing-intro">
+        <span class="landing-mark" aria-hidden="true"></span>
+        <h1>Design with <em>your team.</em></h1>
+        <p>Bring your ideas into one shared canvas. Design screens side by side, review the details with your team, and give every revision a place to live.</p>
+        <div class="landing-actions">
+          <a class="button primary" href="/app">Open DesignDesk <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4 12l8-8M5 4h7v7"/></svg></a>
+          <a class="button" href="/preview">Explore the canvas <span aria-hidden="true">→</span></a>
+        </div>
+        <p class="landing-alt">or <a href="/preview">open a sample canvas in your browser</a></p>
+      </div>
+      <figure class="landing-window" id="app">
+        <div class="landing-browser-bar" aria-hidden="true"><span>DesignDesk / Workspace preview</span></div>
+        <div class="landing-window-bar" aria-hidden="true">
+          <span class="landing-doc"><span>▱</span> Fieldwork Studio <small>— Auto-saved</small></span>
+          <div class="landing-online"><span class="avatar">KM</span><span>1 online</span></div>
+          <div class="landing-window-actions"><span>↑ Import</span><span>Export</span><span>Share</span></div>
+        </div>
+        <div class="landing-window-body" aria-hidden="true">
+          <div class="landing-rail">
+            <strong>▱ &nbsp; Layers</strong>
+            <small>Pages</small>
+            <span class="landing-selected">▤ &nbsp; Page 1</span>
+            <small>Layers</small>
+            <span>⌗ &nbsp; Studio homepage</span>
+            <span>⌗ &nbsp; Project index</span>
+            <span class="landing-search">⌕ &nbsp; Search layers</span>
+          </div>
+          <div class="landing-tools"><span>➤</span><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M7 12V7a2 2 0 0 1 3-1V4a2 2 0 0 1 4 0v2a2 2 0 0 1 3 1v2a2 2 0 0 1 3 1v5a6 6 0 0 1-6 6h-2a6 6 0 0 1-5-3l-3-5a2 2 0 0 1 3-1Z"/></svg></span><span>⌗</span><span>□</span><span>○</span><span>T</span></div>
+          <div class="landing-artboards">
+            <article class="landing-artboard">
+              <p>Studio homepage</p>
+              <div class="fieldwork-page">
+                <div class="fieldwork-nav"><strong>Fieldwork.</strong><span>Studio &nbsp; Projects &nbsp; Contact</span></div>
+                <div class="fieldwork-intro"><b>Spaces shaped by their <i>surroundings.</i></b><span>An independent architecture and design studio.</span></div>
+                <img src="/assets/fieldwork.webp" alt="" width="1200" height="800">
+              </div>
+            </article>
+            <article class="landing-artboard landing-mobile">
+              <p>Project index</p>
+              <div class="fieldwork-page">
+                <div class="fieldwork-nav"><strong>Fieldwork.</strong><span>☰</span></div>
+                <img src="/assets/fieldwork.webp" alt="" width="1200" height="800">
+                <b>The landscape house</b>
+                <span>Selected projects →</span>
+              </div>
+            </article>
+          </div>
+          <aside class="landing-rail landing-review">
+            <strong>◯ &nbsp; Comments</strong>
+            <small>Studio homepage</small>
+            <div class="landing-comment"><span class="avatar">KM</span><div><b>Kai Morgan</b><p>The wider crop gives this frame more room.</p></div></div>
+            <small>Project index</small>
+            <div class="landing-comment"><span class="avatar">ML</span><div><b>Morgan Lee</b><p>Ready for the next review.</p></div></div>
+          </aside>
+        </div>
+        <figcaption class="visually-hidden">Workspace preview with pages, layers, and two frames on a canvas.</figcaption>
+        <a class="landing-preview-link" href="/preview">Open workspace preview <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4 12l8-8M5 4h7v7"/></svg></a>
+      </figure>
+    </header>
+    <section class="landing-section" id="features">
+      <div class="landing-section-head">
+        <h2>Built for designing<br><em>out loud.</em></h2>
+        <p>Explore ideas on a canvas, get feedback on individual frames, and keep earlier versions within reach.</p>
+      </div>
+      <div class="landing-features">
+        <article id="review">
+          <h3>Review in context.</h3>
+          <p>Pin a thread to a frame, reply to collaborators, and resolve it when the design is ready.</p>
+          <div class="landing-feature-sample">
+            <strong>Comments</strong>
+            <div class="landing-comment"><span class="avatar">KM</span><div><b>Kai Morgan</b><p>The wider crop gives this frame more room.</p></div></div>
+          </div>
+        </article>
+        <article id="history">
+          <h3>Go back a version.</h3>
+          <p>Open a saved revision, compare it with the current design, or restore it and keep working.</p>
+          <div class="landing-feature-sample">
+            <strong>Frame history</strong>
+            <div class="landing-history"><span>Revision 3 <small>Current</small></span><span>Revision 2 <small>Edited</small></span><span>Revision 1 <small>Created</small></span></div>
+          </div>
+        </article>
+        <article id="handoff">
+          <h3>Share the right version.</h3>
+          <p>Approve a frame revision, share a scoped link, or export editable HTML.</p>
+          <div class="landing-feature-sample">
+            <strong>Link access</strong>
+            <div class="landing-history"><span>Can view</span><span>Can comment</span><span>Can edit</span></div>
+          </div>
+        </article>
+      </div>
+    </section>
+    <section class="landing-section landing-faq" id="faq">
+      <h2>Good to know.</h2>
+      <div>
+        <details><summary>Can I see a canvas before signing in?</summary><p>Yes. <a href="/preview">Open the workspace preview</a> to explore a sample canvas. Shared links can also allow signed-out viewing.</p></details>
+        <details><summary>How do I create an account?</summary><p>Ask your workspace operator for a DesignDesk invitation, then follow the invitation instructions to register.</p></details>
+        <details><summary>What can I import and export?</summary><p>You can import an HTML file as a frame and export a saved frame as HTML.</p></details>
+      </div>
+    </section>
+    <section class="landing-final">
+      <span class="landing-mark" aria-hidden="true"></span>
+      <h2>Start designing<br><em>together.</em></h2>
+      <a class="button primary" href="/app">Open DesignDesk <span aria-hidden="true">→</span></a>
+    </section>
   </main>
-  <div class="floating zoom demo-zoom" aria-label="Zoom controls">
-    <button type="button" data-demo-zoom="-1" aria-label="Zoom out">−</button>
-    <button type="button" data-demo-zoom="0" aria-label="Reset zoom">100%</button>
-    <button type="button" data-demo-zoom="1" aria-label="Zoom in">+</button>
-  </div>
-  <footer class="demo-sheet"><a class="button primary" href="/signin?next=/app">Sign in</a></footer>
+  <footer class="landing-footer"><a class="home-identity" href="/"><span class="desk-mark" aria-hidden="true">D</span>DesignDesk</a><a href="/preview">Workspace preview</a></footer>
 </body>
 </html>

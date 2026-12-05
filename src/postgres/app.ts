@@ -23,7 +23,7 @@ import { editorId } from './editor-ids.js'
 import { createPostgresWorkspaces } from './workspaces.js'
 
 const home = readFileSync(new URL('../../../public/home.html', import.meta.url), 'utf8')
-const homeStylesheet = readFileSync(new URL('../../../public/home.css', import.meta.url), 'utf8')
+const publicPreview = readFileSync(new URL('../../../public/preview.html', import.meta.url), 'utf8')
 const fieldworkImage = readFileSync(new URL('../../../public/fieldwork.webp', import.meta.url))
 const stylesheet = readFileSync(new URL('../../../public/app.css', import.meta.url), 'utf8')
 const identifier = editorId.source.slice(1, -1)
@@ -70,6 +70,7 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
         if (auth.sessionDigest(request) && await auth.current(request)) return redirect(response, '/app')
         return send(response, 200, 'text/html', home)
       }
+      if (url.pathname === '/preview') return send(response, 200, 'text/html', publicPreview)
       if (browserAsset(response, url.pathname)) return
       const preview = browserFrameRoute.exec(url.pathname)
       if (preview || browserRoute.test(url.pathname)) {
@@ -81,7 +82,6 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
         }
         return send(response, 200, 'text/html', browserShell())
       }
-      if (url.pathname === '/assets/home.css') return send(response, 200, 'text/css', homeStylesheet)
       if (url.pathname === '/assets/fieldwork.webp') return send(response, 200, 'image/webp', fieldworkImage)
     }
     if (request.method === 'GET') {

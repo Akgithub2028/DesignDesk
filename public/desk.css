@@ -1,3 +1,5 @@
+@font-face { font-family: Inter; src: url('/assets/fonts/inter-latin.woff2') format('woff2'); font-style: normal; font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'Hanken Grotesk'; src: url('/assets/fonts/hanken-grotesk-latin.woff2') format('woff2'); font-style: normal; font-weight: 100 900; font-display: swap; }
 * { box-sizing: border-box; }
 :root {
   --paper: #fafafa;
@@ -78,7 +80,7 @@ body.desk { margin: 0; background: var(--paper); color: var(--text); font: 14px/
 .search-box input { width: min(260px, 30vw); }
 .dash-hero { padding: 12px 16px 48px; text-align: center; position: relative; isolation: isolate; overflow: hidden; min-height: 397px; }
 .dash-hero > .desk-mark { width: 55px; height: 55px; border-radius: 14px; font-size: 37px; margin: 1px auto 16px; }
-.dash-hero h1 { position: relative; font-weight: 440; font-size: clamp(29px, 3.6vw, 53px); line-height: 1.12; letter-spacing: -.045em; }
+.dash-hero h1 { position: relative; font-family: 'Hanken Grotesk', Inter, system-ui, sans-serif; font-weight: 350; font-size: clamp(29px, 3.6vw, 53px); line-height: 1.12; letter-spacing: -.045em; }
 .dash-hero h1 span { color: var(--quiet); }
 .wave { position: absolute; z-index: -1; inset: 44px -14% 17px; pointer-events: none; background:
   radial-gradient(ellipse 33% 30% at 49% 61%, #ffb628e8 7%, #ff8c3ed4 40%, #fc8185bd 62%, transparent 100%),
@@ -136,6 +138,8 @@ body.desk { margin: 0; background: var(--paper); color: var(--text); font: 14px/
 .world-layer svg { width: 1px; height: 1px; overflow: visible; }
 .desk .frame-label { position: absolute; left: -1px; bottom: 100%; border: 0; background: transparent; padding: 0 0 5px; min-height: 0; max-width: max(100%, 100px); display: block; text-align: start; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; border-radius: 0; color: var(--muted); font-weight: 590; }
 .desk .frame-label:hover { color: var(--text); background: transparent !important; }
+.resize-handle { position: absolute; z-index: 1; right: -4px; bottom: -4px; width: 8px; height: 8px; background: white; border: 1px solid #5273f4; cursor: nwse-resize; touch-action: none; }
+.viewport:not([data-tool="select"]) .resize-handle { pointer-events: none; }
 .world-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
 .draw-outline { border: 1px solid #5273f4; background: #5273f41a; pointer-events: none; }
 .draw-outline.ellipse { border-radius: 50%; }
@@ -220,17 +224,21 @@ body.desk { margin: 0; background: var(--paper); color: var(--text); font: 14px/
 .gallery-preview { width: 100%; height: min(350px, 40dvh); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; background: white; }
 .toast { position: fixed; z-index: 30; bottom: 17px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 28px); border-radius: 9px; padding: 10px 15px; background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow); white-space: normal; }
 
-.auth-screen { --paper: #151515; --panel: #1c1c1c; --text: #f0f0f0; --muted: #aaa; --quiet: #999; --line: #363636; --hover: #272727; --primary: #eee; --on-primary: #151515; color-scheme: dark; min-height: 100dvh; display: grid; place-items: center; padding: 16px; }
+.auth-screen { min-height: 100dvh; display: grid; place-items: center; padding: 16px; }
+.auth-identity { display: inline-flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 650; margin-bottom: 16px; letter-spacing: -.045em; }
+.auth-shared { --paper: #151515; --panel: #1c1c1c; --text: #f0f0f0; --muted: #aaa; --quiet: #999; --line: #363636; --hover: #272727; --primary: #eee; --on-primary: #151515; color-scheme: dark; }
 .auth-background { position: fixed; inset: 0; display: grid; place-items: center; opacity: .45; filter: blur(6px); background: radial-gradient(circle, #313131 1px, transparent 1.6px) 0 0 / 10px 10px #151515; }
 .sample-art { width: min(550px, 80vw); aspect-ratio: 1.5; background: #eee url('/assets/fieldwork.webp') center 70% / 86% auto no-repeat; box-shadow: 0 12px 30px #0007; }
-.auth-sheet { position: relative; width: min(374px, 100%); padding: 27px 24px; }
+.auth-sheet { position: relative; width: min(400px, 100%); padding: 31px 35px 27px; box-shadow: 0 6px 24px #0000000c; }
 .auth-close { position: absolute; top: 15px; right: 17px; color: var(--muted) !important; font-size: 21px; line-height: 1; }
-.auth-sheet h1 { font-size: 27px; letter-spacing: -.035em; font-weight: 550; margin-bottom: 14px; }
+.auth-sheet h1 { font-family: 'Hanken Grotesk', Inter, system-ui, sans-serif; font-size: 29px; letter-spacing: -.035em; font-weight: 550; margin-bottom: 14px; }
 .auth-sheet form { gap: 13px; }
-.auth-sheet input { background: #151515; padding: 9px 11px; }
+.auth-sheet input { padding: 9px 11px; }
+.auth-shared .auth-sheet input { background: #151515; }
 .auth-sheet .primary { width: 100%; min-height: 42px; margin-top: 6px; }
 .auth-sheet .switch { display: block; text-align: center; margin-top: 13px; color: var(--muted); }
-.auth-sheet .error { color: #ffa6a4; }
+.auth-sheet .error { color: #a62424; }
+.auth-shared .auth-sheet .error { color: #ffa6a4; }
 
 @media (max-width: 940px) {
   .saved-state { display: none; }
@@ -274,7 +282,8 @@ body.desk { margin: 0; background: var(--paper); color: var(--text); font: 14px/
   .review-panel { top: 54px; right: 51px; }
 }
 @media (max-width: 600px) {
-  .auth-screen { place-items: end center; padding: 0; }
-  .auth-sheet { width: 100%; border-radius: 16px 16px 0 0; padding: 22px 20px max(24px, env(safe-area-inset-bottom)); }
+  .auth-sheet { padding: 24px; }
+  .auth-shared { place-items: end center; padding: 0; }
+  .auth-shared .auth-sheet { width: 100%; border-radius: 16px 16px 0 0; padding: 22px 20px max(24px, env(safe-area-inset-bottom)); }
   .sample-art { transform: translateY(-20vh); }
 }
