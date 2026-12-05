@@ -262,6 +262,22 @@ const migrations = [
       CREATE INDEX canvas_presence_expiration ON designdesk.canvas_presence(expires_at);
     `,
   },
+  {
+    name: 'revision-bound-frame-streams',
+    sql: `
+      ALTER TABLE designdesk.frame_versions ADD COLUMN stream_offsets jsonb NOT NULL DEFAULT '[]';
+      CREATE TABLE designdesk.frame_streams (
+        frame_id uuid PRIMARY KEY REFERENCES designdesk.frames(id) ON DELETE CASCADE,
+        id uuid NOT NULL UNIQUE,
+        author_id uuid NOT NULL REFERENCES designdesk.accounts(id) ON DELETE CASCADE,
+        revision integer NOT NULL,
+        source text NOT NULL DEFAULT '',
+        offsets jsonb NOT NULL DEFAULT '[]',
+        expires_at bigint NOT NULL
+      );
+      CREATE INDEX frame_streams_expiration ON designdesk.frame_streams(expires_at);
+    `,
+  },
 ]
 
 const reviewed = migrations.map(({ name, sql }) => ({

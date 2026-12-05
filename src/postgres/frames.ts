@@ -8,6 +8,7 @@ import { RequestError } from '../http.js'
 import { changeLayerDocument, copyLayerDocument, frameLayers, locateLayer } from '../layers.js'
 import { getCanvas, lockCanvasForEdit } from './canvases.js'
 import { snapGuide } from './guides.js'
+import { changeFrameStream, requireIdleFrame } from './frame-streams.js'
 import { isEditorId } from './editor-ids.js'
 
 function unavailable() {
@@ -38,10 +39,10 @@ async function frame(sql: Sql | TransactionSql, canvas: string, id: unknown, edi
   return result
 }
 
-export async function recordFrameVersion(sql: TransactionSql, frame: Frame, actor: string, operation: string) {
+export async function recordFrameVersion(sql: TransactionSql, frame: Frame, actor: string, operation: string, offsets: number[] = []) {
   await sql`
-    INSERT INTO designdesk.frame_versions VALUES
-      (${frame.id}, ${frame.revision}, ${actor}, ${Date.now()}, ${operation}, ${sql.json(frame)})
+    INSERT INTO designdesk.frame_versions (frame_id, revision, author_id, timestamp, operation, snapshot, stream_offsets)
+    VALUES (${frame.id}, ${frame.revision}, ${actor}, ${Date.now()}, ${operation}, ${sql.json(frame)}, ${sql.json(offsets)})
   `
   await sql`DELETE FROM designdesk.frame_versions
     WHERE frame_id = ${frame.id} AND revision <= ${frame.revision - 50}
@@ -95,6 +96,7 @@ export async function transferPageFrames(sql: TransactionSql, canvas: string, so
   if (!requested || requested === source) {
     throw new RequestError(409, 'PAGE_HAS_FRAMES', 'Choose another page to receive these frames before deleting this page.')
   }
+  for (const row of rows) await requireIdleFrame(sql, row.id)
   const destination = await requirePage(sql, canvas, requested)
   await capacity(sql, canvas, destination, rows.length)
   await sql`UPDATE designdesk.frames SET page_id = ${destination}, revision = revision + 1
@@ -117,6 +119,7 @@ export async function reverseFramePlacement(sql: TransactionSql, canvas: string,
   if (!row || row.locked || (archive !== undefined && row.archived === archive)) {
     throw new RequestError(409, 'PAGE_REVERSAL_CONFLICT', 'A frame changed since the page edit.')
   }
+  await requireIdleFrame(sql, row.id)
   if (!archive && (row.archived || destination !== row.page_id)) await capacity(sql, canvas, destination)
   await sql`UPDATE designdesk.frames SET archived = ${archive ?? row.archived}, page_id = ${destination}, revision = revision + 1
     WHERE id = ${row.id} AND canvas_id = ${canvas}`
@@ -126,16 +129,33 @@ export async function reverseFramePlacement(sql: TransactionSql, canvas: string,
   return { id: row.id, revision: row.revision + 1, page: destination }
 }
 
-async function savedRevision(sql: TransactionSql, id: string, value: unknown) {
+async function savedRevision(sql: TransactionSql, id: string, value: unknown, step: string | null = null) {
   if ((typeof value !== 'string' && typeof value !== 'number') ||
       !/^\d{1,10}$/.test(String(value)) || Number(value) > 2147483647) {
     throw new RequestError(422, 'INVALID_FRAME_REVISION', 'Choose an available frame revision.')
   }
-  const [saved] = await sql<{ snapshot: Frame }[]>`SELECT snapshot FROM designdesk.frame_versions
+  const [saved] = await sql<{ snapshot: Frame, stream_offsets: number[] }[]>`SELECT snapshot, stream_offsets FROM designdesk.frame_versions
     WHERE frame_id = ${id} AND revision = ${Number(value)}`
   if (!saved) throw new RequestError(404, 'FRAME_VERSION_UNAVAILABLE', 'This revision is unavailable.')
-  return saved.snapshot
+  if (step === null) return saved.snapshot
+  const offset = /^\d+$/.test(step) ? saved.stream_offsets[Number(step) - 1] : undefined
+  if (offset === undefined) throw new RequestError(404, 'REPLAY_STEP_UNAVAILABLE', 'This replay step is unavailable.')
+  return { ...saved.snapshot, source: saved.snapshot.source.slice(0, offset) }
 }
+
+function requireCurrentRevision(current: Frame, revision: unknown) {
+  if (revision !== current.revision && revision !== String(current.revision)) {
+    throw new RequestError(409, 'STALE_FRAME', 'The frame changed in another session. Reload and try again.')
+  }
+}
+
+const contentFields = ['source', 'width', 'height', 'rotation', 'fill', 'layer_document', 'media_document'] as const
+
+function nextApproval(current: Frame, next: Frame) {
+  return current.approval === 'approved' && contentFields.some(key => current[key] !== next[key])
+    ? 'needs-review' : current.approval
+}
+
 
 export function createPostgresFrames(pool: Sql) {
   return {
@@ -166,22 +186,67 @@ export function createPostgresFrames(pool: Sql) {
           unavailableTarget: !pageMatches || Boolean(requestedFrame && !current) || Boolean(requestedElement && !element) }
       })
     },
-    read(actor: string, canvas: string, id?: string, page?: string | null, history = false, revision: string | null = null) {
+    review(actor: string, canvas: string, action: unknown, entries: unknown) {
+      if ((action !== 'approve' && action !== 'revoke-approval') || !Array.isArray(entries) || !entries.length || entries.length > 25) {
+        throw new RequestError(422, 'INVALID_FRAME_REVIEW', 'Choose up to 25 frames and a review action.')
+      }
+      const targets = new Map<string, unknown>()
+      for (const entry of entries) {
+        if (!isEditorId(entry?.frame) || targets.has(entry.frame)) {
+          throw new RequestError(422, 'INVALID_FRAME_REVIEW', 'Choose each frame once.')
+        }
+        targets.set(entry.frame, entry.revision)
+      }
+      return pool.begin(async sql => {
+        await lockCanvasForEdit(sql, actor, canvas)
+        const reviewed = []
+        for (const [id, revision] of targets) {
+          const current = await frame(sql, canvas, id, true)
+          requireCurrentRevision(current, revision)
+          if (current.locked) throw new RequestError(409, 'FRAME_LOCKED', 'This frame is locked.')
+          await requireIdleFrame(sql, id)
+          const approve = action === 'approve'
+          await sql`UPDATE designdesk.frames SET approval = ${approve ? 'approved' : 'draft'},
+            approved_revision = ${approve ? current.revision : null}, approved_by = ${approve ? actor : null},
+            revision = revision + 1 WHERE canvas_id = ${canvas} AND id = ${id}`
+          const saved = await frame(sql, canvas, id, true)
+          await recordFrameVersion(sql, saved, actor, action)
+          reviewed.push(saved)
+        }
+        await sql`UPDATE designdesk.canvases SET updated_at = ${Date.now()} WHERE id = ${canvas}`
+        return { frames: reviewed }
+      })
+    },
+
+    handoff(actor: string, canvas: string, id: string, revision: string | null) {
+      return pool.begin('isolation level repeatable read read only', async sql => {
+        const design = await getCanvas(sql, actor, canvas)
+        const current = await frame(sql, canvas, id, design.role === 'owner' || design.role === 'edit')
+        await requireIdleFrame(sql, id)
+        if (current.approval !== 'approved' || String(current.approved_revision) !== revision) {
+          throw new RequestError(409, 'APPROVAL_STALE', 'This revision is no longer approved for handoff.')
+        }
+        return { frame: await savedRevision(sql, id, revision) }
+      })
+    },
+
+    read(actor: string, canvas: string, id?: string, page?: string | null, history = false, revision: string | null = null, approved = false, step: string | null = null) {
       return pool.begin('isolation level repeatable read read only', async sql => {
         const design = await getCanvas(sql, actor, canvas)
         const editor = design.role === 'owner' || design.role === 'edit'
         if (id) {
           const current = await frame(sql, canvas, id, editor)
-          if (!history) return { frame: revision === null ? current : await savedRevision(sql, current.id, revision) }
-          const versions = await sql<{ revision: number, timestamp: string, operation: string, author: string | null }[]>`
-            SELECT v.revision, v.timestamp, v.operation, a.name AS author
+          if (!history) return { frame: revision === null ? current : await savedRevision(sql, current.id, revision, step) }
+          const versions = await sql<{ revision: number, timestamp: string, operation: string, author: string | null, steps: number }[]>`
+            SELECT v.revision, v.timestamp, v.operation, a.name AS author, jsonb_array_length(v.stream_offsets) AS steps
             FROM designdesk.frame_versions v LEFT JOIN designdesk.accounts a ON a.id = v.author_id
             WHERE v.frame_id = ${current.id} ORDER BY v.revision DESC`
-          return { history: versions.map(row => ({ ...row, timestamp: Number(row.timestamp), agent: null, steps: 0 })) }
+          return { history: versions.map(row => ({ ...row, timestamp: Number(row.timestamp), agent: null })) }
         }
         const active = await requirePage(sql, canvas, page ?? design.pages[0]?.id)
         const rows = await sql<Frame[]>`SELECT ${frameColumns(sql)} FROM designdesk.frames f
-          WHERE f.canvas_id = ${canvas} AND f.page_id = ${active} AND NOT f.archived AND (${editor} OR NOT f.hidden) ORDER BY f.created_order`
+          WHERE f.canvas_id = ${canvas} AND f.page_id = ${active} AND NOT f.archived AND (${editor} OR NOT f.hidden)
+            AND (NOT ${approved} OR f.approval = 'approved') ORDER BY f.created_order`
         return { frames: rows.map(({ source, layer_document, media_document, locked_by, ...summary }) => {
           void [source, layer_document, media_document, locked_by]
           return summary
@@ -199,12 +264,21 @@ export function createPostgresFrames(pool: Sql) {
             return { frame: await insertFrame(sql, canvas, page, actor, readDesign(fields)), page }
           }
           const current = await frame(sql, canvas, fields.frame, true)
-          if (fields.revision !== current.revision && fields.revision !== String(current.revision)) {
-            throw new RequestError(409, 'STALE_FRAME', 'The frame changed in another session. Reload and try again.')
-          }
+          requireCurrentRevision(current, fields.revision)
           if (current.locked && (action !== 'unlock' || (access.role !== 'owner' && current.locked_by !== actor))) {
             throw new RequestError(409, 'FRAME_LOCKED', 'This frame is locked.')
           }
+          if (action === 'stream-begin' || action === 'stream-chunk' || action === 'stream-end' || action === 'stream-cancel') {
+            return changeFrameStream(sql, current, actor, action, fields, async (source, offsets) => {
+              const approval = nextApproval(current, { ...current, source })
+              await sql`UPDATE designdesk.frames SET source = ${source}, approval = ${approval}, revision = revision + 1
+                WHERE canvas_id = ${canvas} AND id = ${current.id}`
+              const saved = await frame(sql, canvas, current.id, true)
+              await recordFrameVersion(sql, saved, actor, action, offsets)
+              return saved
+            })
+          }
+          await requireIdleFrame(sql, current.id)
           if (action === 'delete') {
             if (fields.confirm !== true && fields.confirm !== 'delete') {
               throw new RequestError(422, 'CONFIRM_FRAME_DELETE', 'Confirm that you want to delete this frame.')
@@ -279,9 +353,7 @@ export function createPostgresFrames(pool: Sql) {
             default:
               throw new RequestError(422, 'INVALID_FRAME_ACTION', 'Choose a valid frame action.')
           }
-          const content = ['source', 'width', 'height', 'rotation', 'fill', 'layer_document', 'media_document'] as const
-          const approval = current.approval === 'approved' && content.some(key => current[key] !== next[key])
-            ? 'needs-review' : current.approval
+          const approval = nextApproval(current, next)
           await sql`UPDATE designdesk.frames SET page_id = ${next.page_id}, title = ${next.title}, x = ${next.x}, y = ${next.y},
             width = ${next.width}, height = ${next.height}, rotation = ${next.rotation}, fill = ${next.fill},
             source = ${next.source}, layer_document = ${next.layer_document}::text::jsonb, media_document = ${next.media_document}::text::jsonb,

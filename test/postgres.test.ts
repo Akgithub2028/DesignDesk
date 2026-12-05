@@ -45,7 +45,7 @@ test('native PostgreSQL migrations are atomic, maintain tenant relationships and
   await pool.unsafe('DROP TABLE designdesk.canvases')
 
   const attempts = await Promise.all([migratePostgres(pool), migratePostgres(pool)])
-  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 7])
+  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 8])
 
   const owner = randomUUID()
   const canvas = randomUUID()
@@ -360,6 +360,59 @@ test('PostgreSQL HTTP protects browser sessions and private designs across app i
   assert.equal((await focus.json()).frame.page_id, nextPage)
   const missing = await fetch(root + canvasPath + '?frame=' + randomUUID(), { headers: { cookie: ownerCookie } })
   assert.equal((await missing.json()).unavailableTarget, true)
+
+  const frameUrl = framePath + '/' + frame
+  const readFrame = (suffix = '', cookie = ownerCookie) => fetch(root + frameUrl + suffix, { headers: { cookie } })
+  function postJson(path: string, body: object, cookie = ownerCookie, source = origin.origin) {
+    return fetch(root + path, { method: 'POST', headers: { cookie, origin: source, 'content-type': 'application/json' },
+      body: JSON.stringify(body) })
+  }
+  const approvalPath = canvasPath + '/approvals'
+  const reviewed = (await (await readFrame()).json()).frame
+  const selected = { frame, revision: reviewed.revision }
+  const approve = { action: 'approve', frames: [selected] }
+  assert.equal((await postJson(approvalPath, approve, outsider)).status, 404)
+  assert.equal((await postJson(approvalPath, approve, ownerCookie, 'https://other.example.test')).status, 403)
+  assert.equal((await postJson(approvalPath, { ...approve, frames: [selected, { frame: enclosedFrame, revision: -1 }] })).status, 409)
+  assert.equal((await (await readFrame()).json()).frame.approval, 'draft')
+  assert.equal((await postJson(approvalPath, approve)).status, 200)
+  const handoff = '/handoff?revision=' + reviewed.revision
+  const approvedSource = await readFrame(handoff)
+  assert.equal(approvedSource.status, 200)
+  assert.equal((await approvedSource.json()).frame.source, reviewed.source)
+  assert.equal((await readFrame(handoff, outsider)).status, 404)
+  const approvedFrames = await fetch(root + framePath + '?page=' + nextPage + '&approved=1', { headers: { cookie: ownerCookie } })
+  assert.deepEqual((await approvedFrames.json()).frames.map((item: { id: string }) => item.id), [frame])
+  const placed = await send(framePath, { action: 'edit', frame, revision: String(reviewed.revision + 1), x: '51' }, ownerCookie)
+  assert.equal((await placed.json()).frame.approval, 'approved')
+  assert.equal((await readFrame(handoff)).status, 200)
+
+  const streamRevision = reviewed.revision + 2
+  const beginStream = await postJson(framePath, { action: 'stream-begin', frame, revision: streamRevision })
+  assert.equal(beginStream.status, 200)
+  const { stream } = await beginStream.json()
+  const streamFields = { frame, revision: streamRevision, stream: stream.id }
+  assert.equal((await postJson(approvalPath, { ...approve, frames: [{ frame, revision: streamRevision }] })).status, 409)
+  assert.equal((await readFrame(handoff)).status, 409)
+  assert.equal((await postJson(framePath, { action: 'edit', frame, revision: streamRevision, width: 500 })).status, 409)
+  assert.equal((await send(canvasPath + '/access', { action: 'grant', email: otherEmail, role: 'edit' }, ownerCookie)).status, 200)
+  assert.equal((await postJson(framePath, { ...streamFields, action: 'stream-end' }, outsider)).status, 409)
+  const granted = await reopenedPool<{ id: string }[]>`SELECT id FROM designdesk.accounts WHERE email = ${otherEmail}`
+  assert.equal((await send(canvasPath + '/access', { action: 'revoke', member: granted[0]!.id }, ownerCookie)).status, 200)
+  const chunk = { ...streamFields, action: 'stream-chunk', offset: 0, chunk: '<p>Stream</p>' }
+  assert.equal((await postJson(framePath, { ...chunk, offset: 1 })).status, 409)
+  assert.equal((await postJson(framePath, chunk)).status, 200)
+  assert.equal((await (await readFrame()).json()).frame.source, reviewed.source)
+  const complete = { ...streamFields, action: 'stream-end', requestId: randomUUID() }
+  const completed = await postJson(framePath, complete)
+  assert.equal(completed.status, 200)
+  const committed = await completed.json()
+  assert.equal(committed.frame.approval, 'needs-review')
+  assert.deepEqual(await (await postJson(framePath, complete)).json(), committed)
+  assert.equal((await readFrame(handoff)).status, 409)
+  assert.equal((await (await readFrame('?revision=' + committed.frame.revision + '&step=1')).json()).frame.source, chunk.chunk)
+  assert.equal((await postJson(approvalPath, { action: 'revoke-approval', frames: [{ frame, revision: committed.frame.revision }] })).status, 200)
+  assert.equal((await (await readFrame()).json()).frame.approval, 'draft')
 
   const commentLink = await send(canvasPath + '/share', { action: 'generate', role: 'comment' }, ownerCookie)
   assert.equal(commentLink.status, 201)

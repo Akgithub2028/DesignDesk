@@ -20,7 +20,9 @@ const lifecycleRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/(duplica
 const mediaRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/media(?:/(tickets|' + identifier + '))?$')
 const membershipRoute = new RegExp('^/api/v1/workspace/(' + identifier + ')/(members|policy|delete)$')
 const editorRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')'
-  + '/(pages|frames)(?:/(' + editorId.source.slice(1, -1) + ')(/history)?)?$')
+  + '/(pages|frames)(?:/(' + editorId.source.slice(1, -1) + ')(?:/(history|handoff))?)?$')
+
+const approvalRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/approvals$')
 
 const designRoute = /^\/api\/v1\/(workspace|canvas)(?:\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}))?$/
 
@@ -40,11 +42,12 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
     if (await collaborate(request, response, url)) return
     const design = designRoute.exec(url.pathname)
     const editor = editorRoute.exec(url.pathname)
+    const approval = approvalRoute.exec(url.pathname)
     const canvasLifecycle = lifecycleRoute.exec(url.pathname)
     const asset = mediaRoute.exec(url.pathname)
     const membership = membershipRoute.exec(url.pathname)
     const session = url.pathname === '/api/v1/session'
-    if (!session && !design && !editor && !asset && !membership && !canvasLifecycle) throw new RequestError(404, 'NOT_FOUND', 'This page is unavailable.')
+    if (!session && !design && !editor && !approval && !asset && !membership && !canvasLifecycle) throw new RequestError(404, 'NOT_FOUND', 'This page is unavailable.')
     const method = request.method
     if (method !== 'GET' && (method !== 'POST' || session)) {
       response.setHeader('allow', session ? 'GET' : 'GET, POST')
@@ -130,8 +133,17 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
       }
       throw new RequestError(422, 'INVALID_CANVAS_MEDIA', 'Choose a media action.')
     }
+    if (approval) {
+      if (method !== 'POST') {
+        response.setHeader('allow', 'POST')
+        throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Use POST to review frames.')
+      }
+      const fields = await readBody(request)
+      if ((await auth.current(request))?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+      return json(response, 200, await frames.review(account.id, approval[1]!, fields.action, fields.frames))
+    }
     if (editor) {
-      const [, canvas, resource, frame, history] = editor
+      const [, canvas, resource, frame, operation] = editor
       const active = url.searchParams.get('page')
       if (resource === 'pages' && !frame) {
         const result = method === 'GET' ? await pages.read(account.id, canvas!, active)
@@ -139,7 +151,10 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
         return json(response, 200, result)
       }
       if (resource === 'frames' && method === 'GET') {
-        return json(response, 200, await frames.read(account.id, canvas!, frame, active, Boolean(history), url.searchParams.get('revision')))
+        const revision = url.searchParams.get('revision')
+        if (frame && operation === 'handoff') return json(response, 200, await frames.handoff(account.id, canvas!, frame, revision))
+        return json(response, 200, await frames.read(account.id, canvas!, frame, active, operation === 'history', revision,
+          url.searchParams.get('approved') === '1', url.searchParams.get('step')))
       }
       if (resource === 'frames' && !frame) {
         const fields = await readBody(request, 160 * 1024)
