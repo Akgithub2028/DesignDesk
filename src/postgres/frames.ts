@@ -1,3 +1,4 @@
+import { saveWithReceipt } from './save-receipts.js'
 import { randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
 import { readMediaAttachment } from '../frame-media.js'
@@ -191,103 +192,105 @@ export function createPostgresFrames(pool: Sql) {
     write(actor: string, canvas: string, fields: Record<string, unknown>) {
       return pool.begin(async sql => {
         const access = await lockCanvasForEdit(sql, actor, canvas)
-        const action = fields.action
-        if (action === 'create') {
-          const page = await requirePage(sql, canvas, fields.page)
-          return { frame: await insertFrame(sql, canvas, page, actor, readDesign(fields)), page }
-        }
-        const current = await frame(sql, canvas, fields.frame, true)
-        if (fields.revision !== current.revision && fields.revision !== String(current.revision)) {
-          throw new RequestError(409, 'STALE_FRAME', 'The frame changed in another session. Reload and try again.')
-        }
-        if (current.locked && (action !== 'unlock' || (access.role !== 'owner' && current.locked_by !== actor))) {
-          throw new RequestError(409, 'FRAME_LOCKED', 'This frame is locked.')
-        }
-        if (action === 'delete') {
-          if (fields.confirm !== true && fields.confirm !== 'delete') {
-            throw new RequestError(422, 'CONFIRM_FRAME_DELETE', 'Confirm that you want to delete this frame.')
+        return saveWithReceipt(sql, canvas, actor, 'frame', fields, async () => {
+          const action = fields.action
+          if (action === 'create') {
+            const page = await requirePage(sql, canvas, fields.page)
+            return { frame: await insertFrame(sql, canvas, page, actor, readDesign(fields)), page }
           }
-          await sql`DELETE FROM designdesk.frames WHERE canvas_id = ${canvas} AND id = ${current.id}`
-          return { page: current.page_id }
-        }
-        let next = { ...current }
-        switch (action) {
-          case 'edit': {
-            const design = readDesign(fields, current)
-            if (fields.snap === true || fields.snap === 'on') {
-              if (fields.x !== undefined) design.x = await snapGuide(sql, canvas, current.page_id, 'x', design.x)
-              if (fields.y !== undefined) design.y = await snapGuide(sql, canvas, current.page_id, 'y', design.y)
+          const current = await frame(sql, canvas, fields.frame, true)
+          if (fields.revision !== current.revision && fields.revision !== String(current.revision)) {
+            throw new RequestError(409, 'STALE_FRAME', 'The frame changed in another session. Reload and try again.')
+          }
+          if (current.locked && (action !== 'unlock' || (access.role !== 'owner' && current.locked_by !== actor))) {
+            throw new RequestError(409, 'FRAME_LOCKED', 'This frame is locked.')
+          }
+          if (action === 'delete') {
+            if (fields.confirm !== true && fields.confirm !== 'delete') {
+              throw new RequestError(422, 'CONFIRM_FRAME_DELETE', 'Confirm that you want to delete this frame.')
             }
-            next = { ...next, ...design }
-            break
+            await sql`DELETE FROM designdesk.frames WHERE canvas_id = ${canvas} AND id = ${current.id}`
+            return { page: current.page_id }
           }
-          case 'undo':
-          case 'redo': {
-            const [change] = await sql<{ author_id: string | null, operation: string, snapshot: Frame }[]>`
-              SELECT latest.author_id, latest.operation, previous.snapshot
-              FROM designdesk.frame_versions latest JOIN designdesk.frame_versions previous
-                ON previous.frame_id = latest.frame_id AND previous.revision = latest.revision - 1
-              WHERE latest.frame_id = ${current.id} AND latest.revision = ${current.revision}`
-            const allowed = action === 'redo' ? ['undo'] : ['edit', 'layer', 'restore', 'redo', 'media', 'transfer']
-            if (!change || change.author_id !== actor || !allowed.includes(change.operation)) {
-              throw new RequestError(409, 'FRAME_REVERSAL_CONFLICT', 'The latest frame change cannot be reversed by this account.')
-            }
-            const { title, x, y, source, width, height, rotation, fill, layer_document, media_document, page_id } = change.snapshot
-            if (page_id !== current.page_id) await capacity(sql, canvas, await requirePage(sql, canvas, page_id))
-            next = { ...next, title, x, y, source, width, height, rotation, fill, layer_document, media_document, page_id }
-            break
-          }
-          case 'layer':
-            next.layer_document = changeLayerDocument(current.layer_document, fields)
-            if (next.layer_document === current.layer_document) return { frame: current, page: current.page_id }
-            break
-          case 'media': {
-            const select = async (id: unknown, kind: string) => {
-              if (!id) return null
-              if (!isEditorId(id) || !(await sql`SELECT id FROM designdesk.canvas_media
-                WHERE canvas_id = ${canvas} AND id = ${id} AND kind = ${kind}`).length) {
-                throw new RequestError(422, 'INVALID_CANVAS_MEDIA', 'Choose a media file from this canvas.')
+          let next = { ...current }
+          switch (action) {
+            case 'edit': {
+              const design = readDesign(fields, current)
+              if (fields.snap === true || fields.snap === 'on') {
+                if (fields.x !== undefined) design.x = await snapGuide(sql, canvas, current.page_id, 'x', design.x)
+                if (fields.y !== undefined) design.y = await snapGuide(sql, canvas, current.page_id, 'y', design.y)
               }
-              return id
+              next = { ...next, ...design }
+              break
             }
-            next.media_document = JSON.stringify(readMediaAttachment(fields,
-              await select(fields.font, 'font'), await select(fields.image, 'image')))
-            break
+            case 'undo':
+            case 'redo': {
+              const [change] = await sql<{ author_id: string | null, operation: string, snapshot: Frame }[]>`
+                SELECT latest.author_id, latest.operation, previous.snapshot
+                FROM designdesk.frame_versions latest JOIN designdesk.frame_versions previous
+                  ON previous.frame_id = latest.frame_id AND previous.revision = latest.revision - 1
+                WHERE latest.frame_id = ${current.id} AND latest.revision = ${current.revision}`
+              const allowed = action === 'redo' ? ['undo'] : ['edit', 'layer', 'restore', 'redo', 'media', 'transfer']
+              if (!change || change.author_id !== actor || !allowed.includes(change.operation)) {
+                throw new RequestError(409, 'FRAME_REVERSAL_CONFLICT', 'The latest frame change cannot be reversed by this account.')
+              }
+              const { title, x, y, source, width, height, rotation, fill, layer_document, media_document, page_id } = change.snapshot
+              if (page_id !== current.page_id) await capacity(sql, canvas, await requirePage(sql, canvas, page_id))
+              next = { ...next, title, x, y, source, width, height, rotation, fill, layer_document, media_document, page_id }
+              break
+            }
+            case 'layer':
+              next.layer_document = changeLayerDocument(current.layer_document, fields)
+              if (next.layer_document === current.layer_document) return { frame: current, page: current.page_id }
+              break
+            case 'media': {
+              const select = async (id: unknown, kind: string) => {
+                if (!id) return null
+                if (!isEditorId(id) || !(await sql`SELECT id FROM designdesk.canvas_media
+                  WHERE canvas_id = ${canvas} AND id = ${id} AND kind = ${kind}`).length) {
+                  throw new RequestError(422, 'INVALID_CANVAS_MEDIA', 'Choose a media file from this canvas.')
+                }
+                return id
+              }
+              next.media_document = JSON.stringify(readMediaAttachment(fields,
+                await select(fields.font, 'font'), await select(fields.image, 'image')))
+              break
+            }
+            case 'transfer':
+              next.page_id = await requirePage(sql, canvas, fields.page)
+              if (next.page_id === current.page_id) return { frame: current, page: current.page_id }
+              await capacity(sql, canvas, next.page_id)
+              break
+            case 'lock':
+            case 'unlock':
+              next.locked = Number(action === 'lock')
+              next.locked_by = action === 'lock' ? actor : null
+              break
+            case 'hide':
+            case 'show':
+              next.hidden = Number(action === 'hide')
+              break
+            case 'restore': {
+              const { source, width, height, rotation, fill, layer_document, media_document } =
+                await savedRevision(sql, current.id, fields.version)
+              next = { ...next, source, width, height, rotation, fill, layer_document, media_document }
+              break
+            }
+            default:
+              throw new RequestError(422, 'INVALID_FRAME_ACTION', 'Choose a valid frame action.')
           }
-          case 'transfer':
-            next.page_id = await requirePage(sql, canvas, fields.page)
-            if (next.page_id === current.page_id) return { frame: current, page: current.page_id }
-            await capacity(sql, canvas, next.page_id)
-            break
-          case 'lock':
-          case 'unlock':
-            next.locked = Number(action === 'lock')
-            next.locked_by = action === 'lock' ? actor : null
-            break
-          case 'hide':
-          case 'show':
-            next.hidden = Number(action === 'hide')
-            break
-          case 'restore': {
-            const { source, width, height, rotation, fill, layer_document, media_document } =
-              await savedRevision(sql, current.id, fields.version)
-            next = { ...next, source, width, height, rotation, fill, layer_document, media_document }
-            break
-          }
-          default:
-            throw new RequestError(422, 'INVALID_FRAME_ACTION', 'Choose a valid frame action.')
-        }
-        const content = ['source', 'width', 'height', 'rotation', 'fill', 'layer_document', 'media_document'] as const
-        const approval = current.approval === 'approved' && content.some(key => current[key] !== next[key])
-          ? 'needs-review' : current.approval
-        await sql`UPDATE designdesk.frames SET page_id = ${next.page_id}, title = ${next.title}, x = ${next.x}, y = ${next.y},
-          width = ${next.width}, height = ${next.height}, rotation = ${next.rotation}, fill = ${next.fill},
-          source = ${next.source}, layer_document = ${next.layer_document}::text::jsonb, media_document = ${next.media_document}::text::jsonb,
-          hidden = ${Boolean(next.hidden)}, locked = ${Boolean(next.locked)}, locked_by = ${next.locked_by},
-          approval = ${approval}, revision = revision + 1 WHERE canvas_id = ${canvas} AND id = ${current.id}`
-        const saved = await frame(sql, canvas, current.id, true)
-        await recordFrameVersion(sql, saved, actor, action)
-        return { frame: saved, page: saved.page_id }
+          const content = ['source', 'width', 'height', 'rotation', 'fill', 'layer_document', 'media_document'] as const
+          const approval = current.approval === 'approved' && content.some(key => current[key] !== next[key])
+            ? 'needs-review' : current.approval
+          await sql`UPDATE designdesk.frames SET page_id = ${next.page_id}, title = ${next.title}, x = ${next.x}, y = ${next.y},
+            width = ${next.width}, height = ${next.height}, rotation = ${next.rotation}, fill = ${next.fill},
+            source = ${next.source}, layer_document = ${next.layer_document}::text::jsonb, media_document = ${next.media_document}::text::jsonb,
+            hidden = ${Boolean(next.hidden)}, locked = ${Boolean(next.locked)}, locked_by = ${next.locked_by},
+            approval = ${approval}, revision = revision + 1 WHERE canvas_id = ${canvas} AND id = ${current.id}`
+          const saved = await frame(sql, canvas, current.id, true)
+          await recordFrameVersion(sql, saved, actor, action)
+          return { frame: saved, page: saved.page_id }
+        })
       })
     },
   }

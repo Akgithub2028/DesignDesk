@@ -61,6 +61,8 @@ export function createCanvasLifecycle(pool: Sql) {
             throw new RequestError(404, 'WORKSPACE_UNAVAILABLE', 'This workspace is unavailable.')
           }
         }
+        if (workspace) await sql`DELETE FROM designdesk.canvas_share_links WHERE canvas_id = ${id}
+          AND EXISTS (SELECT 1 FROM designdesk.workspaces WHERE id = ${workspace} AND NOT allow_links)`
         await sql`UPDATE designdesk.canvases SET workspace_id = ${workspace}, updated_at = ${Date.now()} WHERE id = ${id}`
         return getCanvas(sql, actor, id)
       })

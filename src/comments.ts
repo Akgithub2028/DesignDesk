@@ -13,11 +13,11 @@ type Row = CommentEntry & {
 
 export const canComment = (role: Canvas['role']) => role === 'owner' || role === 'edit' || role === 'comment'
 
-function mayResolve(role: Canvas['role'], viewer: string, author: unknown) {
+export function mayResolve(role: Canvas['role'], viewer: string, author: unknown) {
   return role === 'owner' || role === 'edit' || role === 'comment' && author === viewer
 }
 
-function threadId(value: unknown) {
+export function threadId(value: unknown) {
   const id = typeof value === 'string' && /^\d+$/.test(value) || typeof value === 'number' ? Number(value) : NaN
   if (!Number.isSafeInteger(id) || id < 1) throw new RequestError(422, 'INVALID_THREAD', 'Choose a comment thread.')
   return id

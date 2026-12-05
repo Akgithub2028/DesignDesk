@@ -1,3 +1,4 @@
+import { saveWithReceipt } from './save-receipts.js'
 import { randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
 import { RequestError } from '../http.js'
@@ -150,134 +151,136 @@ export function createPostgresPages(pool: Sql) {
     write(actor: string, canvas: string, fields: Record<string, unknown>) {
       return pool.begin(async sql => {
         const { pages, pageRevision } = await lockCanvasForEdit(sql, actor, canvas)
-        if (fields.revision !== pageRevision && fields.revision !== String(pageRevision)) {
-          throw new RequestError(409, 'STALE_PAGES', 'Pages changed in another session. Reload and try again.')
-        }
-        const action = fields.action === 'layer' && fields.operation === 'enclose' ? 'enclose-layers' : fields.action
-        const index = pages.findIndex(page => page.id === fields.page)
-        const selected = pages[index]
-        let active = selected?.id ?? pages[0]?.id
-        let before: PageState | null
-        let after: PageState
-        let changedLayers: string | undefined
-        let newFrame: string | undefined
-        if (action === 'add' || action === 'duplicate') {
-          if (pages.length >= 100) throw new RequestError(409, 'PAGE_LIMIT', 'This canvas already has 100 pages.')
-          const template = action === 'duplicate' ? await requirePage(sql, canvas, fields.page) : null
-          const name = template && selected ? selected.title.slice(0, 113) + ' (copy)' : pageTitle(fields.title)
-          const layers = template ? copyLayerDocument(frameLayers(await layerDocument(sql, canvas, template))) : '[]'
-          active = randomUUID()
-          const position = await nextPosition(sql, canvas)
-          await sql`INSERT INTO designdesk.pages (id, canvas_id, title, position, background, layer_document)
-            VALUES (${active}, ${canvas}, ${name}, ${position}, ${template ? selected?.background ?? null : null}, ${layers}::text::jsonb)`
-          if (template) {
-            await copyFrames(sql, { canvas, page: template }, { canvas, page: active }, actor)
-            for (const guide of await readGuides(sql, canvas, template)) {
-              await insertGuide(sql, canvas, active, { ...guide, id: randomUUID() })
-            }
+        return saveWithReceipt(sql, canvas, actor, 'page', fields, async () => {
+          if (fields.revision !== pageRevision && fields.revision !== String(pageRevision)) {
+            throw new RequestError(409, 'STALE_PAGES', 'Pages changed in another session. Reload and try again.')
           }
-          const placements = await pageFramePlacements(sql, canvas, active)
-          before = { page: active, position, archived: true, frames: placements }
-          after = { page: active, position, archived: false, frames: placements }
-        } else if (action === 'undo-page' || action === 'redo-page') {
-          if (!active) throw reversalConflict()
-          const reversal = await reversePageChange(sql, canvas, active, actor, action)
-          before = reversal.before
-          after = reversal.after
-          active = after.archived ? pages.find(entry => entry.id !== after.page)?.id : after.page
-        } else if (action === 'order') {
-          const order = await sortPages(sql, canvas, fields.pages)
-          before = { page: active!, order }
-          after = { page: active!, order: fields.pages as string[] }
-        } else {
-          const page = await requirePage(sql, canvas, fields.page)
-          if (!selected) throw new RequestError(404, 'PAGE_UNAVAILABLE', 'This page is unavailable.')
-          switch (action) {
-            case 'rename': {
-              const title = pageTitle(fields.title)
-              await sql`UPDATE designdesk.pages SET title = ${title} WHERE canvas_id = ${canvas} AND id = ${page}`
-              before = { page, title: selected.title }
-              after = { page, title }
-              break
-            }
-            case 'background': {
-              const background = pageBackground(fields.background)
-              await sql`UPDATE designdesk.pages SET background = ${background} WHERE canvas_id = ${canvas} AND id = ${page}`
-              before = { page, background: selected.background }
-              after = { page, background }
-              break
-            }
-            case 'layer': {
-              const original = await layerDocument(sql, canvas, page)
-              changedLayers = changeLayerDocument(original, fields)
-              if (changedLayers === original) return { pages, active, revision: pageRevision, layerDocument: original }
-              await sql`UPDATE designdesk.pages SET layer_document = ${changedLayers}::text::jsonb WHERE canvas_id = ${canvas} AND id = ${page}`
-              before = { page, layers: original }
-              after = { page, layers: changedLayers }
-              break
-            }
-            case 'move': {
-              const target = fields.direction === 'up' ? index - 1 : fields.direction === 'down' ? index + 1 : -1
-              const peer = pages[target]
-              if (!peer) throw new RequestError(422, 'INVALID_PAGE_ORDER', 'This page cannot move farther in that direction.')
-              const order = pages.map(item => item.id)
-              order[index] = peer.id
-              order[target] = page
-              before = { page, order: await sortPages(sql, canvas, order) }
-              after = { page, order }
-              break
-            }
-            case 'add-guide':
-            case 'delete-guide':
-              ({ before, after } = await changeGuide(sql, canvas, page, fields))
-              break
-            case 'undo-guide':
-            case 'redo-guide':
-            case 'undo-layer':
-            case 'redo-layer':
-              ({ before, after } = await reversePageChange(sql, canvas, page, actor, action))
-              changedLayers = after.layers
-              if (after.enclosure && !after.archived) newFrame = after.enclosure.id
-              break
-            case 'enclose-layers': {
-              const original = await layerDocument(sql, canvas, page)
-              const artwork = enclosePageLayers(original, fields.layers)
-              const enclosed = await insertFrame(sql, canvas, page, actor,
-                readDesign({ ...artwork.bounds, title: fields.title ?? 'Enclosed graphics' }), artwork.selected)
-              await sql`UPDATE designdesk.pages SET layer_document = ${artwork.remaining}::text::jsonb
-                WHERE canvas_id = ${canvas} AND id = ${page}`
-              const enclosure = { id: enclosed.id, revision: enclosed.revision, page }
-              before = { page, layers: original, enclosure, archived: true }
-              after = { page, layers: artwork.remaining, enclosure, archived: false }
-              newFrame = enclosed.id
-              break
-            }
-            case 'delete': {
-              if (pages.length <= 1) throw new RequestError(409, 'LAST_PAGE', 'Keep at least one page in the canvas.')
-              if (fields.confirm !== true && fields.confirm !== 'delete') {
-                throw new RequestError(422, 'CONFIRM_PAGE_DELETE', 'Confirm that you want to delete this page.')
+          const action = fields.action === 'layer' && fields.operation === 'enclose' ? 'enclose-layers' : fields.action
+          const index = pages.findIndex(page => page.id === fields.page)
+          const selected = pages[index]
+          let active = selected?.id ?? pages[0]?.id
+          let before: PageState | null
+          let after: PageState
+          let changedLayers: string | undefined
+          let newFrame: string | undefined
+          if (action === 'add' || action === 'duplicate') {
+            if (pages.length >= 100) throw new RequestError(409, 'PAGE_LIMIT', 'This canvas already has 100 pages.')
+            const template = action === 'duplicate' ? await requirePage(sql, canvas, fields.page) : null
+            const name = template && selected ? selected.title.slice(0, 113) + ' (copy)' : pageTitle(fields.title)
+            const layers = template ? copyLayerDocument(frameLayers(await layerDocument(sql, canvas, template))) : '[]'
+            active = randomUUID()
+            const position = await nextPosition(sql, canvas)
+            await sql`INSERT INTO designdesk.pages (id, canvas_id, title, position, background, layer_document)
+              VALUES (${active}, ${canvas}, ${name}, ${position}, ${template ? selected?.background ?? null : null}, ${layers}::text::jsonb)`
+            if (template) {
+              await copyFrames(sql, { canvas, page: template }, { canvas, page: active }, actor)
+              for (const guide of await readGuides(sql, canvas, template)) {
+                await insertGuide(sql, canvas, active, { ...guide, id: randomUUID() })
               }
-              const previous = await pageFramePlacements(sql, canvas, page)
-              const moved = await transferPageFrames(sql, canvas, page, fields.destination, actor)
-              const position = await nextPosition(sql, canvas)
-              await sql`UPDATE designdesk.pages SET archived = true, position = ${position}
-                WHERE canvas_id = ${canvas} AND id = ${page}`
-              before = { page, position: selected.position, archived: false, frames: previous }
-              after = { page, position, archived: true, frames: moved }
-              active = (pages[index + 1] ?? pages[index - 1])?.id
-              break
             }
-            default:
-              throw new RequestError(422, 'INVALID_PAGE_ACTION', 'Choose a valid page action.')
+            const placements = await pageFramePlacements(sql, canvas, active)
+            before = { page: active, position, archived: true, frames: placements }
+            after = { page: active, position, archived: false, frames: placements }
+          } else if (action === 'undo-page' || action === 'redo-page') {
+            if (!active) throw reversalConflict()
+            const reversal = await reversePageChange(sql, canvas, active, actor, action)
+            before = reversal.before
+            after = reversal.after
+            active = after.archived ? pages.find(entry => entry.id !== after.page)?.id : after.page
+          } else if (action === 'order') {
+            const order = await sortPages(sql, canvas, fields.pages)
+            before = { page: active!, order }
+            after = { page: active!, order: fields.pages as string[] }
+          } else {
+            const page = await requirePage(sql, canvas, fields.page)
+            if (!selected) throw new RequestError(404, 'PAGE_UNAVAILABLE', 'This page is unavailable.')
+            switch (action) {
+              case 'rename': {
+                const title = pageTitle(fields.title)
+                await sql`UPDATE designdesk.pages SET title = ${title} WHERE canvas_id = ${canvas} AND id = ${page}`
+                before = { page, title: selected.title }
+                after = { page, title }
+                break
+              }
+              case 'background': {
+                const background = pageBackground(fields.background)
+                await sql`UPDATE designdesk.pages SET background = ${background} WHERE canvas_id = ${canvas} AND id = ${page}`
+                before = { page, background: selected.background }
+                after = { page, background }
+                break
+              }
+              case 'layer': {
+                const original = await layerDocument(sql, canvas, page)
+                changedLayers = changeLayerDocument(original, fields)
+                if (changedLayers === original) return { pages, active, revision: pageRevision, layerDocument: original }
+                await sql`UPDATE designdesk.pages SET layer_document = ${changedLayers}::text::jsonb WHERE canvas_id = ${canvas} AND id = ${page}`
+                before = { page, layers: original }
+                after = { page, layers: changedLayers }
+                break
+              }
+              case 'move': {
+                const target = fields.direction === 'up' ? index - 1 : fields.direction === 'down' ? index + 1 : -1
+                const peer = pages[target]
+                if (!peer) throw new RequestError(422, 'INVALID_PAGE_ORDER', 'This page cannot move farther in that direction.')
+                const order = pages.map(item => item.id)
+                order[index] = peer.id
+                order[target] = page
+                before = { page, order: await sortPages(sql, canvas, order) }
+                after = { page, order }
+                break
+              }
+              case 'add-guide':
+              case 'delete-guide':
+                ({ before, after } = await changeGuide(sql, canvas, page, fields))
+                break
+              case 'undo-guide':
+              case 'redo-guide':
+              case 'undo-layer':
+              case 'redo-layer':
+                ({ before, after } = await reversePageChange(sql, canvas, page, actor, action))
+                changedLayers = after.layers
+                if (after.enclosure && !after.archived) newFrame = after.enclosure.id
+                break
+              case 'enclose-layers': {
+                const original = await layerDocument(sql, canvas, page)
+                const artwork = enclosePageLayers(original, fields.layers)
+                const enclosed = await insertFrame(sql, canvas, page, actor,
+                  readDesign({ ...artwork.bounds, title: fields.title ?? 'Enclosed graphics' }), artwork.selected)
+                await sql`UPDATE designdesk.pages SET layer_document = ${artwork.remaining}::text::jsonb
+                  WHERE canvas_id = ${canvas} AND id = ${page}`
+                const enclosure = { id: enclosed.id, revision: enclosed.revision, page }
+                before = { page, layers: original, enclosure, archived: true }
+                after = { page, layers: artwork.remaining, enclosure, archived: false }
+                newFrame = enclosed.id
+                break
+              }
+              case 'delete': {
+                if (pages.length <= 1) throw new RequestError(409, 'LAST_PAGE', 'Keep at least one page in the canvas.')
+                if (fields.confirm !== true && fields.confirm !== 'delete') {
+                  throw new RequestError(422, 'CONFIRM_PAGE_DELETE', 'Confirm that you want to delete this page.')
+                }
+                const previous = await pageFramePlacements(sql, canvas, page)
+                const moved = await transferPageFrames(sql, canvas, page, fields.destination, actor)
+                const position = await nextPosition(sql, canvas)
+                await sql`UPDATE designdesk.pages SET archived = true, position = ${position}
+                  WHERE canvas_id = ${canvas} AND id = ${page}`
+                before = { page, position: selected.position, archived: false, frames: previous }
+                after = { page, position, archived: true, frames: moved }
+                active = (pages[index + 1] ?? pages[index - 1])?.id
+                break
+              }
+              default:
+                throw new RequestError(422, 'INVALID_PAGE_ACTION', 'Choose a valid page action.')
+            }
           }
-        }
-        const revision = pageRevision + 1
-        await sql`UPDATE designdesk.canvases SET pages_revision = ${revision}, updated_at = ${Date.now()} WHERE id = ${canvas}`
-        await sql`INSERT INTO designdesk.page_versions VALUES
-          (${canvas}, ${revision}, ${actor}, ${action}, ${JSON.stringify(before)}::text::jsonb, ${sql.json(after)})`
-        await sql`DELETE FROM designdesk.page_versions WHERE canvas_id = ${canvas} AND revision <= ${revision - 50}`
-        const saved = await getCanvas(sql, actor, canvas)
-        return { pages: saved.pages, active, revision, layerDocument: changedLayers, frame: newFrame }
+          const revision = pageRevision + 1
+          await sql`UPDATE designdesk.canvases SET pages_revision = ${revision}, updated_at = ${Date.now()} WHERE id = ${canvas}`
+          await sql`INSERT INTO designdesk.page_versions VALUES
+            (${canvas}, ${revision}, ${actor}, ${action}, ${JSON.stringify(before)}::text::jsonb, ${sql.json(after)})`
+          await sql`DELETE FROM designdesk.page_versions WHERE canvas_id = ${canvas} AND revision <= ${revision - 50}`
+          const saved = await getCanvas(sql, actor, canvas)
+          return { pages: saved.pages, active, revision, layerDocument: changedLayers, frame: newFrame }
+        })
       })
     },
   }

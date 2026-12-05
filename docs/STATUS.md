@@ -1,5 +1,9 @@
 # Development status
 
+## 5 December 2026 · PostgreSQL sharing and comments
+
+- **M7 #8 / MVP-04** starts from merged PR #161. It adds transactional save receipts, direct canvas grants, revocable role-bound share links and threaded comments. The PostgreSQL HTTP fixture verifies receipt replay after reopening, payload mismatch rejection, guest denial, a link-only commenter and private comment reads, and direct access surviving link revocation. Live events and presence are in progress.
+
 ## 5 December 2026 · MVP-03 editor persistence ready for review
 
 - **M7 #8 / MVP-03** completes the PostgreSQL persistence slice for WSP-01 #15, WSP-02 #16, CAN-01 through CAN-09, and IO-01 #46. The PostgreSQL HTTP fixture verifies workspace invite matching and role revocation, concurrent page conflicts, stale frame rejection, guide snapping and undo, layer enclosure reversal, page archive and frame transfer reversal, historical frame reads and restore, and independent canvas and asset copies. It also verifies that a matching upload ticket succeeds only once and that private downloads remain scoped.

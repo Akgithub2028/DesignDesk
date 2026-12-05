@@ -44,7 +44,7 @@ test('native PostgreSQL migrations are atomic, maintain tenant relationships and
   await pool.unsafe('DROP TABLE designdesk.canvases')
 
   const attempts = await Promise.all([migratePostgres(pool), migratePostgres(pool)])
-  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 5])
+  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 7])
 
   const owner = randomUUID()
   const canvas = randomUUID()
@@ -226,7 +226,8 @@ test('PostgreSQL HTTP protects browser sessions and private designs across app i
     send(pagePath, { action: 'rename', page, revision: '1', title: 'Draft B' }, ownerCookie),
   ])
   assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 409])
-  const createdFrame = await send(framePath, { action: 'create', page, title: 'Frame', source: '<p>Original</p>' }, ownerCookie)
+  const frameRequest = { action: 'create', page, title: 'Frame', source: '<p>Original</p>', requestId: randomUUID() }
+  const createdFrame = await send(framePath, frameRequest, ownerCookie)
   assert.equal(createdFrame.status, 201)
   const frame = (await createdFrame.json()).frame.id
   assert.equal((await send(framePath, { action: 'edit', frame, revision: '0', source: '<p>Edited</p>' }, ownerCookie)).status, 200)
@@ -243,6 +244,10 @@ test('PostgreSQL HTTP protects browser sessions and private designs across app i
   const reopenedPool = createPostgresPool(url)
   t.after(() => reopenedPool.end())
   root = await listen(reopenedPool, true)
+  const replay = await send(framePath, frameRequest, ownerCookie)
+  assert.equal(replay.status, 201)
+  assert.equal((await replay.json()).frame.id, frame)
+  assert.equal((await send(framePath, { ...frameRequest, title: 'Different save' }, ownerCookie)).status, 409)
   const reopened = await fetch(root + canvasPath, { headers: { cookie: ownerCookie } })
   assert.equal(reopened.status, 200)
   const saved = (await reopened.json()).canvas
@@ -341,6 +346,33 @@ test('PostgreSQL HTTP protects browser sessions and private designs across app i
   assert.equal((await focus.json()).frame.page_id, nextPage)
   const missing = await fetch(root + canvasPath + '?frame=' + randomUUID(), { headers: { cookie: ownerCookie } })
   assert.equal((await missing.json()).unavailableTarget, true)
+
+  const commentLink = await send(canvasPath + '/share', { action: 'generate', role: 'comment' }, ownerCookie)
+  assert.equal(commentLink.status, 201)
+  const sharedPath = '/api/v1' + new URL((await commentLink.json()).link).pathname
+  const guest = await fetch(root + sharedPath)
+  assert.equal((await guest.json()).canvas.role, 'view')
+  assert.equal((await send(sharedPath, { title: 'Guest' })).status, 401)
+  assert.equal((await fetch(root + sharedPath + '/comments')).status, 401)
+  assert.equal((await send(sharedPath, { title: 'Commenter' }, outsider)).status, 403)
+  const thread = await send(sharedPath + '/comments', { action: 'add', body: 'Pinned fixture', frame }, outsider)
+  assert.equal(thread.status, 201)
+  const threadId = (await thread.json()).id
+  const reply = await send(canvasPath + '/comments', { action: 'reply', body: 'Owner reply', thread: String(threadId) }, ownerCookie)
+  assert.equal(reply.status, 201)
+  const discussion = await fetch(root + sharedPath + '/comments', { headers: { cookie: outsider } })
+  const entries = (await discussion.json()).comments
+  assert.equal(entries[0].id, threadId)
+  assert.equal(entries[0].pin.page, nextPage)
+  assert.equal(entries[0].replies[0].body, 'Owner reply')
+
+  const grant = await send(canvasPath + '/access', { action: 'grant', email: otherEmail, role: 'view' }, ownerCookie)
+  const member = (await grant.json()).members[0].id
+  assert.equal((await send(canvasPath + '/share', { action: 'revoke' }, ownerCookie)).status, 200)
+  assert.equal((await fetch(root + sharedPath)).status, 404)
+  assert.equal((await fetch(root + canvasPath, { headers: { cookie: outsider } })).status, 200)
+  assert.equal((await send(canvasPath + '/access', { action: 'revoke', member }, ownerCookie)).status, 200)
+  assert.equal((await fetch(root + canvasPath, { headers: { cookie: outsider } })).status, 404)
 
   const copied = await send(canvasPath + '/duplicate', {}, ownerCookie)
   assert.equal(copied.status, 201)

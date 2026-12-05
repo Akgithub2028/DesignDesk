@@ -7,6 +7,7 @@ import { mediaExtension, mediaUploadLimit } from '../frame-media.js'
 import { json, readBody, readBytes, RequestError } from '../http.js'
 import { createPostgresAuthHttp } from './auth-http.js'
 import { createCanvasLifecycle } from './canvas-lifecycle.js'
+import { createPostgresCollaborationHttp } from './collaboration-http.js'
 import { createPostgresCanvases } from './canvases.js'
 import { createPostgresFrames } from './frames.js'
 import { createPostgresMedia } from './media.js'
@@ -25,6 +26,7 @@ const designRoute = /^\/api\/v1\/(workspace|canvas)(?:\/([a-f0-9]{8}(?:-[a-f0-9]
 
 export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = false) {
   const auth = createPostgresAuthHttp(pool, origin, inviteSignupEnabled)
+  const collaborate = createPostgresCollaborationHttp(pool, origin, auth)
   const workspaces = createPostgresWorkspaces(pool)
   const lifecycle = createCanvasLifecycle(pool)
   const canvases = createPostgresCanvases(pool)
@@ -35,6 +37,7 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? '/', origin)
     if (await auth.handle(request, response, url, request.socket.remoteAddress ?? 'unknown')) return
+    if (await collaborate(request, response, url)) return
     const design = designRoute.exec(url.pathname)
     const editor = editorRoute.exec(url.pathname)
     const canvasLifecycle = lifecycleRoute.exec(url.pathname)
