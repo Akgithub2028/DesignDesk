@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · M5 integration merge and Slack verification
+
+- **INT-02 #59 and AI-08 #51** merged in PRs #135 and #136 after the verification and production-package jobs passed. The combined revision passed 44 Node tests and preserved Linear activity receipts while installing the image schema. Both issues still require live provider acceptance.
+- **INT-03 #60** implements signed Slack mention intake and scoped thread replies. **AUT-02 #53** adds an owner-configured Slack posting step and explicit posting from completed handoffs. Fixture acceptance exercises out-of-scope input, duplicate events, ambiguous posting and approval revocation during provider preflight.
+- **Blocked verification** Slack requires an approved test app, one matched workspace, channel and actor, a canvas-owner intake grant and outbound access to `slack.com`. The Cloud connection probe returned proxy `403`. INT-04 #61 still needs an approved Meta test installation and provider access.
+
 ## 5 December 2026 · M5 verification status
 
 [M5 #6](https://github.com/Akgithub2028/DesignDesk/issues/6) has 20 closed feature issues and 12 open. The GitHub milestone reports 13 open entries including the umbrella issue #6. AI-05 #50, INT-01 #58, IO-05 #65 and IO-09 #67 merged in PRs #131–134 after the verification and production-package jobs passed. The repository work-card suite passed all 42 local tests. The GitHub Project board was unavailable to the integration. The issues, PRs and this file carry the handoff state.
@@ -9,7 +15,7 @@
 | AI-04 #44 | BYOK account and hosted routing fixtures pass. | Approved OpenAI and Anthropic test credentials and outbound access for live consent, usage and revocation. |
 | AI-08 #51 | Image catalog, generation, descriptions and lease scoping implemented in [PR #136](https://github.com/Akgithub2028/DesignDesk/pull/136). | Approved BYOK billing, model entitlements and outbound provider access for live vision and generation. |
 | INT-02 #59 | Signed Linear intake, task handling and reconciled replies implemented in [PR #135](https://github.com/Akgithub2028/DesignDesk/pull/135). Fixture verification covers signed intake, duplicate delivery and safe reply retries. | Approved Linear app, test workspace, signing secret, app-actor credentials and provider access. |
-| AUT-02 #53, INT-03 #60 and INT-04 #61 | Local queue, wait and handoff are merged. Drafts [#138](https://github.com/Akgithub2028/DesignDesk/pull/138) and [#139](https://github.com/Akgithub2028/DesignDesk/pull/139) implement Slack posting and Meta pulls. Both CI jobs passed on each draft. | Review the stacked drafts, add ticket creation, and verify with approved Slack and Meta accounts and egress. |
+| AUT-02 #53, INT-03 #60 and INT-04 #61 | Local queue, wait and handoff are merged. Slack posting merged into main in [#138](https://github.com/Akgithub2028/DesignDesk/pull/138). Meta imports and GitHub tickets merged into intermediate feature branches in [#139](https://github.com/Akgithub2028/DesignDesk/pull/139) and [#141](https://github.com/Akgithub2028/DesignDesk/pull/141). | Integrate the provider stack into main and verify with approved Slack, Meta and GitHub accounts and egress. |
 | CLI-02 #55 | Browser approval, authorized deep links and one-time static previews are covered by HTTP and CLI fixtures. | Desktop tab shell, native save, updater and signed distribution. |
 | MOB-01–03 #68–70 | Native task polling supports per-session task monitoring. Native editors and platform delivery remain open. | iOS requires Xcode and an Apple test target. The current Linux instance has Java 21 but no Android SDK tools or emulator. |
 | WSP-03 #71 and AI-06 #72 | Billing and isolated subscription pilots remain open. | Owner authorization for the paid pilot, provider test accounts and verified enrollment and billing terms. |

@@ -2787,3 +2787,163 @@ test('canvas image tools enforce consent, capabilities, replay and quotas and ke
     t.after(() => database.close())
   }
 })
+
+test('Slack verifies signed routing, queues one job, and avoids retrying an uncertain thread reply', { timeout: 25_000 }, async t => {
+  const database = openDatabase(':memory:')
+  const team = 'TEXAMPLE', channel = 'CEXAMPLE', actor = 'UREQUESTER', bot = 'UBOTUSER', app = 'AEXAMPLE'
+  const secret = 'f'.repeat(32), botToken = 'xoxb-fixture-not-a-real-token'
+  const clock = Date.now()
+  const thread = '1760000000.000100'
+  let origin = '', server: ReturnType<typeof createApp> | undefined
+  async function close() {
+    const active = server
+    if (!active) return
+    server = undefined
+    active.closeAllConnections()
+    await new Promise<void>((resolve, reject) => active.close(error => error ? reject(error) : resolve()))
+  }
+  async function listen(config: ReturnType<typeof readConfig>, options?: Parameters<typeof createApp>[2]) {
+    server = createApp(database, config, options)
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    config.origin = new URL(origin)
+  }
+  t.after(async () => { await close(); database.close() })
+  await listen(readConfig({}))
+  const send = (path: string, cookie: string, fields?: object) => fetch(origin + path, {
+    method: fields ? 'POST' : 'GET', redirect: 'manual', headers: { origin, cookie, 'content-type': 'application/json' },
+    body: fields ? JSON.stringify(fields) : undefined,
+  })
+  async function register(name: string) {
+    const response = await send('/register', '', { email: name + '@example.test', name, password: 'Slack fixture passphrase' })
+    assert.equal(response.status, 303)
+    return response.headers.getSetCookie()[0]!.split(';')[0]!
+  }
+  const owner = await register('SlackOwner'), stranger = await register('SlackStranger')
+  const { canvas } = await (await send('/api/v1/canvas', owner, { title: 'Slack fixture' })).json()
+  const page = canvas.pages[0].id, path = '/api/v1/canvas/' + canvas.id
+  const intake = await send(path + '/agent-connections', owner, { action: 'issue', label: 'Slack intake', scope: 'edit', allowIntake: true })
+  assert.equal(intake.status, 201)
+  const { token: intakeKey, id: intakeID } = await intake.json()
+  const worker = await send(path + '/agent-connections', owner, { action: 'issue', label: 'Slack worker', scope: 'edit', allowTasks: true })
+  const workerToken = (await worker.json()).token
+  assert.equal((await send('/api/v1/integrations/slack', owner)).status, 200)
+  await close()
+  const config = readConfig({
+    SLACK_BOT_TOKEN: botToken, SLACK_SIGNING_SECRET: secret, SLACK_TEAM_ID: team, SLACK_APP_ID: app, SLACK_CHANNEL_ID: channel,
+    SLACK_REQUESTER_ID: actor, SLACK_BOT_USER_ID: bot, SLACK_INTAKE_KEY: intakeKey, SLACK_PAGE_ID: page,
+  })
+  const posts: { channel: string, thread_ts?: string, text: string, unfurl_links: boolean, unfurl_media: boolean }[] = []
+  let loseHandoffResponse = false
+  let beforeSlackIdentity: (() => Promise<void>) | undefined
+  await listen(config, { fetchSlack: async (input, options) => {
+    assert.equal(options?.redirect, 'error')
+    assert.equal(new Headers(options?.headers).get('authorization'), 'Bearer ' + botToken)
+    if (input === 'https://slack.com/api/auth.test') {
+      await beforeSlackIdentity?.()
+      return Response.json({ ok: true, team_id: team, user_id: bot })
+    }
+    assert.equal(input, 'https://slack.com/api/chat.postMessage')
+    const post = JSON.parse(String(options?.body))
+    posts.push(post)
+    if (loseHandoffResponse || post.text.startsWith('DesignDesk finished')) throw new Error('Reply accepted, response lost')
+    return Response.json({ ok: true, channel, ts: '1760000000.000101' })
+  } })
+  const event = { type: 'app_mention', user: actor, channel, ts: '1760000000.000103', thread_ts: thread, text: '<@' + bot + '> Design a signup view' }
+  const envelope = { type: 'event_callback', api_app_id: app, team_id: team, event_id: 'EvExample1', event }
+  function deliver(payload: object, time = Math.floor(clock / 1000), valid = true) {
+    const body = JSON.stringify(payload)
+    const signature = valid ? createHmac('sha256', secret).update('v0:' + time + ':' + body).digest('hex') : '0'.repeat(64)
+    return fetch(origin + '/api/v1/integrations/slack/events', { method: 'POST', body, headers: {
+      'x-slack-request-timestamp': String(time), 'x-slack-signature': 'v0=' + signature, 'content-type': 'application/json',
+    } })
+  }
+  assert.deepEqual(await (await deliver({ type: 'url_verification', challenge: 'fixture-challenge' })).json(), { challenge: 'fixture-challenge' })
+  assert.equal((await deliver(envelope, undefined, false)).status, 401)
+  assert.equal((await deliver(envelope, Math.floor(clock / 1000) - 301)).status, 401)
+  for (const ignored of [{ ...envelope, team_id: 'TOTHER' }, { ...envelope, api_app_id: 'AOTHER' },
+    { ...envelope, event: { ...event, channel: 'COTHER' } }, { ...envelope, event: { ...event, user: 'UOTHER' } },
+    { ...envelope, event: { ...event, bot_id: 'BSELF' } }, { ...envelope, event: { ...event, type: 'message' } }]) {
+    assert.deepEqual(await (await deliver(ignored)).json(), { ignored: true })
+  }
+  const duplicates = await Promise.all([deliver(envelope), deliver(envelope)])
+  const receipts = await Promise.all(duplicates.map(response => response.json()))
+  assert.deepEqual(receipts.map(reply => reply.duplicate).sort(), [false, true])
+  assert.equal(database.prepare('SELECT count(*) AS count FROM design_tasks').get()?.count, 1)
+  async function until(check: () => boolean) {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      if (check()) return
+      await delay(50)
+    }
+    assert.fail('Slack fixture did not reach the expected state')
+  }
+  const delivery = (kind: string) => database.prepare('SELECT delivery FROM slack_deliveries WHERE kind = ?').get(kind)?.delivery
+  await until(() => delivery('queued') === 'sent')
+  assert.equal(posts[0]?.thread_ts, thread)
+  assert.equal(posts[0]?.channel, channel)
+  assert.equal(posts[0]?.unfurl_links, false)
+  async function tool(name: string, args: object) {
+    const response = await fetch(origin + '/api/v1/mcp', { method: 'POST', headers: {
+      authorization: 'Bearer ' + workerToken, 'content-type': 'application/json',
+    }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })
+    const result = (await response.json()).result
+    assert.equal(result.isError, false)
+    return result.structuredContent
+  }
+  const { task } = await tool('claim_design_task', {})
+  await tool('complete_design_task', { task: task.id, lease: task.lease, designs: [{ title: 'Signup', source: '<p>Welcome</p>' }] })
+  await until(() => posts.length === 2 && delivery('finished') === 'unconfirmed')
+  assert.equal(posts[1]?.thread_ts, thread)
+  assert.ok(posts.every(post => !post.text.includes('Design a signup view')))
+  assert.deepEqual((await (await send('/api/v1/integrations/slack', stranger)).json()).deliveries, [])
+  assert.equal((await (await send('/api/v1/integrations/slack', owner)).json()).deliveries.length, 2)
+  const createdFrame = await send(path + '/frames', owner, { action: 'create', page, title: 'Handoff source', source: '<p>Review</p>' })
+  const frame = (await createdFrame.json()).frame.id
+  const approval = await send(path + '/approvals', owner, { action: 'approve', frames: [{ frame, revision: 0 }] })
+  assert.equal(approval.status, 200)
+  const approvedRevision = (await approval.json()).frames[0].revision
+  const automation = await send(path + '/automations', owner, { action: 'create', name: 'Slack handoff', trigger: 'approval', preset: 'record', enabled: false })
+  assert.equal(automation.status, 201)
+  const { id } = await automation.json()
+  const { run } = await (await send(path + '/automations', owner, { action: 'run', id })).json()
+  await until(() => database.prepare('SELECT state FROM automation_runs WHERE id = ?').get(run)?.state === 'completed')
+  assert.equal((await send(path + '/automations', stranger, { action: 'slack-handoff', run })).status, 403)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal((await send(path + '/automations', owner, { action: 'slack-handoff', run })).status, 200)
+  }
+  await until(() => delivery('handoff') === 'sent')
+  assert.equal(posts[2]?.thread_ts, undefined)
+  assert.ok(posts[2]?.text.includes('/automations'))
+  assert.equal(posts.length, 3)
+  async function startAutomaticHandoff(name: string) {
+    const flow = await send(path + '/automations', owner, { action: 'create', name, trigger: 'approval', preset: 'slack-handoff', enabled: false })
+    assert.equal(flow.status, 201)
+    const { id } = await flow.json()
+    const started = await send(path + '/automations', owner, { action: 'run', id })
+    assert.equal(started.status, 200)
+    return (await started.json()).run as string
+  }
+  loseHandoffResponse = true
+  const uncertain = await startAutomaticHandoff('Uncertain Slack handoff')
+  const runState = (id: string) => database.prepare('SELECT state, message FROM automation_runs WHERE id = ?').get(id)
+  await until(() => runState(uncertain)?.state === 'failed')
+  assert.match(String(runState(uncertain)?.message), /Slack delivery is unconfirmed/)
+  assert.equal(posts.length, 4)
+
+  const checking = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  beforeSlackIdentity = () => { checking.resolve(); return release.promise }
+  const stale = await startAutomaticHandoff('Approval revoked before Slack delivery')
+  try {
+    await checking.promise
+    assert.equal((await send(path + '/approvals', owner, { action: 'revoke-approval', frames: [{ frame, revision: approvedRevision }] })).status, 200)
+  } finally {
+    beforeSlackIdentity = undefined
+    release.resolve()
+  }
+  await until(() => runState(stale)?.state === 'stopped' &&
+    database.prepare('SELECT delivery FROM slack_deliveries WHERE run = ?').get(stale)?.delivery === 'canceled')
+  assert.equal(posts.length, 4)
+  assert.equal((await send(path + '/agent-connections', owner, { action: 'revoke', id: intakeID })).status, 200)
+  assert.equal((await deliver({ ...envelope, event_id: 'EvAfterRevoke' })).status, 403)
+})

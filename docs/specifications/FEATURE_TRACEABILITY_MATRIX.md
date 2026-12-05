@@ -21,7 +21,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 | [APP-01](FEATURE_INVENTORY.md#app-01-home-and-canvas-discovery) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md) | WF-02 | AC-APP-01 | Static |
 | [APP-02](FEATURE_INVENTORY.md#app-02-welcome-and-product-feedback) | P2 / S | [Frontend](FRONTEND_REQUIREMENTS.md) | WF-02 | AC-APP-02 | Static |
 | [AUT-01](FEATURE_INVENTORY.md#aut-01-automation-definitions-and-triggers) | P2 / S | [Backend](BACKEND_REQUIREMENTS.md), [Api](API_REQUIREMENTS.md) | WF-13 | AC-AUT-01 | C5; M (approval deduplication and civil-day schedules) |
-| [AUT-02](FEATURE_INVENTORY.md#aut-02-automation-execution-and-handoff) | P2 / S | [Backend](BACKEND_REQUIREMENTS.md), [Api](API_REQUIREMENTS.md) | WF-13 | AC-AUT-02 | C5; M (local design handoff, provider steps pending) |
+| [AUT-02](FEATURE_INVENTORY.md#aut-02-automation-execution-and-handoff) | P2 / S | [Backend](BACKEND_REQUIREMENTS.md), [Api](API_REQUIREMENTS.md) | WF-13 | AC-AUT-02 | C5; M (local design handoffs and Slack post fixtures) |
 | [CAN-01](FEATURE_INVENTORY.md#can-01-canvas-lifecycle-and-deep-links) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-02 | AC-CAN-01 | M |
 | [CAN-02](FEATURE_INVENTORY.md#can-02-pages-backgrounds-and-page-transfer) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-03 | AC-CAN-02 | R2 |
 | [CAN-03](FEATURE_INVENTORY.md#can-03-viewport-tools-and-spatial-navigation) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-03 | AC-CAN-03 | R3 |
@@ -43,8 +43,8 @@ Implementation and new-product tests are pending for every row. The reference ev
 | [COL-06](FEATURE_INVENTORY.md#col-06-community-gallery) | P2 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-11 | AC-COL-06 | Static |
 | [INT-01](FEATURE_INVENTORY.md#int-01-connection-lifecycle-and-provider-appearance) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-01 | C13; M (GitHub and Linear consent lifecycle fixtures) |
 | [INT-02](FEATURE_INVENTORY.md#int-02-linear-issue-context-and-delegation) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-02 | C13; M (signed delegation, concurrent deduplication and reply reconciliation fixtures) |
-| [INT-03](FEATURE_INVENTORY.md#int-03-slack-design-delegation-and-posting) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-03 | C13; DesignDesk draft PR #138 (HTTP fixture and CI) |
-| [INT-04](FEATURE_INVENTORY.md#int-04-meta-ad-creative-pull) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-04 | DesignDesk draft PR #139 (HTTP fixture and CI) |
+| [INT-03](FEATURE_INVENTORY.md#int-03-slack-design-delegation-and-posting) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-03 | C13; M (signed events, deduplication, scoped replies and handoff fixtures) |
+| [INT-04](FEATURE_INVENTORY.md#int-04-meta-ad-creative-pull) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-04 | DesignDesk PR #139 (HTTP fixture on provider branch) |
 | [INT-05](FEATURE_INVENTORY.md#int-05-outbound-signed-event-subscriptions) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-14 | AC-INT-05 | C6, C16; M (scoped subscriptions and signed retry fixture) |
 | [IO-01](FEATURE_INVENTORY.md#io-01-asset-ingestion-and-exportable-media) | P1 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-01 | Static |
 | [IO-02](FEATURE_INVENTORY.md#io-02-file-import) | P1 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-02 | Static |
