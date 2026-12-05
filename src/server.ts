@@ -5,6 +5,8 @@ import { createDesignTasks } from './design-tasks.js'
 import { agentConnectionsPage, agentConsentPage, automationsPage, captureConnectionsPage, designSkillsPage, designTasksPage, integrationsPage, modelAccountsPage, repositoryImportPage, storybookPage, websiteCapturePage, webhooksPage } from './ui.js'
 import { createAutomations } from './automations.js'
 import { createIntegrations } from './integrations.js'
+import { createMetaCreatives } from './meta-creatives.js'
+import { metaCreativePage } from './ui.js'
 import { createImageTools } from './image-tools.js'
 import { createLinearDelegation, linearWebhookBodyLimit } from './linear-delegation.js'
 import { createSlackDelegation, slackBodyLimit } from './slack-delegation.js'
@@ -100,8 +102,14 @@ function returnPath(value: unknown) {
     const request = new URLSearchParams(query).get('request')
     return request && /^[a-zA-Z0-9_-]{43}$/.test(request) ? path + '?request=' + request : '/'
   }
-  if (!path.startsWith('/canvas/') || !returnRoute.test(path)) return '/'
   const source = new URLSearchParams(query)
+  const frame = frameRoute.exec(path)
+  if (frame?.[3] === 'preview' && path.startsWith('/canvas/')) {
+    const revision = source.get('revision')
+    return revision && /^\d{1,16}$/.test(revision) && Number.isSafeInteger(Number(revision))
+      ? path + '?revision=' + Number(revision) : '/'
+  }
+  if (!path.startsWith('/canvas/') || !returnRoute.test(path)) return '/'
   const nested = new URLSearchParams()
   for (const target of nestedCanvasTargets) {
     const id = source.get(target)
@@ -125,6 +133,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   downloadWebsite?: DownloadWebsite,
   sendWebhook?: WebhookSend,
   fetchIntegrationProvider?: typeof fetch,
+  fetchMeta?: typeof fetch,
   fetchSlack?: typeof fetch,
   fetchRepository?: typeof fetch,
 } = {}) {
@@ -196,6 +205,9 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const webhooks = createWebhooks(database, canvases, config, { send: options.sendWebhook, now: options.now, shutdown: options.shutdown })
   const storyPreviews = new Map<string, { actor: string, canvas: string, bundle: ReturnType<typeof readStorybookPackage>, expires: number }>()
   const renderer = createRenderer(config.renderSpool, options.shutdown)
+  const meta = createMetaCreatives(database, config.meta, canvases, renderer, {
+    fetchMeta: options.fetchMeta, download: options.downloadAsset, proxy: config.assetImportProxy, now: options.now,
+  })
   const assetImporter = createAssetImporter(config.assetImportHosts, config.assetImportProxy, options.downloadAsset)
   const website = createWebsiteCapture(config.websiteCaptureHosts, options.downloadWebsite)
   const imageLinks = createImageLinks(database, options.now)
@@ -252,7 +264,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const slack = createSlackDelegation(database, config.slack, agentTools, canvases, taskQueue, () => config.origin, options.fetchSlack, options.now)
   const automations = createAutomations(database, canvases, taskQueue, options.now, {
     available: (account, canvas) => slack.list(account).canvas === canvas, post: slack.automation,
-  })
+  }, meta, options.shutdown, repositories, () => config.origin)
   const agentOAuth = createAgentOAuth(database, canvases, () => config.origin, config.agentOAuthClients, options.now)
   function canReadCanvas(actor: string, id: string) {
     try {
@@ -1173,8 +1185,9 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const workflows = automations.list(account.id, id)
       if (api) return json(response, 200, { workflows })
       const slackStatus = slack.list(account.id)
+      const ticketGrants = repositories.list({ id: account.id, name: account.name, canvas: id, current: () => true }).grants
       return html(response, automationsPage(account.name, canvases.get(account.id, id), workflows,
-        slackStatus.canvas === id ? slackStatus.deliveries : undefined))
+        slackStatus.canvas === id ? slackStatus.deliveries : undefined, meta.available(account.id, id), ticketGrants))
     }
 
     const webhookRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/webhooks$/.exec(path)
@@ -1331,6 +1344,27 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
     }
 
+    const metaRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/meta-creatives$/.exec(path)
+    if (metaRoute && (post || method === 'GET')) {
+      if (!account || !token) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to manage Meta imports.')
+      const id = metaRoute[1]!
+      const access = { account: account.id, canvas: id, current: () => accounts.find(token)?.id === account.id }
+      const details = meta.list(access)
+      if (!post) return api ? json(response, 200, details) : html(response, metaCreativePage(account.name, canvases.get(account.id, id), details))
+      const fields = await readBody(request)
+      const stopped = new AbortController()
+      const abort = () => stopped.abort()
+      response.once('close', abort)
+      try {
+        if (response.destroyed) abort()
+        const result = await meta.pull(access, fields.page, fields.requestId,
+          options.shutdown ? AbortSignal.any([stopped.signal, options.shutdown]) : stopped.signal)
+        return api ? json(response, result.state === 'pending' ? 202 : 200, result) : redirect(response, `/canvas/${id}/meta-creatives`)
+      } finally {
+        response.off('close', abort)
+      }
+    }
+
     const mediaRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/media$/.exec(path)
     if (mediaRoute && (post || method === 'GET')) {
       if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access canvas media.')
@@ -1341,7 +1375,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
         if (api) return json(response, 200, { media: entries })
         const frames = canvas.pages.flatMap(page => canvases.frames(account.id, id, page.id))
         return html(response, mediaPage(account.name, canvas, entries, frames.map(frame => canvases.frame(account.id, id, frame.id)),
-          assetImporter.enabled, renderer.enabled, website.enabled && renderer.enabled, config.imageTools))
+          assetImporter.enabled, renderer.enabled, website.enabled && renderer.enabled, config.imageTools,
+          canvas.role === 'owner' && meta.available(account.id, id)))
       }
       const contentType = request.headers['content-type'] ?? ''
       if (contentType.startsWith('multipart/form-data;')) {
@@ -1748,6 +1783,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     if (frameMatch && (method === 'GET' || post)) {
       if (!account) {
         if (!api && method === 'GET' && frameMatch[3]) {
+          const next = frameMatch[3] === 'preview' ? returnPath(path + url.search) : '/'
+          if (next !== '/') return redirect(response, '/signin?next=' + encodeURIComponent(next))
           throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to preview this frame.')
         }
         if (api) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to access frames.')

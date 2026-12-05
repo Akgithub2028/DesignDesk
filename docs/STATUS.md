@@ -1,5 +1,24 @@
 # Development status
 
+## 5 December 2026 · M5 landing and provider follow-up
+
+- [PR #140](https://github.com/Akgithub2028/DesignDesk/pull/140) merged into main with the **CLI-02 #55** desktop handoff and **MOB-03 #70** polling contract from [PR #142](https://github.com/Akgithub2028/DesignDesk/pull/142). The conflict resolution preserved Slack schema version 58 and appended native monitoring at version 59. Lint, type checking, all 45 local Node tests and both GitHub CI jobs passed.
+- **AUT-02 #53 and INT-04 #61** bring the Meta creative and GitHub ticket steps from the intermediate branches into a main-targeted PR. GitHub tickets link to the saved approved revision and return to that revision after sign-in.
+- **Upgrade verification** both known schema-59 variants upgraded to version 60. A native monitor and terminal-state trigger remained functional after upgrade. A pre-existing Meta import receipt and Slack event receipts were preserved. Both upgrades passed SQLite integrity and foreign-key checks.
+
+
+## 5 December 2026 · M5 GitHub issue handoffs
+
+- **AUT-02 #53** adds GitHub issue creation after a recorded handoff. The automation verifies the scoped repository and current approval before writing. A lost reply is recorded durably and pauses future runs until the owner reviews the outcome.
+- **Verification** lint, type checking, build and all 47 Node tests passed on the stacked branch. `GitHub ticket handoffs check approval and never repeat an unconfirmed write after restart` covers another canvas's grant, invalid step order, accepted-but-unconfirmed delivery, durable replay prevention, explicit review, a confirmed new issue and approval revocation during GitHub preflight.
+- **Resume** review this branch after [Slack PR #138](https://github.com/Akgithub2028/DesignDesk/pull/138) and [Meta PR #139](https://github.com/Akgithub2028/DesignDesk/pull/139). Live acceptance needs an authorized GitHub test repository and a fine-grained token scoped to Issues write. Slack, Meta and Linear still need the live prerequisites below. [PR #140](https://github.com/Akgithub2028/DesignDesk/pull/140) carries the desktop and editor handoff, and [PR #142](https://github.com/Akgithub2028/DesignDesk/pull/142) adds native task monitoring. Both native issues still need platform work.
+
+## 5 December 2026 · M5 Meta creative import
+
+- **INT-04 #61** binds read-only Marketing API access to one ad account and DesignDesk canvas owner. Recent creatives import as editable frames with private media. Empty results and missing media appear in import receipts. **AUT-02 #53** can schedule the import and record its result in a handoff.
+- **Verification** `Meta creative imports stay in the selected account and support scheduled handoffs` passed. Its HTTP fixture covers a foreign provider account, local cross-canvas denial, empty and missing media, retry receipts, duplicate creatives and scheduled handoffs.
+- **Blocked verification** the Cloud proxy still denies `graph.facebook.com`. Live Meta acceptance needs an approved `ads_read` token, a selected test ad account with creatives, approved CDN hosts and network access. The GitHub ticket step is included in the follow-up PR.
+
 ## 5 December 2026 · M5 integration merge and Slack verification
 
 - **INT-02 #59 and AI-08 #51** merged in PRs #135 and #136 after the verification and production-package jobs passed. The combined revision passed 44 Node tests and preserved Linear activity receipts while installing the image schema. Both issues still require live provider acceptance.
@@ -15,8 +34,8 @@
 | AI-04 #44 | BYOK account and hosted routing fixtures pass. | Approved OpenAI and Anthropic test credentials and outbound access for live consent, usage and revocation. |
 | AI-08 #51 | Image catalog, generation, descriptions and lease scoping implemented in [PR #136](https://github.com/Akgithub2028/DesignDesk/pull/136). | Approved BYOK billing, model entitlements and outbound provider access for live vision and generation. |
 | INT-02 #59 | Signed Linear intake, task handling and reconciled replies implemented in [PR #135](https://github.com/Akgithub2028/DesignDesk/pull/135). Fixture verification covers signed intake, duplicate delivery and safe reply retries. | Approved Linear app, test workspace, signing secret, app-actor credentials and provider access. |
-| AUT-02 #53, INT-03 #60 and INT-04 #61 | Local queue, wait and handoff are merged. Slack posting merged into main in [#138](https://github.com/Akgithub2028/DesignDesk/pull/138). Meta imports and GitHub tickets merged into intermediate feature branches in [#139](https://github.com/Akgithub2028/DesignDesk/pull/139) and [#141](https://github.com/Akgithub2028/DesignDesk/pull/141). | Integrate the provider stack into main and verify with approved Slack, Meta and GitHub accounts and egress. |
-| CLI-02 #55 | Browser approval, authorized deep links and one-time static previews are covered by HTTP and CLI fixtures. | Desktop tab shell, native save, updater and signed distribution. |
+| AUT-02 #53, INT-03 #60 and INT-04 #61 | Local queue, wait and handoff are merged. Slack posting merged into main in [#138](https://github.com/Akgithub2028/DesignDesk/pull/138). Meta imports and GitHub tickets merged into intermediate feature branches in [#139](https://github.com/Akgithub2028/DesignDesk/pull/139) and [#141](https://github.com/Akgithub2028/DesignDesk/pull/141). | Review the main-targeted provider PR and verify with approved Slack, Meta and GitHub accounts and egress. |
+| CLI-02 #55 | Browser approval, authorized deep links and one-time static previews merged in #140. | Desktop tab shell, native save, updater and signed distribution. |
 | MOB-01–03 #68–70 | Native task polling supports per-session task monitoring. Native editors and platform delivery remain open. | iOS requires Xcode and an Apple test target. The current Linux instance has Java 21 but no Android SDK tools or emulator. |
 | WSP-03 #71 and AI-06 #72 | Billing and isolated subscription pilots remain open. | Owner authorization for the paid pilot, provider test accounts and verified enrollment and billing terms. |
 

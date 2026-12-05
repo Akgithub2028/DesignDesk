@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Canvas } from './canvases.js'
+import { writeTransaction } from './database.js'
 import { saveMedia, setFrameMedia } from './frame-media.js'
 import { createFrameWithLayers, getFrame, listFrames } from './frames.js'
 import { frameSourceLimit } from './frame-streams.js'
@@ -29,8 +30,7 @@ export function placeImportedDesigns(database: DatabaseSync, canvas: Canvas, pag
   if (canvas.role !== 'owner' && canvas.role !== 'edit') {
     throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your role cannot import designs.')
   }
-  database.exec('BEGIN IMMEDIATE')
-  try {
+  return writeTransaction(database, () => {
     const existing = listFrames(database, canvas.id, page)
     const y = existing.reduce((bottom, frame) => Math.max(bottom, frame.y + frame.height + 24), 24)
     if (y > 8192) throw new RequestError(422, 'IMPORT_POSITION', 'Import into a page with room below its existing frames.')
@@ -45,10 +45,6 @@ export function placeImportedDesigns(database: DatabaseSync, canvas: Canvas, pag
       }
       return getFrame(database, canvas.id, id)
     })
-    database.exec('COMMIT')
     return frames.map(({ id, title, width, height, revision }) => ({ id, title, width, height, revision }))
-  } catch (error) {
-    database.exec('ROLLBACK')
-    throw error
-  }
+  })
 }

@@ -35,7 +35,7 @@ Validated SVG and approved image URLs are available as private canvas media thro
 
 Repository-assisted screen import and exact-revision worker context are merged under IO-05 and IO-09. The [M5 verification status](STATUS.md#5-december-2026--m5-verification-status) tracks the remaining provider, native and pilot gates.
 
-INT-02 adds scoped Linear issue and agent-session handling. Live verification needs an approved Linear installation.
+INT-02 adds scoped Linear issue and agent-session handling. Live verification needs an approved Linear installation. Slack delegation, browser-approved desktop links and native task polling are on main. The [provider follow-up](STATUS.md#5-december-2026--m5-landing-and-provider-follow-up) brings scoped Meta imports and revision-linked GitHub handoffs to review.
 
 ## Free production sequence
 
