@@ -15,6 +15,12 @@ These six issues meet the implementation acceptance criteria with controlled pro
 
 PR #146 merged the shared native design API. CLI-02 #55 still needs the desktop shell and distribution. MOB-01–03 #68–70 still need platform clients or platform delivery and device checks. WSP-03 #71 and AI-06 #72 remain gated on approved billing and subscription pilots.
 
+## 5 December 2026 · M5 native task submission and frame export
+
+- **MOB-01 #68 and MOB-02 #69** can queue and list the requester's design tasks through the shared native API. Submission IDs survive a reconnect and protect against duplicate tasks. The existing task monitor accepts the resulting task ID.
+- **MOB-02 #69** adds native PNG downloads from saved frame revisions using existing renderer bounds and current-access checks. The native HTTP fixture checks exact revision and PNG bytes, oversized frames, read-only behavior, task ownership, and canvas revocation during rendering. The existing PNG and PDF export fixture also passed with both clients using the shared frame PNG path.
+- **Remaining platform work** iOS and Android clients still need device and emulator verification. MOB-03 #70 still needs platform notification delivery.
+
 ## 5 December 2026 · M5 model catalog refresh
 
 - **P1 AI-04 #44** adds an account-scoped model refresh in settings and API. Supported model choices update after a successful check, and a withdrawn default is shown as unavailable. An unsuccessful check preserves the last verified catalog. An in-flight refresh cannot overwrite a changed credential.

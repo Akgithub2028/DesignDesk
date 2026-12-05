@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { readConfig } from '../src/config.js'
@@ -15,9 +16,11 @@ import { createApp } from '../src/server.js'
 
 test('native sign-in, design access, editor previews and task monitors enforce instance and scope', async t => {
   let clock = Date.now()
-  async function instance() {
+  const spool = await mkdtemp(join(tmpdir(), 'designdesk-native-render-'))
+  t.after(() => rm(spool, { recursive: true, force: true }))
+  async function instance(renderSpool?: string) {
     const database = openDatabase(':memory:')
-    const config = readConfig({})
+    const config = readConfig({ RENDER_SPOOL: renderSpool })
     const server = createApp(database, config, { now: () => clock })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
@@ -29,7 +32,7 @@ test('native sign-in, design access, editor previews and task monitors enforce i
     config.origin = new URL(origin)
     return origin
   }
-  const origin = await instance()
+  const origin = await instance(spool)
   const otherOrigin = await instance()
   const post = (base: string, path: string, fields: object, headers: Record<string, string> = {}) =>
     fetch(base + path, {
@@ -206,18 +209,72 @@ test('native sign-in, design access, editor previews and task monitors enforce i
   assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'comment' })).status, 200)
   assert.equal((await mutate('/frames', { action: 'edit', frame: draft.id, revision: draft.revision + 2, x: 75 })).status, 403)
   assert.equal((await mutate('/comments', { body: 'Comment role retained' })).status, 201)
+  const queue = { action: 'queue', page: canvas.pages[0].id, brief: 'Private monitoring fixture', drafts: 1, requestId: randomUUID() }
+  assert.equal((await mutate('/tasks', queue)).status, 403)
   assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'edit' })).status, 200)
+  assert.equal((await mutate('/tasks', { ...queue, requestId: undefined })).status, 422)
+  const createdTask = await mutate('/tasks', queue)
+  assert.equal(createdTask.status, 201)
+  const { id: task } = await createdTask.json()
+  const retriedTask = await mutate('/tasks', queue)
+  assert.equal(retriedTask.status, 200)
+  assert.deepEqual(await retriedTask.json(), { id: task, state: 'queued', repeated: true })
+  assert.equal((await mutate('/tasks', { ...queue, brief: 'Different brief' })).status, 409)
   assert.deepEqual(await (await post(origin, '/api/v1/native/read-only', {}, editorHeaders)).json(), { scope: 'read' })
   assert.equal((await mutate('/frames', { action: 'edit', frame: draft.id, revision: draft.revision + 2, x: 75 })).status, 403)
   assert.equal((await mutate('/comments', { body: 'Denied while read-only' })).status, 403)
   assert.equal((await readDesign('/frames/' + draft.id)).status, 200)
+  assert.equal((await mutate('/tasks', { ...queue, requestId: randomUUID() })).status, 403)
+
+  const pngRoute = '/frames/' + draft.id + '/png?revision=' + draft.revision
+  assert.equal((await get(nativePath + pngRoute)).status, 403)
+  assert.equal((await readDesign(pngRoute, otherOrigin)).status, 401)
+  const oversized = await ownerPost(canvasPath + '/frames', { ...frameSave, action: 'create',
+    requestId: randomUUID(), width: 2049, height: 2 })
+  assert.equal(oversized.status, 201)
+  const { frame: largeFrame } = await oversized.json()
+  const rejectedExport = await readDesign('/frames/' + largeFrame.id + '/png')
+  assert.equal(rejectedExport.status, 422)
+  assert.equal((await rejectedExport.json()).error.code, 'RENDER_DIMENSIONS')
+
+  const resize = await ownerPost(canvasPath + '/frames', { action: 'edit', frame: draft.id, revision: draft.revision + 2, width: 2, height: 2 })
+  assert.equal(resize.status, 200)
+  const { frame: smallFrame } = await resize.json()
+  const exportRoute = '/frames/' + draft.id + '/png?revision=' + smallFrame.revision
+  assert.equal((await ownerPost(canvasPath + '/frames', { action: 'edit', frame: draft.id,
+    revision: smallFrame.revision, source: '<main>Later design</main>' })).status, 200)
+  async function renderJob() {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const [name] = await readdir(spool)
+      if (name) {
+        const directory = join(spool, name)
+        try {
+          await rename(join(directory, 'request.json'), join(directory, 'claimed.json'))
+          return directory
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        }
+      }
+      await delay(20)
+    }
+    assert.fail('The native export did not enqueue a render job.')
+  }
+  const png = await readFile(new URL('../../test/fixtures/transparent.png', import.meta.url))
+  const pending = readDesign(exportRoute)
+  const job = await renderJob()
+  assert.deepEqual(JSON.parse(await readFile(join(job, 'claimed.json'), 'utf8')), { format: 'png', width: 2, height: 2 })
+  const snapshot = await readFile(join(job, 'frame.html'), 'utf8')
+  assert.match(snapshot, /初稿/)
+  assert.doesNotMatch(snapshot, /Later design/)
+  await writeFile(join(job, 'result.png'), png)
+  const downloaded = await pending
+  assert.equal(downloaded.status, 200)
+  assert.equal(downloaded.headers.get('content-type'), 'image/png')
+  assert.equal(downloaded.headers.get('x-designdesk-frame-revision'), String(smallFrame.revision))
+  assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), png)
 
   const taskPath = canvasPath + '/design-tasks'
   const userPost = (path: string, fields: object) => post(origin, path, fields, { origin, cookie: session })
-  const queue = { action: 'queue', page: canvas.pages[0].id, brief: 'Private monitoring fixture', drafts: 1 }
-  const createdTask = await userPost(taskPath, queue)
-  assert.equal(createdTask.status, 201)
-  const { id: task } = await createdTask.json()
   const listed = '/api/v1/native/canvases/' + canvas.id + '/tasks/'
   const monitor = listed + task + '/monitor'
   const watch = (action: string, route = monitor) => post(origin, route, { action }, { authorization })
@@ -227,6 +284,7 @@ test('native sign-in, design access, editor previews and task monitors enforce i
   const foreignTask = await ownerPost(taskPath, queue)
   assert.equal(foreignTask.status, 201)
   const { id: foreign } = await foreignTask.json()
+  assert.deepEqual((await (await readDesign('/tasks')).json()).tasks.map((item: { id: string }) => item.id), [task])
   assert.equal((await watch('start', listed + foreign + '/monitor')).status, 404)
   const starts = await Promise.all([watch('start'), watch('start')])
   assert.deepEqual(starts.map(reply => reply.status), [200, 200])
@@ -241,7 +299,11 @@ test('native sign-in, design access, editor previews and task monitors enforce i
   assert.equal((await get(monitor)).status, 404)
 
   assert.equal((await watch('start')).status, 200)
+  const revokedExport = readDesign(exportRoute)
+  const revokedJob = await renderJob()
   assert.equal((await ownerPost(canvasPath + '/access', { action: 'revoke', member: account.id })).status, 200)
+  await writeFile(join(revokedJob, 'result.png'), png)
+  assert.equal((await revokedExport).status, 404)
   assert.equal((await get(monitor)).status, 404)
   assert.equal((await readDesign('/frames/' + draft.id)).status, 404)
   assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'edit' })).status, 200)
@@ -251,4 +313,10 @@ test('native sign-in, design access, editor previews and task monitors enforce i
   assert.equal((await get('/api/v1/native/session')).status, 401)
   assert.equal((await redeem(disconnectGrant)).status, 422)
   assert.equal((await get(monitor)).status, 401)
+
+  const signedOutExport = readDesign(exportRoute)
+  const signedOutJob = await renderJob()
+  assert.equal((await post(origin, '/api/v1/native/logout', {}, editorHeaders)).status, 200)
+  await writeFile(join(signedOutJob, 'result.png'), png)
+  assert.equal((await signedOutExport).status, 401)
 })
