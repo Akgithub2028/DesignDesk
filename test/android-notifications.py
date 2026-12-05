@@ -1,6 +1,7 @@
 """Exercise AC-MOB-03 on a disposable, booted Android 13+ emulator."""
 
 from contextlib import closing
+from http.cookiejar import CookieJar
 import json
 import os
 from pathlib import Path
@@ -39,7 +40,7 @@ def wait_for(description, check, timeout=40):
     raise AssertionError(f"Timed out waiting for {description}")
 
 
-def response(path, fields=None, cookie=None):
+def response(path, fields=None, cookie=None, open_url=urllib.request.urlopen):
     headers = {"Origin": ORIGIN}
     data = None
     if fields is not None:
@@ -47,7 +48,7 @@ def response(path, fields=None, cookie=None):
         data = json.dumps(fields).encode()
     if cookie:
         headers["Cookie"] = cookie
-    return urllib.request.urlopen(urllib.request.Request(HOST_URL + path, data, headers), timeout=5)
+    return open_url(urllib.request.Request(HOST_URL + path, data, headers), timeout=5)
 
 
 def ui():
@@ -88,8 +89,13 @@ def exercise(database):
             return db.execute("SELECT count(*) FROM native_task_monitors WHERE task_id = ?", (task,)).fetchone()[0]
 
     password = "android notification fixture password"
-    with response("/register", {"name": "Android fixture", "email": "android@example.test", "password": password}) as reply:
-        cookie = reply.headers["Set-Cookie"].split(";")[0]
+    cookies = CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookies))
+    with response("/register", {"name": "Android fixture", "email": "android@example.test", "password": password},
+                  open_url=opener.open) as reply:
+        assert reply.status == 200
+    cookie = "; ".join(f"{item.name}={item.value}" for item in cookies)
+    assert cookie, "Registration did not create a browser session"
     with response("/api/v1/canvas", {"title": "Notification acceptance canvas"}, cookie) as reply:
         canvas = json.load(reply)["canvas"]
     page = canvas["pages"][0]
