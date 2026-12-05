@@ -13,6 +13,8 @@ The [MVP tracker](docs/MVP_LAUNCH_TRACKER.md) follows the Neon, Render and Verce
 | Runtime and branch | Node, reviewed commit on `main`, repository root |
 | Instance and region | Free, Singapore |
 | Build and start | `npm ci --include=dev && npm run build` and `npm start` |
+| Bind address and port | `HOST=0.0.0.0`, using Render’s supplied `PORT` |
+| Public origin | `APP_ORIGIN` set to the verified Vercel app origin |
 | Health check | `/health/ready` |
 | Auto-deploy | Off until hosted acceptance passes |
 | `DATABASE_URL` | Full authenticated connection string from Neon, entered in Render Environment Variables after password rotation |

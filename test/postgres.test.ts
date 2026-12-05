@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { readConfig } from '../src/config.js'
-import { json, RequestError } from '../src/http.js'
 import { createPostgresAccounts } from '../src/postgres/accounts.js'
-import { createPostgresAuthHttp } from '../src/postgres/auth-http.js'
+import { createPostgresApp } from '../src/postgres/app.js'
 import { createPostgresPool, postgresConfig } from '../src/postgres/connection.js'
 import { migratePostgres } from '../src/postgres/migrations.js'
 
@@ -138,32 +136,19 @@ test('PostgreSQL invitation signup and sessions survive reconnect, reject replay
   assert.equal(await reopened.find(expiringSession.token), undefined)
 })
 
-test('PostgreSQL HTTP auth defaults closed and protects the browser session', async t => {
-  const { pool } = fixture()
+test('PostgreSQL HTTP protects browser sessions and private designs across app instances', async t => {
+  const { url, pool } = fixture()
   t.after(() => pool.end())
   await migratePostgres(pool)
   const origin = new URL('https://app.example.test')
-  let auth = createPostgresAuthHttp(pool, origin)
-  const server = createServer((request, response) => {
-    void (async () => {
-      const url = new URL(request.url ?? '/', origin)
-      if (await auth.handle(request, response, url, request.socket.remoteAddress ?? 'fixture')) return
-      const account = await auth.current(request)
-      if (url.pathname === '/session' && account) json(response, 200, account)
-      else json(response, 401, { error: 'AUTH_REQUIRED' })
-    })().catch(error => {
-      if (!(error instanceof RequestError)) {
-        t.diagnostic('Unexpected auth request failure.')
-        json(response, 500, { error: 'INTERNAL_ERROR' })
-      } else {
-        json(response, error.status, { error: error.code })
-      }
-    })
-  })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  t.after(() => new Promise<void>(resolve => server.close(() => resolve())))
-  const root = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  async function listen(database: typeof pool, signup: boolean) {
+    const server = createPostgresApp(database, origin, signup)
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => new Promise<void>(resolve => server.close(() => resolve())))
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  }
+  let root = await listen(pool, false)
   const email = 'http-pilot@example.test'
   const fields = { name: 'HTTP pilot', email, password: 'synthetic fixture passphrase' }
 
@@ -184,7 +169,7 @@ test('PostgreSQL HTTP auth defaults closed and protects the browser session', as
 
   assert.equal((await fetch(root + '/register')).status, 403)
   assert.equal((await send('/register', fields)).status, 403)
-  auth = createPostgresAuthHttp(pool, origin, true)
+  root = await listen(pool, true)
   const signupPage = await fetch(root + '/register').then(response => response.text())
   assert.match(signupPage, /Invitation code/)
   assert.match(signupPage, /no email password recovery/)
@@ -196,21 +181,70 @@ test('PostgreSQL HTTP auth defaults closed and protects the browser session', as
   assert.equal(created.status, 303)
   assert.equal(created.headers.get('location'), '/')
   const initial = readCookie(created)
-  assert.equal((await fetch(root + '/session')).status, 401)
-  const session = await fetch(root + '/session', { headers: { cookie: initial } })
+  assert.equal((await fetch(root + '/api/v1/session')).status, 401)
+  const session = await fetch(root + '/api/v1/session', { headers: { cookie: initial } })
   assert.equal(session.status, 200)
-  assert.equal((await session.json()).email, email)
+  assert.equal((await session.json()).account.email, email)
 
   const signedIn = await send('/signin', { ...fields, next: '/workspace' }, initial)
   assert.equal(signedIn.status, 303)
   assert.equal(signedIn.headers.get('location'), '/workspace')
   const rotated = readCookie(signedIn)
-  assert.equal((await fetch(root + '/session', { headers: { cookie: initial } })).status, 401)
+  assert.equal((await fetch(root + '/api/v1/session', { headers: { cookie: initial } })).status, 401)
   assert.equal((await fetch(root + '/signout', { headers: { cookie: rotated } })).status, 405)
   assert.equal((await send('/signout', {}, rotated, 'https://other.example.test')).status, 403)
-  assert.equal((await fetch(root + '/session', { headers: { cookie: rotated } })).status, 200)
+  assert.equal((await fetch(root + '/api/v1/session', { headers: { cookie: rotated } })).status, 200)
   const signedOut = await send('/signout', {}, rotated)
   assert.equal(signedOut.status, 303)
   assert.match(signedOut.headers.get('set-cookie') ?? '', /Max-Age=0; HttpOnly; SameSite=Lax; Secure/)
-  assert.equal((await fetch(root + '/session', { headers: { cookie: rotated } })).status, 401)
+  assert.equal((await fetch(root + '/api/v1/session', { headers: { cookie: rotated } })).status, 401)
+
+  const signedInAgain = await send('/signin', fields)
+  const ownerCookie = readCookie(signedInAgain)
+  const createdWorkspace = await send('/api/v1/workspace', { name: 'Studio' }, ownerCookie)
+  assert.equal(createdWorkspace.status, 201)
+  const { workspace } = await createdWorkspace.json()
+  assert.equal(workspace.role, 'owner')
+  const createdCanvas = await send('/api/v1/canvas', { title: 'Draft' }, ownerCookie)
+  assert.equal(createdCanvas.status, 201)
+  const { canvas } = await createdCanvas.json()
+  assert.equal(canvas.workspace_id, null)
+  assert.equal(canvas.pages.length, 1)
+  const canvasPath = '/api/v1/canvas/' + canvas.id
+  const renamed = await send(canvasPath, { title: 'Saved private design' }, ownerCookie)
+  assert.equal(renamed.status, 200)
+
+  const teamDesign = await send('/api/v1/canvas', { title: 'Team design', workspaceId: workspace.id }, ownerCookie)
+  assert.equal(teamDesign.status, 201)
+  const teamPath = '/api/v1/canvas/' + (await teamDesign.json()).canvas.id
+
+  const reopenedPool = createPostgresPool(url)
+  t.after(() => reopenedPool.end())
+  root = await listen(reopenedPool, true)
+  const reopened = await fetch(root + canvasPath, { headers: { cookie: ownerCookie } })
+  assert.equal(reopened.status, 200)
+  const saved = (await reopened.json()).canvas
+  assert.equal(saved.title, 'Saved private design')
+  assert.equal(saved.pages[0].id, canvas.pages[0].id)
+
+  const otherEmail = 'http-outsider@example.test'
+  const otherInvitation = await createPostgresAccounts(reopenedPool).issueInvitation(otherEmail)
+  const outsider = readCookie(await send('/register', { ...fields, email: otherEmail, invitation: otherInvitation }))
+  assert.equal((await fetch(root + canvasPath, { headers: { cookie: outsider } })).status, 404)
+  assert.equal((await send(canvasPath, { title: 'Unauthorized' }, outsider)).status, 404)
+  assert.equal((await fetch(root + '/api/v1/workspace/' + workspace.id, { headers: { cookie: outsider } })).status, 404)
+  assert.equal((await send('/api/v1/canvas', { title: 'Unauthorized', workspaceId: workspace.id }, outsider)).status, 404)
+
+  await pool`
+    INSERT INTO designdesk.workspace_members (workspace_id, account_id, role)
+    SELECT ${workspace.id}, id, 'member' FROM designdesk.accounts WHERE email = ${otherEmail}
+  `
+  assert.equal((await fetch(root + teamPath, { headers: { cookie: outsider } })).status, 200)
+  assert.equal((await send(teamPath, { title: 'Shared edit' }, outsider)).status, 200)
+  assert.equal((await fetch(root + canvasPath, { headers: { cookie: outsider } })).status, 404)
+  await pool`
+    DELETE FROM designdesk.workspace_members
+    WHERE workspace_id = ${workspace.id} AND account_id = (SELECT id FROM designdesk.accounts WHERE email = ${otherEmail})
+  `
+  assert.equal((await fetch(root + teamPath, { headers: { cookie: outsider } })).status, 404)
 })
