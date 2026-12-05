@@ -32,7 +32,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 | [CAN-08](FEATURE_INVENTORY.md#can-08-undo-and-redo) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-03 | AC-CAN-08 | Static |
 | [CAN-09](FEATURE_INVENTORY.md#can-09-frame-history-restore-and-replay) | P1 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Data](DATA_REQUIREMENTS.md) | WF-03, WF-10 | AC-CAN-09 | Static |
 | [CLI-01](FEATURE_INVENTORY.md#cli-01-shell-client-and-conditional-file-synchronization) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-10, WF-15 | AC-CLI-01 | C7 (server contract only) |
-| [CLI-02](FEATURE_INVENTORY.md#cli-02-desktop-shell-and-editor-connectors) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-15 | AC-CLI-02 | Static |
+| [CLI-02](FEATURE_INVENTORY.md#cli-02-desktop-shell-and-editor-connectors) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-15 | AC-CLI-02 | DesignDesk HTTP and CLI fixture (link and preview handoff) |
 | [CLI-03](FEATURE_INVENTORY.md#cli-03-browser-capture-and-ai-client-packages) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-15 | AC-CLI-03 | M (tab permission and scoped MCP transport) |
 | [CLI-04](FEATURE_INVENTORY.md#cli-04-embedded-agent-client-previews) | P2 / S | [Api](API_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-15 | AC-CLI-04 | M (scoped MCP tools, editor link and PNG) |
 | [COL-01](FEATURE_INVENTORY.md#col-01-canvas-access-invitations-and-link-roles) | P0 / S | [Function](FUNCTIONAL_SPECIFICATION.md), [Security](SECURITY_REQUIREMENTS.md) | WF-04, WF-05 | AC-COL-01 | C2, M |
@@ -44,7 +44,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 | [INT-01](FEATURE_INVENTORY.md#int-01-connection-lifecycle-and-provider-appearance) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-01 | C13; M (GitHub and Linear consent lifecycle fixtures) |
 | [INT-02](FEATURE_INVENTORY.md#int-02-linear-issue-context-and-delegation) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-02 | C13; M (signed delegation, concurrent deduplication and reply reconciliation fixtures) |
 | [INT-03](FEATURE_INVENTORY.md#int-03-slack-design-delegation-and-posting) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-03 | C13; M (signed events, deduplication, scoped replies and handoff fixtures) |
-| [INT-04](FEATURE_INVENTORY.md#int-04-meta-ad-creative-pull) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-04 | Static |
+| [INT-04](FEATURE_INVENTORY.md#int-04-meta-ad-creative-pull) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-13 | AC-INT-04 | DesignDesk PR #139 (HTTP fixture on provider branch) |
 | [INT-05](FEATURE_INVENTORY.md#int-05-outbound-signed-event-subscriptions) | P2 / S | [Api](API_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-14 | AC-INT-05 | C6, C16; M (scoped subscriptions and signed retry fixture) |
 | [IO-01](FEATURE_INVENTORY.md#io-01-asset-ingestion-and-exportable-media) | P1 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-01 | Static |
 | [IO-02](FEATURE_INVENTORY.md#io-02-file-import) | P1 / S | [Api](API_REQUIREMENTS.md), [Backend](BACKEND_REQUIREMENTS.md) | WF-09 | AC-IO-02 | Static |
@@ -62,7 +62,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 | [LIB-05](FEATURE_INVENTORY.md#lib-05-design-memory-and-guidelines) | P2 / S | [Data](DATA_REQUIREMENTS.md), [Frontend](FRONTEND_REQUIREMENTS.md) | WF-08 | AC-LIB-05 | Static |
 | [MOB-01](FEATURE_INVENTORY.md#mob-01-native-ios-library-and-design-editing) | P2 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Api](API_REQUIREMENTS.md) | WF-15 | AC-MOB-01 | Static |
 | [MOB-02](FEATURE_INVENTORY.md#mob-02-native-android-library-and-design-editing) | P2 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Api](API_REQUIREMENTS.md) | WF-15 | AC-MOB-02 | Static |
-| [MOB-03](FEATURE_INVENTORY.md#mob-03-native-background-task-status) | P2 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Api](API_REQUIREMENTS.md) | WF-15 | AC-MOB-03 | C8 (server contract only) |
+| [MOB-03](FEATURE_INVENTORY.md#mob-03-native-background-task-status) | P2 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Api](API_REQUIREMENTS.md) | WF-15 | AC-MOB-03 | C8; DesignDesk native monitor HTTP fixture (platform delivery pending) |
 | [OPS-01](FEATURE_INVENTORY.md#ops-01-self-host-lifecycle-and-runtime-configuration) | P0 / S | [Backend](BACKEND_REQUIREMENTS.md), [Non Functional](NON_FUNCTIONAL_REQUIREMENTS.md) | WF-16 | AC-OPS-01 | B1, M |
 | [OPS-02](FEATURE_INVENTORY.md#ops-02-browser-rendering-and-object-storage) | P1 / S | [Backend](BACKEND_REQUIREMENTS.md), [Non Functional](NON_FUNCTIONAL_REQUIREMENTS.md) | WF-16 | AC-OPS-02 | M (offline capture and export, live preview refresh and durable local objects) |
 | [OPS-03](FEATURE_INVENTORY.md#ops-03-operations-visibility-and-safeguards) | P1 / S | [Backend](BACKEND_REQUIREMENTS.md), [Non Functional](NON_FUNCTIONAL_REQUIREMENTS.md) | WF-16 | AC-OPS-03 | M (process health only) |

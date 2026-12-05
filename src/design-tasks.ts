@@ -124,6 +124,44 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
     return record
   }
 
+  function monitor(requester: string, session: string, canvas: string, task: string, action: 'start' | 'status' | 'stop') {
+    const remove = () => database.prepare('DELETE FROM native_task_monitors WHERE session_digest = ? AND task_id = ?').run(session, task)
+    try {
+      canvases.getSummary(requester, canvas)
+      ownedTask(requester, canvas, task)
+    } catch (error) {
+      if (error instanceof RequestError && error.status === 404) {
+        // A request for the wrong canvas must not retire a valid monitor on another canvas.
+        const revoked = database.prepare('SELECT 1 FROM design_tasks WHERE id = ? AND canvas_id = ? AND requester_id = ?')
+          .get(task, canvas, requester)
+        if (revoked) remove()
+      }
+      throw error
+    }
+    if (action === 'stop') {
+      remove()
+      return { active: false }
+    }
+    expire(now())
+    return transaction(() => {
+      const current = database.prepare('SELECT state, updated_at FROM design_tasks WHERE id = ?').get(task) as Pick<Task, 'state' | 'updated_at'>
+      const saved = database.prepare('SELECT terminal_state, terminal_at FROM native_task_monitors WHERE session_digest = ? AND task_id = ?')
+        .get(session, task)
+      if (!saved && action === 'status') throw new RequestError(404, 'TASK_MONITOR_UNAVAILABLE', 'Start a native task monitor to read status.')
+      const state = saved?.terminal_state ?? current.state
+      const active = state === 'queued' || state === 'running'
+      if (active && !saved) {
+        const inserted = database.prepare(`
+          INSERT INTO native_task_monitors (session_digest, task_id) SELECT ?, ?
+          WHERE (SELECT count(*) FROM native_task_monitors WHERE session_digest = ?) < 16
+        `).run(session, task, session)
+        if (!inserted.changes) throw new RequestError(429, 'TASK_MONITOR_LIMIT', 'Stop an existing task monitor before starting another.')
+      }
+      if (!active && saved) remove()
+      return { task, state, active, updatedAt: saved?.terminal_at ?? current.updated_at }
+    })
+  }
+
   function checkpoint(task: string, attempt: unknown, slot: unknown) {
     const saved = typeof attempt === 'number' && Number.isSafeInteger(attempt) &&
       typeof slot === 'number' && Number.isSafeInteger(slot) && database.prepare(`
@@ -512,5 +550,5 @@ export function createDesignTasks(database: DatabaseSync, canvases: ReturnType<t
     return { online, expiresIn: runnerAge / 1000 }
   }
 
-  return { change, list, preview, sharedProgress, readAttachment, verifyActive, localRunners, runnerPresence, work }
+  return { change, list, preview, sharedProgress, readAttachment, verifyActive, localRunners, runnerPresence, work, monitor }
 }

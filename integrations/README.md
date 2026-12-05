@@ -1,5 +1,11 @@
 # Client integrations
 
+## Desktop and editor handoff
+
+Set `DESIGNDESK_URL` to the instance origin and run `npm run cli -- login` from the built checkout. Approve the displayed code in that instance's browser. A local client can use `npm run cli -- resolve-link --url CANVAS_URL` to confirm access before opening the returned destination in a browser. Use `npm run cli -- editor-preview --canvas CANVAS_ID --frame FRAME_ID --file preview.html` to save a static preview locally. Treat the file as private design data and remove it when finished. Run `npm run cli -- logout` to revoke the native session.
+
+See the [editor grant API](../docs/API.md#desktop-links-and-editor-previews) for editor hosts that exchange grants directly.
+
 ## Chromium tab capture
 
 Use a Chromium browser that permits local extensions. Open its Extensions page, enable developer mode, and load the `integrations/chromium` directory as an unpacked extension. The extension requests access to the active tab when you click its toolbar button. It requests permission for the DesignDesk host you enter when you submit the capture.

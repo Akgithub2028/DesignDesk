@@ -785,6 +785,20 @@ const migrations = [
   ) STRICT;
   CREATE INDEX slack_deliveries_due ON slack_deliveries(delivery, next_at);
   CREATE INDEX slack_deliveries_owner ON slack_deliveries(account_id, binding);`,
+  `CREATE TABLE native_task_monitors (
+    session_digest TEXT NOT NULL REFERENCES native_sessions(token_digest) ON DELETE CASCADE,
+    task_id TEXT NOT NULL REFERENCES design_tasks(id) ON DELETE CASCADE,
+    terminal_state TEXT CHECK(terminal_state IN ('completed', 'failed', 'stopped')),
+    terminal_at INTEGER,
+    PRIMARY KEY(session_digest, task_id)
+  ) STRICT;
+  CREATE INDEX native_task_monitors_task ON native_task_monitors(task_id);
+  CREATE TRIGGER native_task_monitor_terminal AFTER UPDATE OF state ON design_tasks
+  WHEN OLD.state IN ('queued', 'running') AND NEW.state IN ('completed', 'failed', 'stopped')
+  BEGIN
+    UPDATE native_task_monitors SET terminal_state = NEW.state, terminal_at = NEW.updated_at
+    WHERE task_id = NEW.id AND terminal_state IS NULL;
+  END;`,
 ]
 
 export function writeTransaction<T>(database: DatabaseSync, work: () => T) {

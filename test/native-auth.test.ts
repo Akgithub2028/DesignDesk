@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { readConfig } from '../src/config.js'
 import { openDatabase } from '../src/database.js'
 import { createApp } from '../src/server.js'
 
-test('native browser handoff is bound to the instance, expires and exchanges only once', async t => {
+test('native sign-in, canvas links, editor previews and task monitors enforce instance and access', async t => {
   let clock = Date.now()
   async function instance() {
     const database = openDatabase(':memory:')
@@ -79,6 +86,128 @@ test('native browser handoff is bound to the instance, expires and exchanges onl
   assert.equal((await get('/api/v1/native/session', otherOrigin)).status, 401)
   assert.equal((await get('/api/v1/session')).status, 401)
   assert.equal((await post(origin, '/api/v1/canvas', { title: 'Denied native edit' }, { authorization })).status, 403)
+
+  const owner = cookie(await post(origin, '/register', {
+    name: 'Canvas owner', email: 'owner@example.test', password,
+  }, { origin }))
+  const ownerPost = (path: string, fields: object) => post(origin, path, fields, { origin, cookie: owner })
+  const created = await ownerPost('/api/v1/canvas', { title: 'Private editor canvas' })
+  assert.equal(created.status, 201)
+  const { canvas } = await created.json()
+  const canvasPath = '/api/v1/canvas/' + canvas.id
+  const frameResponse = await ownerPost(canvasPath + '/frames', {
+    action: 'create', page: canvas.pages[0].id, title: 'Preview', source: '<main>Editor fixture</main><script>blocked()</script>',
+  })
+  assert.equal(frameResponse.status, 201)
+  const { frame } = await frameResponse.json()
+  const deepLink = '/api/v1/native/canvases/' + canvas.id + '?frame=' + frame.id
+  const requestGrant = () => post(origin, '/api/v1/native/editor-grants', { canvas: canvas.id, frame: frame.id }, { authorization })
+  const issueGrant = async () => {
+    const response = await requestGrant()
+    assert.equal(response.status, 201)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    const { grant, expiresIn } = await response.json()
+    assert.match(grant, /^[a-f0-9]{64}$/)
+    assert.equal(expiresIn, 60)
+    return grant as string
+  }
+  const redeem = (grant: string, base = origin, headers = {}) =>
+    post(base, '/api/v1/native/editor-exchange', { grant }, headers)
+
+  assert.equal((await fetch(origin + deepLink)).status, 401)
+  assert.equal((await get(deepLink)).status, 404)
+  assert.equal((await requestGrant()).status, 404)
+  assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'view' })).status, 200)
+  const destination = await get(deepLink)
+  assert.equal(destination.status, 200)
+  assert.equal((await destination.json()).destination, origin + '/canvas/' + canvas.id + '?frame=' + frame.id)
+  assert.equal((await get(deepLink, otherOrigin)).status, 401)
+
+  const firstGrant = await issueGrant()
+  assert.equal((await redeem(firstGrant, otherOrigin)).status, 422)
+  assert.equal((await redeem(firstGrant, origin, { origin: otherOrigin })).status, 403)
+  const claims = await Promise.all([redeem(firstGrant), redeem(firstGrant)])
+  assert.deepEqual(claims.map(response => response.status).sort(), [200, 422])
+  const preview = await claims.find(response => response.ok)!.json()
+  assert.equal(preview.frame, frame.id)
+  assert.equal(preview.revision, frame.revision)
+  assert.match(preview.document, /Editor fixture/)
+  assert.match(preview.document, /Content-Security-Policy/)
+  assert.doesNotMatch(preview.document, /blocked\(\)/)
+
+  const expiredGrant = await issueGrant()
+  clock += 60_000
+  assert.equal((await redeem(expiredGrant)).status, 422)
+  const configHome = await mkdtemp(join(tmpdir(), 'designdesk-editor-cli-'))
+  t.after(() => rm(configHome, { recursive: true, force: true }))
+  const sessions = join(configHome, 'designdesk', 'sessions')
+  await mkdir(sessions, { recursive: true, mode: 0o700 })
+  const sessionName = createHash('sha256').update(origin).digest('hex') + '.json'
+  await writeFile(join(sessions, sessionName), JSON.stringify({ token, expiresAt: clock + 60_000 }), { mode: 0o600 })
+  const cliFile = fileURLToPath(new URL('../src/cli.js', import.meta.url))
+  const cli = (...args: string[]) => promisify(execFile)(process.execPath, [cliFile, ...args], {
+    env: { DESIGNDESK_URL: origin, XDG_CONFIG_HOME: configHome },
+  })
+  const originalLink = origin + '/canvas/' + canvas.id + '?frame=' + frame.id
+  const opened = await cli('resolve-link', '--url', originalLink)
+  assert.deepEqual(JSON.parse(opened.stdout), { destination: originalLink })
+  await assert.rejects(cli('resolve-link', '--url', originalLink.replace(origin, otherOrigin)), { code: 2 })
+  const previewFile = join(configHome, 'preview.html')
+  const exported = await cli('editor-preview', '--canvas', canvas.id, '--frame', frame.id, '--file', previewFile)
+  assert.deepEqual(JSON.parse(exported.stdout), { canvas: canvas.id, frame: frame.id, revision: frame.revision, file: previewFile })
+  assert.match(await readFile(previewFile, 'utf8'), /Editor fixture/)
+  await assert.rejects(cli('editor-preview', '--canvas', canvas.id, '--frame', frame.id, '--file', previewFile), { code: 2 })
+
+  const changedFrameGrant = await issueGrant()
+  assert.equal((await ownerPost(canvasPath + '/frames', {
+    action: 'edit', frame: frame.id, revision: frame.revision, source: '<main>Changed</main>',
+  })).status, 200)
+  assert.equal((await redeem(changedFrameGrant)).status, 409)
+  assert.equal((await redeem(changedFrameGrant)).status, 422)
+  const revokedGrant = await issueGrant()
+  const { account } = await (await get('/api/v1/native/session')).json()
+  assert.equal((await ownerPost(canvasPath + '/access', { action: 'revoke', member: account.id })).status, 200)
+  assert.equal((await get(deepLink)).status, 404)
+  assert.equal((await redeem(revokedGrant)).status, 404)
+  assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'edit' })).status, 200)
+  const disconnectGrant = await issueGrant()
+
+  const taskPath = canvasPath + '/design-tasks'
+  const userPost = (path: string, fields: object) => post(origin, path, fields, { origin, cookie: session })
+  const queue = { action: 'queue', page: canvas.pages[0].id, brief: 'Private monitoring fixture', drafts: 1 }
+  const createdTask = await userPost(taskPath, queue)
+  assert.equal(createdTask.status, 201)
+  const { id: task } = await createdTask.json()
+  const listed = '/api/v1/native/canvases/' + canvas.id + '/tasks/'
+  const monitor = listed + task + '/monitor'
+  const watch = (action: string, route = monitor) => post(origin, route, { action }, { authorization })
+  assert.equal((await get(monitor)).status, 404)
+  assert.equal((await fetch(origin + monitor)).status, 401)
+  assert.equal((await get(monitor, otherOrigin)).status, 401)
+  const foreignTask = await ownerPost(taskPath, queue)
+  assert.equal(foreignTask.status, 201)
+  const { id: foreign } = await foreignTask.json()
+  assert.equal((await watch('start', listed + foreign + '/monitor')).status, 404)
+  const starts = await Promise.all([watch('start'), watch('start')])
+  assert.deepEqual(starts.map(reply => reply.status), [200, 200])
+  const summary = await (await get(monitor)).json()
+  assert.deepEqual(summary, { task, state: 'queued', active: true, updatedAt: clock })
+  assert.equal((await userPost(taskPath, { action: 'stop', task })).status, 200)
+  assert.equal((await userPost(taskPath, { action: 'retry', task })).status, 200)
+  assert.deepEqual(await (await get(monitor)).json(), { task, state: 'stopped', active: false, updatedAt: clock })
+  assert.equal((await get(monitor)).status, 404)
+  assert.equal((await watch('start')).status, 200)
+  assert.deepEqual(await (await watch('stop')).json(), { active: false })
+  assert.equal((await get(monitor)).status, 404)
+
+  assert.equal((await watch('start')).status, 200)
+  assert.equal((await ownerPost(canvasPath + '/access', { action: 'revoke', member: account.id })).status, 200)
+  assert.equal((await get(monitor)).status, 404)
+  assert.equal((await ownerPost(canvasPath + '/access', { action: 'grant', email, role: 'edit' })).status, 200)
+  assert.equal((await get(monitor)).status, 404)
+  assert.equal((await watch('start')).status, 200)
   assert.equal((await post(origin, '/api/v1/native/logout', {}, { authorization })).status, 200)
   assert.equal((await get('/api/v1/native/session')).status, 401)
+  assert.equal((await redeem(disconnectGrant)).status, 422)
+  assert.equal((await get(monitor)).status, 401)
 })

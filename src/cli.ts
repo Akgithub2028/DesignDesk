@@ -205,14 +205,15 @@ async function run() {
     args = parseArgs({ args: process.argv.slice(2), allowPositionals: true, options: {
       frame: { type: 'string' }, file: { type: 'string' }, revision: { type: 'string' }, timeout: { type: 'string' },
       canvas: { type: 'string' }, format: { type: 'string' }, tool: { type: 'string' }, arguments: { type: 'string' },
+      url: { type: 'string' },
     } })
   } catch {
     throw input('Use a supported DesignDesk command with its documented flags.')
   }
   const { positionals: [command], values } = args
   if (args.positionals.length !== 1 || !['login', 'logout', 'link', 'status', 'pull', 'diff', 'push',
-    'inspect', 'render', 'export', 'wait', 'mcp'].includes(command ?? '')) {
-    throw input('Choose login, logout, link, status, pull, diff, push, inspect, render, export, wait or mcp.')
+    'inspect', 'render', 'export', 'wait', 'mcp', 'resolve-link', 'editor-preview'].includes(command ?? '')) {
+    throw input('Choose login, logout, link, status, pull, diff, push, inspect, render, export, wait, mcp, resolve-link or editor-preview.')
   }
   const deadlineLimit = command === 'login' ? 300000 : 120000
   const timeout = values.timeout === undefined ? (command === 'login' ? 300000 : 10000) : Number(values.timeout)
@@ -228,6 +229,44 @@ async function run() {
     if (reply.status !== 200 && reply.status !== 401) throw remote(reply.data.error?.code, 'The instance could not revoke this native session.')
     await removeSession(origin, session.token)
     return { signedOut: true }
+  }
+  if (command === 'resolve-link' || command === 'editor-preview') {
+    const session = await loadSession(origin)
+    if (!session || session.expiresAt <= Date.now()) throw remote('NATIVE_SESSION_REQUIRED', 'Run login on this instance first.')
+    if (command === 'resolve-link') {
+      let target: URL
+      try { target = new URL(required(values.url, '--url')) } catch {
+        throw input('Supply an absolute DesignDesk canvas URL with --url.')
+      }
+      const canvas = /^\/canvas\/([a-f0-9-]{36})$/.exec(target.pathname)?.[1]
+      if (target.origin !== origin.origin || target.username || target.password || !canvas) {
+        throw input('Use a canvas URL from the configured instance.')
+      }
+      const expected = new URL('/canvas/' + canvas, origin)
+      const frame = target.searchParams.get('frame')
+      if (frame !== null) expected.searchParams.set('frame', frameId(frame))
+      const { status, data } = await nativeRequest(origin, 'canvases/' + canvas + expected.search, timeout, { token: session.token })
+      if (status !== 200) throw remote(data.error?.code, 'The instance could not open this canvas destination.')
+      if (data.destination !== expected.href) throw remote('INVALID_RESPONSE', 'The instance returned an unexpected canvas destination.')
+      return { destination: expected.href }
+    }
+    const canvas = frameId(required(values.canvas, '--canvas'))
+    const frame = frameId(required(values.frame, '--frame'))
+    const file = required(values.file, '--file')
+    const issued = await nativeRequest(origin, 'editor-grants', timeout, { token: session.token, body: { canvas, frame } })
+    if (issued.status !== 201) throw remote(issued.data.error?.code, 'The instance could not issue an editor grant.')
+    const grant: unknown = issued.data.grant
+    if (typeof grant !== 'string' || !/^[a-f0-9]{64}$/.test(grant)) {
+      throw remote('INVALID_RESPONSE', 'The instance returned an invalid editor grant.')
+    }
+    const preview = await nativeRequest(origin, 'editor-exchange', timeout, { body: { grant } })
+    if (preview.status !== 200) throw remote(preview.data.error?.code, 'The instance could not exchange the editor grant.')
+    const { canvas: resultCanvas, frame: resultFrame, revision, document } = preview.data
+    if (resultCanvas !== canvas || resultFrame !== frame || !Number.isSafeInteger(revision) || typeof document !== 'string') {
+      throw remote('INVALID_RESPONSE', 'The instance returned an unexpected editor preview.')
+    }
+    await writeOutput(file, document)
+    return { canvas, frame, revision, file: resolve(file) }
   }
   function agentClient() {
     const key = process.env.DESIGNDESK_AGENT_KEY

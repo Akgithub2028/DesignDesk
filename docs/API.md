@@ -54,7 +54,17 @@ Authorized accounts can list recent comments at `GET /api/v1/canvas/:id/comments
 
 The native client starts at `POST /api/v1/native/challenges`. Show the returned `code` and open `verificationUri` on the same instance. The signed-in user enters the code and confirms their password there. Keep the returned `proof` in the native process. Poll `POST /api/v1/native/exchange` with `{ "proof": "…" }` at the returned interval while approval is pending. The challenge lasts five minutes and can be exchanged once.
 
-The exchanged bearer token lasts one hour and is accepted by `GET /api/v1/native/session`, `GET /api/v1/native/canvases`, and `POST /api/v1/native/logout`. It cannot be used as a browser cookie or for canvas writes. Avoid logging proofs and bearer tokens.
+The exchanged bearer token lasts one hour and is accepted by the native session, canvas, editor grant, and logout routes. It cannot be used as a browser cookie or for canvas writes. Avoid logging proofs and bearer tokens.
+
+### Desktop links and editor previews
+
+- `GET /api/v1/native/canvases/:canvas` requires the native bearer token and current canvas access. Add `?frame=FRAME_ID` to resolve a frame on that canvas. The response has `canvas` and an absolute `destination` on the configured DesignDesk origin. The destination still requires normal browser authorization.
+- `POST /api/v1/native/editor-grants` takes `{canvas, frame}` and the native bearer token. It returns `{grant, expiresIn}` for one saved frame revision. Pass the grant to the local editor over a protected channel and keep it out of URLs and logs.
+- `POST /api/v1/native/editor-exchange` takes `{grant}` and returns `{canvas, frame, revision, document}`. A grant expires after 60 seconds, is exchanged at most once, and is invalidated by a server restart. The server rechecks the issuing session, canvas access and frame revision. If the revision changed, request a new grant. Display the sanitized document in a sandboxed view with scripting and network access disabled.
+
+### Native task monitor
+
+Use `/api/v1/native/canvases/:canvas/tasks/:task/monitor` with a current native bearer token. Send `POST {action:"start"}` to opt in, `GET` while monitoring, or `POST {action:"stop"}` to retire the monitor. Starting twice in the same session registers the task once. Only the task requester with current canvas access can monitor it. Responses contain the task ID, state, update time and whether the monitor is still active. End the local notification on a terminal result or a 401 or 404 response. A terminal result retires the registration even if the task was retried before the client's next poll. Signing out revokes registrations for that native session.
 
 ### Canvas discovery
 
@@ -221,6 +231,8 @@ For interactive discovery, run `login`, open the verification URL and enter the 
 | Command arguments | Result |
 | --- | --- |
 | `link --canvas CANVAS_ID` | Confirm canvas access with the native session and create `.designdesk.json` in the current directory. |
+| `resolve-link --url CANVAS_URL` | Verify the selected instance and current access, then return the canonical browser destination. Supports an optional `frame` query parameter. |
+| `editor-preview --canvas CANVAS_ID --frame FRAME_ID --file preview.html` | Exchange a one-time grant and save a static preview for the local editor. The command protects existing files. |
 | `link --canvas CANVAS_ID --frame FRAME_ID --file design.html` | Verify a frame with the scoped agent key and track a local source file. Pull first to record its base revision. |
 | `status --frame FRAME_ID` | Show the saved frame revision and metadata. |
 | `inspect --frame FRAME_ID` | Print the frame metadata and editor URL. |
