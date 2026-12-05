@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · Browser workspace library
+
+- **M7 #8 / MVP-07, APP-01 #17, CAN-01 #18, WSP-01 #15, COL-01 #12, COL-03 #27 and COL-06 #38** add an original browser workspace with a public sample library, search, ownership filters, sorting, and persistent grid/list and theme preferences. Signed-in users can create workspaces and canvases, open and rename canvases, add frames, create or revoke links, read and add comments, and browse or copy available gallery designs through the PostgreSQL API.
+- **Verification** `npm run lint`, `npm run typecheck`, `npm run build` and `npm test` passed. Chromium verified the public preview at 320, 390 and 1440 pixels. An invited browser account on disposable PostgreSQL created a workspace, canvas and frame, posted a comment, revoked a sharing link, renamed and searched for the canvas, copied a gallery design, and signed out. Dark mode survived a reload at 320 pixels.
+- **Next** Verify the Render rollout on the existing [deployment branch](../DEPLOYMENT.md#update-the-existing-service). The interactive spatial editor, import, hosted agents, automations and integrations need separate implementation and acceptance.
+
 ## 5 December 2026 · Public DesignDesk homepage
 
 - **M7 #8 / MVP-07** the same Render app now serves a public DesignDesk homepage at `/`. It shows an illustrated workspace preview and introduces canvases, pages, version history and review without a sign-in prompt. The workspace illustration is an original sample project with generated photography. The interactive browser editor and hosted account acceptance remain pending.

@@ -1,6 +1,6 @@
 # Hosted MVP launch tracker
 
-The release gate is [M7 #8](https://github.com/Akgithub2028/DesignDesk/issues/8). PostgreSQL replaces SQLite as the application database. The first release serves invited consumer accounts with private editing, saving, and sharing. One Render service hosts the backend and will serve the browser frontend on the same origin. Neon PostgreSQL stores durable data, including bounded media. The public homepage introduces the app and shows an illustrated workspace preview. PNG/PDF export and the interactive browser editor are deferred from this initial public page.
+The release gate is [M7 #8](https://github.com/Akgithub2028/DesignDesk/issues/8). PostgreSQL replaces SQLite as the application database. The first release serves invited consumer accounts with private editing, saving, and sharing. One Render service hosts the backend and will serve the browser frontend on the same origin. Neon PostgreSQL stores durable data, including bounded media. The public homepage introduces the app and links to a browsable workspace preview. Signed-in users can manage their design library through the PostgreSQL API. PNG/PDF export and the interactive browser editor are deferred from this initial public page.
 
 ## PostgreSQL cutover tasks
 
@@ -18,7 +18,7 @@ Work through these tasks in dependency order. Keep each original feature and acc
 
 MVP-03 merged in [PR #161](https://github.com/Akgithub2028/DesignDesk/pull/161). The MVP-04 review branch is `feat/8-mvp-04-collaboration`. The normal PostgreSQL startup exposes the routes verified in the integration fixture. Instance administration and deferred feature routes and workers remain gated. Comment digest delivery is opt-in, requires a verified address and current durable access, and runs only when a sender is configured. The fixture uses a controlled sender. Live relay delivery and verification enrollment still require hosted configuration and acceptance.
 
-**Next** Verify the public homepage on Render, then build the browser editor and test the complete browser journey on the same origin. Signup stays closed during public preview.
+**Next** Verify the browser workspace on Render, then develop the spatial canvas editor and test the full invited-user journey over public HTTPS. Signup stays closed during public preview. Reuse the [existing Render service and deployment branch](../DEPLOYMENT.md#update-the-existing-service).
 
 ## Verify before handing off
 

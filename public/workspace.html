@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eeeae1">
+  <title>Workspace · DesignDesk</title>
+  <link rel="stylesheet" href="/assets/workspace.css">
+  <script type="module" src="/assets/workspace.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="/"><i aria-hidden="true"></i>DesignDesk</a>
+    <nav aria-label="Primary">
+      <a href="/workspace" data-top="workspace">Workspace</a>
+      <a href="/gallery" data-top="gallery">Gallery</a>
+    </nav>
+    <div class="account" id="account"></div>
+  </header>
+  <main id="main" class="shell">
+    <section id="library" hidden>
+      <div class="intro">
+        <div class="intro-content">
+          <span class="kicker" id="library-kicker"></span>
+          <h1 id="library-title"></h1>
+          <p id="library-intro"></p>
+        </div>
+        <div class="intro-action" id="library-action"></div>
+        <div class="intro-art" aria-hidden="true"><i></i><i></i><i></i></div>
+      </div>
+      <div class="catalog">
+        <aside id="rail" aria-label="Canvas collections" hidden>
+          <div>
+            <h2>Collections</h2>
+            <nav id="collections" aria-label="Collections"></nav>
+          </div>
+          <div>
+            <div class="rail-heading"><h2>Workspaces</h2><button id="add-workspace" type="button" aria-label="Create workspace" title="Create workspace" hidden>+</button></div>
+            <nav id="workspaces" aria-label="Workspaces"></nav>
+          </div>
+        </aside>
+        <section class="results" aria-label="Canvas results">
+          <div class="toolbar">
+            <label class="search"><span class="sr-only">Search canvases</span><i aria-hidden="true"></i><input id="search" type="search" placeholder="Search canvases" maxlength="120"></label>
+            <label class="sort"><span class="sr-only">Sort canvases</span><select id="sort"><option value="recent">Recently updated</option><option value="name">Name A–Z</option></select></label>
+            <div class="view-switch" role="group" aria-label="Canvas layout">
+              <button type="button" data-layout="grid" aria-label="Grid view" title="Grid view"><i aria-hidden="true"></i></button>
+              <button type="button" data-layout="list" aria-label="List view" title="List view"><i aria-hidden="true"></i></button>
+            </div>
+          </div>
+          <p class="results-status" id="results-status" role="status"></p>
+          <div id="cards" class="cards"></div>
+        </section>
+      </div>
+    </section>
+    <section id="detail" hidden></section>
+    <div id="message" class="page-message" role="status">Loading workspace…</div>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-header"><h2 id="dialog-title"></h2><button id="close-dialog" type="button" aria-label="Close dialog">×</button></div>
+    <div id="dialog-content"></div>
+  </dialog>
+</body>
+</html>

@@ -8,21 +8,27 @@ Run `npm run postgres -- probe` to check a connection, or `npm run postgres -- m
 
 ## Hosted MVP in preparation
 
-The [MVP tracker](docs/MVP_LAUNCH_TRACKER.md) specifies one Render service with Neon PostgreSQL. The browser app will use the same origin when it is ready. Review the startup change and verify the intended Neon database and Render service before opening signup.
+The [MVP tracker](docs/MVP_LAUNCH_TRACKER.md) specifies one Render service with Neon PostgreSQL. The public homepage and browser workspace already use the same origin. Review the startup change and verify the intended Neon database and Render service before opening signup.
 
 | Render field | Planned value |
 | --- | --- |
-| Runtime and branch | Node pinned by `.nvmrc`, reviewed commit on `main`, repository root |
+| Runtime and branch | Existing Docker web service builds the repository root on `feat/8-mvp-06-postgres-startup`. The Dockerfile pins Node. |
 | Instance and region | Free, Singapore, subject to current availability |
-| Build and start | `npm ci --include=dev && npm run build` and `node dist/src/index.js` |
+| Build and start | The root `Dockerfile` installs from the lockfile, compiles TypeScript and starts `dist/src/index.js`. |
 | Production mode | `NODE_ENV=production` |
 | Bind address and port | `HOST=0.0.0.0`, using Render’s supplied `PORT` |
 | Public origin | `APP_ORIGIN` set to the service's canonical HTTPS origin |
 | Health check | `/health/ready` |
-| Auto-deploy | Off until hosted acceptance passes |
+| Auto-deploy | Use **On Commit** for pushes to the connected branch. |
 | `DATABASE_URL` | Direct Neon URL from the intended project, branch and database. Store it only in Render's protected environment settings. Keep verified TLS and use channel binding when Neon requires it. |
 | Pre-deploy command | Leave empty. Startup applies migrations before listening. |
 | `INVITE_SIGNUP_ENABLED` | Omit or set to `false`. Enable invite-only signup temporarily for an approved pilot. |
+
+### Update the existing service
+
+The public service is [DesignDesk on Render](https://designdesk-020h.onrender.com/). Use the existing service and its configured Neon database for subsequent frontend updates. Check that Render **Settings → Build & Deploy** shows the repository `Akgithub2028/DesignDesk`, branch `feat/8-mvp-06-postgres-startup`, and **Auto-Deploy → On Commit**. Keep `APP_ORIGIN` set to the service's public origin and retain the existing protected `DATABASE_URL`.
+
+Push the reviewed commit to the connected branch using `git push origin HEAD:refs/heads/feat/8-mvp-06-postgres-startup`. Local commits and pushes to unconnected branches leave this service on its current build. In Render, verify the deployed SHA, then check `/`, `/workspace`, and `/health/ready`. If the team later chooses `main` as its deployment branch, update the existing service's **Branch** setting after the intended revision has merged.
 
 Uploaded media uses the existing PostgreSQL byte limits. The first hosted release requires no separate bucket. New installations start with an empty PostgreSQL database. Existing SQLite data stays in its original database. If operators identify data that needs migration, plan an explicit offline import with backups, ID and count reconciliation, and a rollback plan before switching traffic.
 

@@ -130,6 +130,8 @@ AC-WSP-02 passed in the team HTTP and workspace Chromium fixtures covering conne
 
 AC-ACC-02 passed its independent recovery and signed-provider fixtures. Native handoff has HTTP and Chromium coverage for browser approval, instance binding, expiration, one-use exchange and scoped sessions. Packaged client integration is tracked separately.
 
+The PostgreSQL browser workspace adds APP-01 search, owner/shared filters and persistent grid/list controls. Chromium verification with a disposable invited account covered canvas and workspace creation, canvas reopening, rename, comments, link revocation and sign-out. The interactive spatial editor remains pending for the hosted browser app.
+
 AC-APP-01 passed in the independent browser discovery fixture. It covers invited and private results, an unavailable workspace during search, recoverable empty results and saved view preferences.
 
 CAN-01 and CAN-02 now have independent HTTP and Chromium evidence for source/copy isolation, nested page fallback, persisted page backgrounds and stale page-order denial. Full acceptance also needs frame transfer, undo and prototype reference remapping.

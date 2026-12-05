@@ -27,6 +27,7 @@ Choose the stack via a documented architecture decision after reading the specs.
 - Port routes to native asynchronous PostgreSQL by user journey. Migrate the authorization queries and writes together and test transaction rollback, concurrent requests, restart and cross-account denial. Keep reviewed migrations immutable and add a migration for each durable schema change.
 - Use PostgreSQL as the only database for hosted and local application runtime at cutover. Keep the legacy SQLite stack runnable during the staged migration. Add new hosted persistence in PostgreSQL. Treat any legacy data import as an explicit operator action.
 - Deploy the backend to Render after the PostgreSQL startup cutover. Build the browser app after backend acceptance and serve it from that same origin. Defer the marketing page and PNG/PDF export for the first release. The free MVP excludes billing, paid subscriptions and a separate backup service.
+- Reuse the existing Render frontend service and its connected deployment branch. [Render update workflow](DEPLOYMENT.md#update-the-existing-service)
 - Run the PostgreSQL fixture on a fresh disposable loopback database. Record the next unfinished task, exact verification commands and results, and any deployment dependencies in the launch tracker and status before handing off. Keep hosted database credentials in Render settings only.
 
 ## Definition of done

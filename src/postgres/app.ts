@@ -25,7 +25,11 @@ const home = readFileSync(new URL('../../../public/home.html', import.meta.url),
 const homeStylesheet = readFileSync(new URL('../../../public/home.css', import.meta.url), 'utf8')
 const fieldworkImage = readFileSync(new URL('../../../public/fieldwork.webp', import.meta.url))
 const stylesheet = readFileSync(new URL('../../../public/app.css', import.meta.url), 'utf8')
+const workspacePage = readFileSync(new URL('../../../public/workspace.html', import.meta.url), 'utf8')
+const workspaceStylesheet = readFileSync(new URL('../../../public/workspace.css', import.meta.url), 'utf8')
+const workspaceScript = readFileSync(new URL('../../../public/workspace.js', import.meta.url), 'utf8')
 const identifier = editorId.source.slice(1, -1)
+const workspacePageRoute = new RegExp('^/(?:workspace(?:/' + identifier + ')?|canvas/' + identifier + '|gallery)$')
 const lifecycleRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/(duplicate|delete|move)$')
 const mediaRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/media(?:/(tickets|' + identifier + '))?$')
 const membershipRoute = new RegExp('^/api/v1/workspace/(' + identifier + ')/(members|policy|delete)$')
@@ -63,6 +67,9 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
     const url = new URL(request.url ?? '/', origin)
     if (request.method === 'GET' || request.method === 'HEAD') {
       if (url.pathname === '/') return send(response, 200, 'text/html', home)
+      if (workspacePageRoute.test(url.pathname)) return send(response, 200, 'text/html', workspacePage)
+      if (url.pathname === '/assets/workspace.css') return send(response, 200, 'text/css', workspaceStylesheet)
+      if (url.pathname === '/assets/workspace.js') return send(response, 200, 'text/javascript', workspaceScript)
       if (url.pathname === '/assets/home.css') return send(response, 200, 'text/css', homeStylesheet)
       if (url.pathname === '/assets/fieldwork.webp') return send(response, 200, 'image/webp', fieldworkImage)
     }
