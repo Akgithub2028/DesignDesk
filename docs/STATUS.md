@@ -1,5 +1,10 @@
 # Development status
 
+## 5 December 2026 · MVP-03 editor persistence ready for review
+
+- **M7 #8 / MVP-03** completes the PostgreSQL persistence slice for WSP-01 #15, WSP-02 #16, CAN-01 through CAN-09, and IO-01 #46. The PostgreSQL HTTP fixture verifies workspace invite matching and role revocation, concurrent page conflicts, stale frame rejection, guide snapping and undo, layer enclosure reversal, page archive and frame transfer reversal, historical frame reads and restore, and independent canvas and asset copies. It also verifies that a matching upload ticket succeeds only once and that private downloads remain scoped.
+- **Review** [PR #161](https://github.com/Akgithub2028/DesignDesk/pull/161) includes the staged migrations. The hosted process remains gated until the PostgreSQL runtime cutover. Continue with MVP-04 for sharing, receipt replay, live collaboration, and revocation through that transport. Public hosted acceptance remains under MVP-07.
+
 ## 5 December 2026 · PostgreSQL editor saves
 
 - **M7 #8 / MVP-03** adds PostgreSQL page and frame CRUD, layer edits, frame transfer, and durable frame history and restore. The PostgreSQL 18 HTTP fixture passes concurrent page revision rejection, stale frame denial, saved revision restore, reopen from a second backend, and cross-account denial. The same suite now verifies case-insensitive workspace invitations, signup matching and access revocation, and ticket-bound PNG uploads, failed validation rollback, single-use races, private download and attached asset retention. Remaining editor acceptance is in progress.

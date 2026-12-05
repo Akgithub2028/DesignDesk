@@ -121,6 +121,25 @@ export function createPostgresWorkspaces(pool: Sql) {
         return manager(sql, actor, id)
       })
     },
+    remove(actor: string, id: string, confirm: unknown) {
+      return pool.begin(async sql => {
+        const workspace = await manager(sql, actor, id, true)
+        if (workspace.role !== 'owner') throw new RequestError(403, 'WORKSPACE_OWNER_REQUIRED', 'Only the workspace owner can delete it.')
+        if (confirm !== true && confirm !== 'delete') {
+          throw new RequestError(422, 'CONFIRM_WORKSPACE_DELETE', 'Confirm that you want to delete this workspace.')
+        }
+        try {
+          await sql`SELECT id FROM designdesk.canvases WHERE workspace_id = ${id} FOR UPDATE NOWAIT`
+        } catch (error) {
+          if (typeof error === 'object' && error !== null && 'code' in error && error.code === '55P03') {
+            throw new RequestError(409, 'WORKSPACE_BUSY', 'Wait for the current workspace edits to finish and retry.')
+          }
+          throw error
+        }
+        await sql`DELETE FROM designdesk.workspaces WHERE id = ${id}`
+        return { ok: true }
+      })
+    },
     async create(actor: string, value: unknown) {
       const name = typeof value === 'string' ? value.trim() : ''
       if (!name || name.length > 120) {

@@ -50,14 +50,18 @@ export async function getCanvas(sql: Sql | TransactionSql, actor: string, id: st
   return { ...row, updated_at: Number(row.updated_at) }
 }
 
-export async function lockCanvasForEdit(transaction: TransactionSql, actor: string, id: string) {
+export async function lockCanvas(transaction: TransactionSql, actor: string, id: string) {
   const [locked] = await transaction<{ workspace_id: string | null }[]>`
     SELECT workspace_id FROM designdesk.canvases WHERE id = ${id} FOR UPDATE
   `
   if (locked?.workspace_id) {
     await transaction`SELECT id FROM designdesk.workspaces WHERE id = ${locked.workspace_id} FOR SHARE`
   }
-  const canvas = await getCanvas(transaction, actor, id)
+  return getCanvas(transaction, actor, id)
+}
+
+export async function lockCanvasForEdit(transaction: TransactionSql, actor: string, id: string) {
+  const canvas = await lockCanvas(transaction, actor, id)
   if (canvas.role !== 'owner' && canvas.role !== 'edit') {
     throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your canvas role cannot edit this design.')
   }
@@ -85,6 +89,7 @@ export function createPostgresCanvases(pool: Sql, now = Date.now) {
       const workspace = workspaceId(workspaceValue)
       const id = randomUUID()
       return pool.begin(async transaction => {
+        if (workspace) await transaction`SELECT id FROM designdesk.workspaces WHERE id = ${workspace} FOR SHARE`
         const inserted = await transaction`
           INSERT INTO designdesk.canvases (id, owner_id, title, updated_at, workspace_id)
           SELECT ${id}::uuid, ${actor}::uuid, ${name}, ${now()}, ${workspace}::uuid
@@ -104,17 +109,9 @@ export function createPostgresCanvases(pool: Sql, now = Date.now) {
     async rename(actor: string, id: string, value: unknown) {
       const name = title(value)
       return pool.begin(async transaction => {
-        const changed = await transaction`
-          UPDATE designdesk.canvases AS c SET title = ${name}, updated_at = ${now()}
-          WHERE c.id = ${id} AND EXISTS (
-            SELECT 1 FROM (${accessibleCanvases(transaction, actor)}) AS allowed
-            WHERE id = c.id AND role IN ('owner', 'edit')
-          )
-          RETURNING c.id
-        `
-        const current = await getCanvas(transaction, actor, id)
-        if (!changed.length) throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your canvas role cannot edit the title.')
-        return current
+        await lockCanvasForEdit(transaction, actor, id)
+        await transaction`UPDATE designdesk.canvases SET title = ${name}, updated_at = ${now()} WHERE id = ${id}`
+        return getCanvas(transaction, actor, id)
       })
     },
   }

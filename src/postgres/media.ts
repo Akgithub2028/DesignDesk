@@ -1,11 +1,18 @@
 import { createHash, randomUUID } from 'node:crypto'
-import type { Sql } from 'postgres'
+import type { Sql, TransactionSql } from 'postgres'
 import { fontUploadLimit, mediaUploadLimit, validateMediaUpload } from '../frame-media.js'
 import { RequestError } from '../http.js'
 import { getCanvas, lockCanvasForEdit } from './canvases.js'
 import { isEditorId } from './editor-ids.js'
 
 type Asset = { id: string, name: string, kind: string, width: number, height: number, mime: 'image/png' | 'image/svg+xml' | 'font/woff2' }
+
+export async function reserveMediaStorage(sql: TransactionSql, bytes: number) {
+  await sql`SELECT pg_advisory_xact_lock(1482534691, 8502)`
+  const [quota] = await sql<{ full: boolean }[]>`SELECT coalesce(sum(octet_length(bytes)), 0) + ${bytes} > 134217728 AS full
+    FROM designdesk.canvas_media`
+  if (quota?.full) throw new RequestError(409, 'MEDIA_STORAGE_LIMIT', 'The instance has reached its media storage limit.')
+}
 
 export function createPostgresMedia(pool: Sql) {
   return {
@@ -76,6 +83,7 @@ export function createPostgresMedia(pool: Sql) {
         if (quota?.full || (asset.kind === 'font' && quota?.font_full)) {
           throw new RequestError(409, 'MEDIA_LIMIT', 'This canvas has reached its upload limit.')
         }
+        await reserveMediaStorage(sql, asset.bytes.length)
         const id = randomUUID()
         await sql`INSERT INTO designdesk.canvas_media (id, canvas_id, name, kind, mime, width, height, bytes, checksum)
           VALUES (${id}, ${canvas}, ${asset.name}, ${asset.kind}, ${asset.mime}, ${asset.width}, ${asset.height}, ${asset.bytes}, ${checksum})`

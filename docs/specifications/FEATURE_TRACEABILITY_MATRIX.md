@@ -6,6 +6,8 @@ The [M6 release gate evidence](../../TEST_REPORT.md#m6-release-gate) covers the 
 
 The [M7 hosted MVP tracker](../MVP_LAUNCH_TRACKER.md) adds deployment evidence for OPS-01, ACC-01, COL-02 and IO-07. The PostgreSQL fixtures verify the storage foundation and the invite-only HTTP identity handler for ACC-01. The corresponding hosted user journeys still require acceptance.
 
+For **MVP-03**, the disposable PostgreSQL HTTP fixture verifies WSP-01 invitation matching and membership revocation, WSP-02 policy writes, CAN-01 private copies and deep-link fallback, CAN-02 page revision conflicts and frame transfer, CAN-03 guide snapping, CAN-04 through CAN-07 editor writes through the shared layer engine, CAN-08 personal reversals, CAN-09 saved revision reads and restore, and IO-01 private ticketed media persistence. Live share-policy enforcement, stream replay and hosted browser acceptance follow in the [MVP tracker](../MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks).
+
 | Feature | Priority and evidence | Requirements | Journey | Acceptance | Reference evidence |
 |---|---|---|---|---|---|
 | [ACC-01](FEATURE_INVENTORY.md#acc-01-registration-and-sessions) | P0 / S | [Frontend](FRONTEND_REQUIREMENTS.md), [Security](SECURITY_REQUIREMENTS.md) | WF-01 | AC-ACC-01 | R1, M |

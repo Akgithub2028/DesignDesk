@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Sql } from 'postgres'
+import { nestedCanvasTargets } from '../auth-return-path.js'
 import { mediaExtension, mediaUploadLimit } from '../frame-media.js'
 import { json, readBody, readBytes, RequestError } from '../http.js'
 import { createPostgresAuthHttp } from './auth-http.js'
+import { createCanvasLifecycle } from './canvas-lifecycle.js'
 import { createPostgresCanvases } from './canvases.js'
 import { createPostgresFrames } from './frames.js'
 import { createPostgresMedia } from './media.js'
@@ -13,8 +15,9 @@ import { editorId } from './editor-ids.js'
 import { createPostgresWorkspaces } from './workspaces.js'
 
 const identifier = editorId.source.slice(1, -1)
+const lifecycleRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/(duplicate|delete|move)$')
 const mediaRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/media(?:/(tickets|' + identifier + '))?$')
-const membershipRoute = new RegExp('^/api/v1/workspace/(' + identifier + ')/(members|policy)$')
+const membershipRoute = new RegExp('^/api/v1/workspace/(' + identifier + ')/(members|policy|delete)$')
 const editorRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')'
   + '/(pages|frames)(?:/(' + editorId.source.slice(1, -1) + ')(/history)?)?$')
 
@@ -23,6 +26,7 @@ const designRoute = /^\/api\/v1\/(workspace|canvas)(?:\/([a-f0-9]{8}(?:-[a-f0-9]
 export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = false) {
   const auth = createPostgresAuthHttp(pool, origin, inviteSignupEnabled)
   const workspaces = createPostgresWorkspaces(pool)
+  const lifecycle = createCanvasLifecycle(pool)
   const canvases = createPostgresCanvases(pool)
   const media = createPostgresMedia(pool)
   const pages = createPostgresPages(pool)
@@ -33,10 +37,11 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
     if (await auth.handle(request, response, url, request.socket.remoteAddress ?? 'unknown')) return
     const design = designRoute.exec(url.pathname)
     const editor = editorRoute.exec(url.pathname)
+    const canvasLifecycle = lifecycleRoute.exec(url.pathname)
     const asset = mediaRoute.exec(url.pathname)
     const membership = membershipRoute.exec(url.pathname)
     const session = url.pathname === '/api/v1/session'
-    if (!session && !design && !editor && !asset && !membership) throw new RequestError(404, 'NOT_FOUND', 'This page is unavailable.')
+    if (!session && !design && !editor && !asset && !membership && !canvasLifecycle) throw new RequestError(404, 'NOT_FOUND', 'This page is unavailable.')
     const method = request.method
     if (method !== 'GET' && (method !== 'POST' || session)) {
       response.setHeader('allow', session ? 'GET' : 'GET, POST')
@@ -48,6 +53,19 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
     const account = await auth.current(request)
     if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
     if (session) return json(response, 200, { account })
+    if (canvasLifecycle) {
+      if (method !== 'POST') {
+        response.setHeader('allow', 'POST')
+        throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Use POST for this canvas action.')
+      }
+      const [, id, operation] = canvasLifecycle
+      const fields = await readBody(request)
+      if (operation === 'delete') return json(response, 200, await lifecycle.remove(account.id, id!, fields.confirm))
+      if (operation === 'move') return json(response, 200, { canvas: await lifecycle.move(account.id, id!, fields.workspaceId) })
+      const copy = await lifecycle.copy(account.id, id!)
+      response.setHeader('location', '/api/v1/canvas/' + copy.id)
+      return json(response, 201, { canvas: copy })
+    }
     if (membership) {
       const id = membership[1]!
       if (membership[2] === 'members') {
@@ -56,7 +74,9 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
         return json(response, 200, result)
       }
       if (method === 'POST') {
-        return json(response, 200, { workspace: await workspaces.setPolicy(account.id, id, await readBody(request)) })
+        const fields = await readBody(request)
+        if (membership[2] === 'delete') return json(response, 200, await workspaces.remove(account.id, id, fields.confirm))
+        return json(response, 200, { workspace: await workspaces.setPolicy(account.id, id, fields) })
       }
       response.setHeader('allow', 'POST')
       throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Use a supported workspace operation.')
@@ -85,6 +105,10 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
       if (method === 'POST' && !resource) {
         const type = request.headers['content-type'] ?? ''
         if (type.startsWith('multipart/form-data;')) {
+          const design = await canvases.get(account.id, canvas)
+          if (design.role !== 'edit' && design.role !== 'owner') {
+            throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your canvas role cannot manage media.')
+          }
           const bytes = await readBytes(request, mediaUploadLimit + 32 * 1024)
           let form: FormData
           try {
@@ -112,7 +136,7 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
         return json(response, 200, result)
       }
       if (resource === 'frames' && method === 'GET') {
-        return json(response, 200, await frames.read(account.id, canvas!, frame, active, Boolean(history)))
+        return json(response, 200, await frames.read(account.id, canvas!, frame, active, Boolean(history), url.searchParams.get('revision')))
       }
       if (resource === 'frames' && !frame) {
         const fields = await readBody(request, 160 * 1024)
@@ -141,7 +165,12 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
     }
 
     if (method === 'GET') {
-      if (id) return json(response, 200, { canvas: await canvases.get(account.id, id) })
+      if (id) {
+        if (nestedCanvasTargets.some(target => url.searchParams.has(target))) {
+          return json(response, 200, await frames.focus(account.id, id, url.searchParams))
+        }
+        return json(response, 200, { canvas: await canvases.get(account.id, id) })
+      }
       return json(response, 200, { canvases: await canvases.list(account.id, query) })
     }
     const fields = await readBody(request)

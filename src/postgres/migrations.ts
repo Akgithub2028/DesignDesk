@@ -192,6 +192,21 @@ const migrations = [
       CREATE INDEX canvas_media_tickets_account ON designdesk.canvas_media_tickets(account_id, expires_at);
     `,
   },
+  {
+    name: 'durable-page-guides-and-enclosure-reversal',
+    sql: `
+      ALTER TABLE designdesk.frames ADD COLUMN archived boolean NOT NULL DEFAULT false;
+      CREATE TABLE designdesk.page_guides (
+        id uuid PRIMARY KEY,
+        canvas_id uuid NOT NULL,
+        page_id uuid NOT NULL,
+        axis text NOT NULL CHECK (axis IN ('x', 'y')),
+        position double precision NOT NULL CHECK (position BETWEEN -8192 AND 8192),
+        FOREIGN KEY (canvas_id, page_id) REFERENCES designdesk.pages(canvas_id, id) ON DELETE CASCADE
+      );
+      CREATE INDEX page_guides_page ON designdesk.page_guides(canvas_id, page_id);
+    `,
+  },
 ]
 
 const reviewed = migrations.map(({ name, sql }) => ({

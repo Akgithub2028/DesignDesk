@@ -44,7 +44,7 @@ test('native PostgreSQL migrations are atomic, maintain tenant relationships and
   await pool.unsafe('DROP TABLE designdesk.canvases')
 
   const attempts = await Promise.all([migratePostgres(pool), migratePostgres(pool)])
-  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 4])
+  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 5])
 
   const owner = randomUUID()
   const canvas = randomUUID()
@@ -302,5 +302,64 @@ test('PostgreSQL HTTP protects browser sessions and private designs across app i
   assert.equal((await fetch(root + mediaPath + '/' + asset, { headers: { cookie: outsider } })).status, 404)
   assert.equal((await send(mediaPath, { operation: 'apply', frame, image: asset, revision: '3' }, ownerCookie)).status, 200)
   assert.equal((await send(mediaPath, { operation: 'remove', id: asset }, ownerCookie)).status, 409)
+
+  const guide = await send(pagePath, { action: 'add-guide', page: nextPage, axis: 'x', position: '50', revision: '2' }, ownerCookie)
+  assert.equal(guide.status, 200)
+  const snapped = await send(framePath, { action: 'edit', frame, x: '46', snap: 'on', revision: '4' }, ownerCookie)
+  assert.equal(snapped.status, 200)
+  assert.equal((await snapped.json()).frame.x, 50)
+  const undo = await send(framePath, { action: 'undo', frame, revision: '5' }, ownerCookie)
+  assert.equal(undo.status, 200)
+  assert.equal((await undo.json()).frame.x, 24)
+  const redo = await send(framePath, { action: 'redo', frame, revision: '6' }, ownerCookie)
+  assert.equal(redo.status, 200)
+  assert.equal((await redo.json()).frame.x, 50)
+  assert.equal((await send(pagePath, { action: 'undo-guide', page: nextPage, revision: '3' }, ownerCookie)).status, 200)
+  const restoredPage = await fetch(root + pagePath + '?page=' + nextPage, { headers: { cookie: ownerCookie } })
+  assert.deepEqual((await restoredPage.json()).guides, [])
+  const layer = await send(framePath, { action: 'layer', operation: 'add', kind: 'rect', frame, revision: '7' }, ownerCookie)
+  assert.equal(layer.status, 200)
+  assert.equal(JSON.parse((await layer.json()).frame.layer_document).length, 1)
+  const layerOnPage = await send(pagePath, { action: 'layer', operation: 'add', kind: 'rect', page, revision: '4' }, ownerCookie)
+  assert.equal(layerOnPage.status, 200)
+  const graphic = JSON.parse((await layerOnPage.json()).layerDocument)[0].id
+  const enclosed = await send(pagePath, { action: 'enclose-layers', page, layers: graphic, revision: '5' }, ownerCookie)
+  assert.equal(enclosed.status, 200)
+  const enclosedFrame = (await enclosed.json()).frame
+  assert.equal((await send(pagePath, { action: 'undo-layer', page, revision: '6' }, ownerCookie)).status, 200)
+  assert.equal((await fetch(root + framePath + '/' + enclosedFrame, { headers: { cookie: ownerCookie } })).status, 404)
+  assert.equal((await send(pagePath, { action: 'redo-layer', page, revision: '7' }, ownerCookie)).status, 200)
+  assert.equal((await fetch(root + framePath + '/' + enclosedFrame, { headers: { cookie: ownerCookie } })).status, 200)
+
+  assert.equal((await send(pagePath, { action: 'delete', page: nextPage, confirm: 'delete', revision: '8' }, ownerCookie)).status, 409)
+  const archived = await send(pagePath, { action: 'delete', page: nextPage, destination: page, confirm: 'delete', revision: '8' }, ownerCookie)
+  assert.equal(archived.status, 200)
+  assert.equal((await send(pagePath, { action: 'undo-page', page, revision: '9' }, ownerCookie)).status, 200)
+  const historical = await fetch(root + framePath + '/' + frame + '?revision=1', { headers: { cookie: ownerCookie } })
+  assert.equal((await historical.json()).frame.source, '<p>Edited</p>')
+  const focus = await fetch(root + canvasPath + '?frame=' + frame, { headers: { cookie: ownerCookie } })
+  assert.equal((await focus.json()).frame.page_id, nextPage)
+  const missing = await fetch(root + canvasPath + '?frame=' + randomUUID(), { headers: { cookie: ownerCookie } })
+  assert.equal((await missing.json()).unavailableTarget, true)
+
+  const copied = await send(canvasPath + '/duplicate', {}, ownerCookie)
+  assert.equal(copied.status, 201)
+  const copy = (await copied.json()).canvas
+  assert.notEqual(copy.id, canvas.id)
+  const copyPath = '/api/v1/canvas/' + copy.id
+  const copiedAssets = await fetch(root + copyPath + '/media', { headers: { cookie: ownerCookie } })
+  const copiedAsset = (await copiedAssets.json()).media[0].id
+  assert.notEqual(copiedAsset, asset)
+  const copiedFrames = await fetch(root + copyPath + '/frames?page=' + copy.pages[1].id, { headers: { cookie: ownerCookie } })
+  const copiedFrame = (await copiedFrames.json()).frames[0].id
+  const loadedCopy = await fetch(root + copyPath + '/frames/' + copiedFrame, { headers: { cookie: ownerCookie } })
+  assert.equal(JSON.parse((await loadedCopy.json()).frame.media_document).image, copiedAsset)
+  assert.equal((await send(canvasPath + '/delete', { confirm: 'delete' }, ownerCookie)).status, 200)
+  assert.equal((await fetch(root + canvasPath, { headers: { cookie: ownerCookie } })).status, 404)
+  assert.equal((await fetch(root + copyPath + '/media/' + copiedAsset, { headers: { cookie: ownerCookie } })).status, 200)
+
+  assert.equal((await send('/api/v1/workspace/' + workspace.id + '/delete', { confirm: 'delete' }, ownerCookie)).status, 200)
+  const detached = await fetch(root + teamPath, { headers: { cookie: ownerCookie } })
+  assert.equal((await detached.json()).canvas.workspace_id, null)
 
 })
