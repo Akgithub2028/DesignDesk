@@ -41,7 +41,11 @@ Scoped Linear and Slack delegation, Meta imports, and revision-linked GitHub tic
 
 OPS-03 #74, ADM-01 #73 and ADM-02 #75 shipped on main. The [M6 gate](https://github.com/Akgithub2028/DesignDesk/issues/7) covers regression, production package verification, first-party Apache-2.0 approval and the [license inventory](../LICENSE_AUDIT.md). M7 retains public hosting, publication approval and review of any redistributed upstream binaries.
 
-## Free production sequence
+## Hosted MVP sequence
+
+Follow the [launch tracker](MVP_LAUNCH_TRACKER.md) for PostgreSQL, the Render backend, the Vercel app frontend, and PNG and PDF acceptance under M7 #8. The Vercel marketing page follows verification of the hosted editor.
+
+## Self-hosted sequence
 
 1. The #8 package uses the OPS-01 storage and startup foundation. Local HTTPS, SSE, durable restart and backup/restore passed in Compose. Confirm free hosting eligibility, public TLS and replacement-host recovery before launch.
 2. Finish COL-02 (#26) on the existing realtime workstream. Validate reconnect, save acknowledgment, scoped presence, stream ownership, and bounded capacity through the production proxy before external onboarding.

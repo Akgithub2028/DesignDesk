@@ -39,6 +39,35 @@ jobs:
         run: |
           npx --no-install playwright-core install --no-shell chromium
           node --test test/extension.browser.mjs
+  hosted-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture-password
+          POSTGRES_DB: designdesk_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U fixture -d designdesk_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:postgres
+        env:
+          DESIGNDESK_TEST_POSTGRES_URL: postgresql://fixture:fixture-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/designdesk_test?sslmode=disable
   android-debug-package:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -99,5 +128,6 @@ jobs:
           pilot build app
           pilot up -d --wait --wait-timeout 60 app
           pilot exec -T app sh -eu -c 'test -s LICENSE && test -s NOTICE &&
-            test -s /usr/local/LICENSE && grep -q "^-- nodemailer@" THIRD_PARTY_NOTICES.txt'
+            test -s /usr/local/LICENSE && grep -q "^-- nodemailer@" THIRD_PARTY_NOTICES.txt &&
+            grep -q "^-- postgres@" THIRD_PARTY_NOTICES.txt'
           pilot run --rm --no-deps proxy caddy validate --config /etc/caddy/Caddyfile

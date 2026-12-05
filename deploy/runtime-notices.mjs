@@ -31,7 +31,7 @@ for (const [path, locked] of Object.entries(packages)) {
     requireReview('The installed version or license changed for ' + path + '.')
   }
 
-  const files = readdirSync(new URL(path + '/', root)).filter(name => /^(license|copying|notice)([.-]|$)/i.test(name)).sort()
+  const files = readdirSync(new URL(path + '/', root)).filter(name => /^(license|unlicense|copying|notice)([.-]|$)/i.test(name)).sort()
   if (files.length === 0 || files.join('\n') !== Object.keys(entry.notices).sort().join('\n')) {
     requireReview('The license or notice files changed for ' + path + '.')
   }

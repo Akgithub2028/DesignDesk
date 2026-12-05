@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · Hosted MVP storage foundation
+
+- **M7 #8 / OPS-01 #10** starts the move to Neon PostgreSQL for the hosted MVP. The new command checks connectivity with verified TLS, and the first migration owns a checksummed schema for the identity, workspace and canvas foundations. The current HTTP app refuses Render or `DATABASE_URL` startup while it still uses SQLite.
+- **Verified locally** the PostgreSQL 18 fixture covered concurrent migrations, rejected a changed migration checksum and a cross-canvas frame reference, rolled back conflicting DDL, and reopened a saved frame from a new connection. The connection probe succeeded.
+- **Next** port the HTTP storage paths and the no-mail pilot enrollment flow, then verify the Vercel frontend and Render backend through hosted sign-in, save/reopen, live collaboration and PNG and PDF export. The [hosted MVP tracker](MVP_LAUNCH_TRACKER.md) records the release gates. M5 #6, #71 and #72 remain open.
+
 ## 5 December 2026 · M6 release gate
 
 - **M6 #7** reconciles the closed feature issues for OPS-03 #74, ADM-01 #73 and ADM-02 #75. The owner reviewed first-party provenance and approved Apache-2.0. The project license and notice are bundled with the app, renderer, desktop and Android artifacts. The app builds an npm notice file from the six reviewed runtime packages and rejects changed notice text.

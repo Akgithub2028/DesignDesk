@@ -40,5 +40,12 @@
     "notices": {
       "LICENSE": "8c535800331e1e4439835555b3f9edc7fe9dee2fab0d8bbbd5a982e8b8343d4d"
     }
+  },
+  "node_modules/postgres": {
+    "version": "4.2.0",
+    "license": "Unlicense",
+    "notices": {
+      "UNLICENSE": "b5065838cbac452dfc855ba6e6e031481ad2c68406f70d21ead9321374653e6c"
+    }
   }
 }

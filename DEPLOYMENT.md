@@ -4,7 +4,23 @@ For local development, use the Node version in `.nvmrc`, install with `npm ci`, 
 
 Production configuration requires a canonical HTTPS `APP_ORIGIN`, a persistent database path and TLS termination in a trusted proxy. Keep SQLite off ephemeral filesystems and use a single service instance. Use the backup and restore procedure below before migrating. A rollback after schema changes needs a compatible binary or a verified snapshot. Production traffic gates remain unverified.
 
-## Free production target
+## Hosted MVP in preparation
+
+The [MVP tracker](docs/MVP_LAUNCH_TRACKER.md) follows the Neon, Render and Vercel deployment. The web application currently requires SQLite and refuses startup on Render or with `DATABASE_URL`. Wait for the hosted web adapter and review before deploying.
+
+| Render field | Planned value |
+| --- | --- |
+| Runtime and branch | Node, reviewed commit on `main`, repository root |
+| Instance and region | Free, Singapore |
+| Build and start | `npm ci --include=dev && npm run build` and `npm start` |
+| Health check | `/health/ready` |
+| Auto-deploy | Off until hosted acceptance passes |
+| `DATABASE_URL` | Full authenticated connection string from Neon, entered in Render Environment Variables after password rotation |
+| Pre-deploy command | Leave empty. The hosted adapter must finish migrations before readiness. |
+
+The storage preparation command can probe a disposable PostgreSQL database with `npm run postgres -- probe` after building. It reads `DATABASE_URL` from the environment. The separate `npm run postgres -- migrate` writes the reviewed initial schema and is intended for a fresh test database until the hosted adapter ships. Treat the connection string as a secret and keep it out of Vercel settings and logs.
+
+## Self-hosted production package
 
 Launch a small, single-instance pilot with one persistent Linux host, Caddy for public HTTPS and SSE, one Node process, and SQLite on local durable storage. Build from a reviewed commit using the pinned Node version and lockfile. Proxy and application logs must omit request URLs and bodies that can carry private design data, share tokens or account proofs. Keep the backend port private. Keep the same origin for the browser, API and events.
 

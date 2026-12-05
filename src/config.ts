@@ -53,6 +53,9 @@ function readOidcConfig(values: NodeJS.ProcessEnv) {
 
 export function readConfig(values: NodeJS.ProcessEnv) {
   const production = values.NODE_ENV === 'production'
+  if (values.DATABASE_URL?.trim() || values.RENDER === 'true') {
+    throw new Error('The web app still requires persistent SQLite storage. Hosted PostgreSQL is available only through the storage preparation command.')
+  }
   const port = Number(values.PORT ?? 3000)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be an integer from 1 to 65535')

@@ -6,7 +6,7 @@ Each row records the current implementation and independent verification for its
 
 The [provider acceptance record](docs/STATUS.md#5-december-2026--m5-provider-implementation-acceptance) retains the live verification gates. The [M5 milestone](https://github.com/Akgithub2028/DesignDesk/milestone/6) has the current issue counts.
 
-The free production launch design is tracked in [#8](https://github.com/Akgithub2028/DesignDesk/issues/8). See the [architecture decisions](ARCHITECTURE.md), [deployment gates](DEPLOYMENT.md) and [roadmap sequence](docs/ROADMAP.md). The Compose target passed local HTTPS, SQLite restart, backup and restore checks. Hosted production evidence is pending.
+The [hosted MVP tracker](docs/MVP_LAUNCH_TRACKER.md) tracks [M7 #8](https://github.com/Akgithub2028/DesignDesk/issues/8) across Neon storage, the Render backend, the Vercel frontend and required PNG and PDF exports. The first PostgreSQL migration and connection probe passed a disposable PostgreSQL 18 test. The web adapter and hosted acceptance remain pending. The separate Compose target passed local HTTPS, SQLite restart, backup and restore checks.
 
 The [M6 release gate](https://github.com/Akgithub2028/DesignDesk/issues/7) reconciles OPS-03, ADM-01 and ADM-02 and records independent regression and packaging evidence in [TEST_REPORT.md](TEST_REPORT.md). The [license audit](LICENSE_AUDIT.md) records owner approval of first-party Apache-2.0 and the reviewed runtime notice inventory. M7 retains public deployment and any upstream binary redistribution review.
 
