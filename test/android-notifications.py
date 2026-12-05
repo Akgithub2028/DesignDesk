@@ -20,6 +20,7 @@ ORIGIN = "http://10.0.2.2:3390"
 HOST_URL = "http://127.0.0.1:3390"
 ACTIVITY = PACKAGE + "/.MainActivity"
 PERMISSION = "android.permission.POST_NOTIFICATIONS"
+UI_DUMP = "/data/local/tmp/designdesk-test.xml"
 
 
 def adb(*args):
@@ -52,11 +53,45 @@ def response(path, fields=None, cookie=None, open_url=urllib.request.urlopen):
 
 
 def ui():
-    dump = "/sdcard/designdesk-test.xml"
-    shell("rm", "-f", dump)
-    if dump not in shell("uiautomator", "dump", dump):
-        return []
-    return list(ET.fromstring(adb("exec-out", "cat", dump)).iter("node"))
+    shell("rm", "-f", UI_DUMP)
+    result = shell("uiautomator", "dump", UI_DUMP)
+    if UI_DUMP in result:
+        return list(ET.fromstring(adb("exec-out", "cat", UI_DUMP)).iter("node"))
+    return []
+
+
+def foreground():
+    return next((line.strip() for line in shell("dumpsys", "window").splitlines()
+                 if "mCurrentFocus=" in line), "Current focus unavailable")
+
+
+def launch_instance_form():
+    def instance_input():
+        if PACKAGE + "/" not in foreground():
+            return None
+        return find(lambda node: node.get("package") == PACKAGE and
+                    node.get("class") == "android.widget.EditText")
+
+    for attempt in range(2):
+        shell("input", "keyevent", "KEYCODE_WAKEUP")
+        shell("wm", "dismiss-keyguard")
+        launch = shell("am", "start", "-W", "-S", "-a", "android.intent.action.MAIN",
+                       "-c", "android.intent.category.LAUNCHER", "-n", ACTIVITY)
+        if "Status: ok" not in launch:
+            raise AssertionError(f"DesignDesk activity failed to start:\n{launch}")
+        try:
+            return wait_for("focused DesignDesk instance input", instance_input, timeout=20)
+        except AssertionError:
+            focus = foreground()
+            print(f"DesignDesk launch attempt {attempt + 1}: {focus}", flush=True)
+            if PACKAGE + "/" in focus or attempt == 1:
+                dump_result = shell("uiautomator", "dump", UI_DUMP).strip()
+                print(f"Activity launch:\n{launch}UI Automator: {dump_result}", flush=True)
+                crash = adb("logcat", "-d", "-b", "crash", "-t", "20").strip()
+                if crash:
+                    print(f"Emulator crash buffer:\n{crash}", flush=True)
+                raise
+    raise AssertionError("DesignDesk did not launch")
 
 
 def find(predicate):
@@ -112,8 +147,7 @@ def exercise(database):
     adb("install", "-r", str(apk))
     assert shell("pm", "clear", PACKAGE).strip() == "Success"
     shell("pm", "clear-permission-flags", PACKAGE, PERMISSION, "user-set", "user-fixed")
-    shell("am", "start", "-W", "-n", ACTIVITY)
-    edit = wait_for("instance input", lambda: find(lambda node: node.get("class") == "android.widget.EditText"))
+    edit = launch_instance_form()
     tap(edit)
     shell("input", "text", ORIGIN)
     shell("input", "keyevent", "KEYCODE_BACK")
@@ -155,6 +189,10 @@ def main():
     api = int(shell("getprop", "ro.build.version.sdk").strip())
     if api < 33 or shell("getprop", "ro.kernel.qemu").strip() != "1":
         raise RuntimeError("Use a disposable Android 13+ emulator")
+    shell("wm", "size", "560x1000")
+    shell("wm", "density", "140")
+    shell("svc", "power", "stayon", "true")
+    shell("locksettings", "set-disabled", "true")
     with tempfile.TemporaryDirectory(prefix="designdesk-android-") as temp:
         database = Path(temp) / "fixture.sqlite"
         with subprocess.Popen(
