@@ -70,7 +70,7 @@ export function authPage(options: {
         <label>Password<input type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" name="password" placeholder="••••••••" required ${signup ? 'minlength="12"' : ''}></label>
         ${signup ? '<small>Use at least 12 characters.</small>' : ''}
         ${signup && inviteRequired ? '<label>Invitation code<input type="password" name="invitation" autocomplete="off" required minlength="64" maxlength="64" spellcheck="false"></label>' : ''}
-        <button class="primary" type="submit">${signup ? 'Create account' : 'Sign in'}</button>
+        <button class="primary" type="submit">${signup && options.workspaceStyle ? 'Create account' : heading}</button>
       </form>
       ${!signup && canUseOidc ? `<form method="post" action="/auth/oidc">
         <input type="hidden" name="next" value="${escape(next)}">

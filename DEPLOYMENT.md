@@ -8,7 +8,7 @@ Run `npm run postgres -- probe` to check a connection, or `npm run postgres -- m
 
 ## Hosted MVP in preparation
 
-The [MVP tracker](docs/MVP_LAUNCH_TRACKER.md) specifies one Render service with Neon PostgreSQL. The browser app will use the same origin when it is ready. Review the startup change and verify the intended Neon database and Render service before opening signup.
+The [MVP tracker](docs/MVP_LAUNCH_TRACKER.md) specifies one Render service with Neon PostgreSQL. The browser workspace uses the same origin. Review the startup change and verify the intended Neon database and Render service before opening signup.
 
 | Render field | Planned value |
 | --- | --- |
@@ -19,7 +19,7 @@ The [MVP tracker](docs/MVP_LAUNCH_TRACKER.md) specifies one Render service with 
 | Bind address and port | `HOST=0.0.0.0`, using Render’s supplied `PORT` |
 | Public origin | `APP_ORIGIN` set to the service's canonical HTTPS origin |
 | Health check | `/health/ready` |
-| Auto-deploy | Off until hosted acceptance passes |
+| Auto-deploy | On Commit for the linked `main` branch |
 | `DATABASE_URL` | Direct Neon URL from the intended project, branch and database. Store it only in Render's protected environment settings. Keep verified TLS and use channel binding when Neon requires it. |
 | Pre-deploy command | Leave empty. Startup applies migrations before listening. |
 | `INVITE_SIGNUP_ENABLED` | Omit or set to `false`. Enable invite-only signup temporarily for an approved pilot. |
