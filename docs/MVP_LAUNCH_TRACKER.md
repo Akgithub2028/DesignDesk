@@ -1,6 +1,6 @@
 # Hosted MVP launch tracker
 
-The release gate is [M7 #8](https://github.com/Akgithub2028/DesignDesk/issues/8). PostgreSQL replaces SQLite as the application database. The first release serves invited consumer accounts with private editing, saving, and sharing. One Render service hosts the backend and will serve the browser frontend on the same origin. Neon PostgreSQL stores durable data, including bounded media. PNG/PDF export and the marketing page are deferred.
+The release gate is [M7 #8](https://github.com/Akgithub2028/DesignDesk/issues/8). PostgreSQL replaces SQLite as the application database. The first release serves invited consumer accounts with private editing, saving, and sharing. One Render service hosts the backend and will serve the browser frontend on the same origin. Neon PostgreSQL stores durable data, including bounded media. The public homepage introduces the app and shows an illustrated workspace preview. PNG/PDF export and the interactive browser editor are deferred from this initial public page.
 
 ## PostgreSQL cutover tasks
 
@@ -14,11 +14,11 @@ Work through these tasks in dependency order. Keep each original feature and acc
 | MVP-04 | Local HTTP verified, review pending | PostgreSQL HTTP covers durable save receipts, role-scoped sharing and comments, state, SSE, presence and reconnect, plus revision-bound approvals and handoff, frame stream ownership and replay, activity and digest policy, revocable gallery publication, and protected diagnostics. The reverse-proxy fixture uses loopback. Refs COL-01 through COL-06, CAN-09, WSP-02 and OPS-03. |
 | MVP-05 | Deferred for first release | Deliver revision-bound PNG and PDF export and verify that renderer failures leave editing available. Refs IO-07 and OPS-02. |
 | MVP-06 | Startup locally verified, hosted validation pending | Normal startup, development, and tests use PostgreSQL. Verify migrations before listening, reject inconsistent history, and reopen saved data across restarts. Keep SQLite compatibility and its regression suites until equivalent PostgreSQL coverage exists. The first hosted database starts empty. Import prior SQLite data only after an operator identifies a need and approves reconciliation. |
-| MVP-07 | Pending | Deploy the reviewed backend to a single Render web service and verify it against Neon. Then build and serve the browser frontend from that service. Verify public HTTPS, auth cookies, origin checks, streaming, reconnect, and revocation. Enroll an invited user, save, restart Render, and reopen the design. Record the service URL, commit and results before widening signup. |
+| MVP-07 | Backend readiness verified, homepage verified locally | The Render service reported writable PostgreSQL storage. Serve the public homepage at the same origin and build the interactive browser editor from there. Verify public HTTPS, auth cookies, origin checks, streaming, reconnect, and revocation. Enroll an invited user, save, restart Render, and reopen the design. Record the service URL, commit and results before widening signup. |
 
 MVP-03 merged in [PR #161](https://github.com/Akgithub2028/DesignDesk/pull/161). The MVP-04 review branch is `feat/8-mvp-04-collaboration`. The normal PostgreSQL startup exposes the routes verified in the integration fixture. Instance administration and deferred feature routes and workers remain gated. Comment digest delivery is opt-in, requires a verified address and current durable access, and runs only when a sender is configured. The fixture uses a controlled sender. Live relay delivery and verification enrollment still require hosted configuration and acceptance.
 
-**Next** Review MVP-06 and deploy the backend to Render with the intended Neon database. Keep signup closed during deployment. Build the browser app after backend acceptance, then verify the complete browser journey on that same origin.
+**Next** Verify the public homepage on Render, then build the browser editor and test the complete browser journey on the same origin. Signup stays closed during public preview.
 
 ## Verify before handing off
 

@@ -1,5 +1,10 @@
 # Development status
 
+## 5 December 2026 · Public DesignDesk homepage
+
+- **M7 #8 / MVP-07** the same Render app now serves a public DesignDesk homepage at `/`. It shows an illustrated workspace preview and introduces canvases, pages, version history and review without a sign-in prompt. The workspace illustration is an original sample project with generated photography. The interactive browser editor and hosted account acceptance remain pending.
+- **Verification** `npm run lint`, `npm run typecheck`, `npm run build`, and `npm test` passed locally, including the public HTML, stylesheet and image checks and private API authentication. Chromium verified homepage navigation, asset loading and responsive layout at 320, 390 and 1440 pixels. The existing Render service returned HTTP 200 and writable storage before the homepage update.
+
 ## 5 December 2026 · MVP-06 PostgreSQL startup locally verified
 
 - **M7 #8 / OPS-01 #10, ACC-01 #11, COL-02 #26** normal start, development and the production image now use PostgreSQL. The process checks migrations and storage before listening. Invite-only registration defaults to closed, and shutdown drains HTTP and closes live streams and the PostgreSQL pool. SQLite starts only through its explicit compatibility command and remains available for regression coverage. The initial hosted database starts empty. Any legacy import requires operator identification and approval.

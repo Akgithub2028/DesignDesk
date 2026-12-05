@@ -21,6 +21,9 @@ import { createPostgresPages } from './pages.js'
 import { editorId } from './editor-ids.js'
 import { createPostgresWorkspaces } from './workspaces.js'
 
+const home = readFileSync(new URL('../../../public/home.html', import.meta.url), 'utf8')
+const homeStylesheet = readFileSync(new URL('../../../public/home.css', import.meta.url), 'utf8')
+const fieldworkImage = readFileSync(new URL('../../../public/fieldwork.webp', import.meta.url))
 const stylesheet = readFileSync(new URL('../../../public/app.css', import.meta.url), 'utf8')
 const identifier = editorId.source.slice(1, -1)
 const lifecycleRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/(duplicate|delete|move)$')
@@ -58,6 +61,11 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? '/', origin)
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      if (url.pathname === '/') return send(response, 200, 'text/html', home)
+      if (url.pathname === '/assets/home.css') return send(response, 200, 'text/css', homeStylesheet)
+      if (url.pathname === '/assets/fieldwork.webp') return send(response, 200, 'image/webp', fieldworkImage)
+    }
     if (request.method === 'GET') {
       if (url.pathname === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
       if (url.pathname === '/health/live') return json(response, 200, { status: 'ok' })
