@@ -33,3 +33,9 @@ parse5 8.1.1 declares MIT and its resolved entities 9.0.0 dependency declares BS
 Caddy v2.11.9 declares Apache-2.0. The production stack uses digest-pinned official Caddy and Node base images and builds the application with its locked production dependencies. Docker Engine and Compose are operator tooling. Review image packages and notices before redistributing built images.
 
 The optional renderer installs Debian's Poppler utilities and invokes `pdfinfo` and `pdftocairo` as separate executables in its network-disabled container. Poppler is GPL-licensed. The application exchanges input PDFs and output PNGs with the executables and uses no Poppler library bindings. Preserve the package copyright and license files, and satisfy the applicable source-distribution requirements if distributing the renderer image.
+
+## 5 December 2026 · M6 lockfile and package checks
+
+`npm ls --omit=dev` passed. The lockfile contains six runtime entries and 100 development entries. The runtime set is entities 9.0.0 (BSD-2-Clause), jose 6.2.19 (MIT), Nodemailer 10.6.3 (MIT-0), oauth4webapi 3.8.9 (MIT), openid-client 6.9.1 (MIT), and parse5 8.1.1 (MIT). The development set declares Apache-2.0, BSD-2-Clause, BSD-3-Clause, BlueOak-1.0.0, ISC or MIT. The pinned ReactiveCircus Android emulator action declares Apache-2.0 and is used in CI.
+
+`npm audit` and `npm audit --omit=dev` reported zero known advisories on this lockfile. Before distribution, review the actual image contents, bundled runtime notices and optional renderer source-distribution obligations. Apache-2.0 release approval and final notices remain pending.
