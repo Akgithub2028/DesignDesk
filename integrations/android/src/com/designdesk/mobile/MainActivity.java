@@ -6,10 +6,12 @@ import static com.designdesk.mobile.DesignDeskClient.id;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -34,6 +36,7 @@ import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
     private static final int SAVE_PNG = 14;
+    private static final int NOTIFICATIONS = 15;
     private static final String CANVASES = "canvases/";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -45,6 +48,7 @@ public final class MainActivity extends Activity {
     private boolean busy;
     private int signInAttempt;
     private byte[] pendingImage;
+    private Intent pendingMonitor;
     private String canvasRoute;
     private String canvasTitle;
     private String role;
@@ -131,6 +135,7 @@ public final class MainActivity extends Activity {
         if (failure instanceof DesignDeskClient.ApiError) {
             DesignDeskClient.ApiError error = (DesignDeskClient.ApiError) failure;
             if (error.status == 401 && client != null) {
+                stopService(new Intent(this, TaskMonitorService.class));
                 URI origin = client.origin;
                 sessions.clear(origin);
                 client = null;
@@ -287,6 +292,7 @@ public final class MainActivity extends Activity {
                 openLibrary(client, result.getString("scope"))));
         }
         button("Sign out", () -> {
+            stopService(new Intent(this, TaskMonitorService.class));
             DesignDeskClient previous = client;
             run(() -> {
                 try {
@@ -465,6 +471,10 @@ public final class MainActivity extends Activity {
         screen("Design tasks");
         button("Back to frames", () -> showPage(page, pageTitle));
         button("Refresh tasks", this::tasks);
+        button("Stop background status", () -> {
+            stopService(new Intent(this, TaskMonitorService.class));
+            message("Background status stopped.");
+        });
         if (canEdit()) {
             EditText brief = input("Design brief", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
             Submission submission = new Submission();
@@ -478,9 +488,44 @@ public final class MainActivity extends Activity {
             if (tasks.length() == 0) label("No tasks have been queued.");
             for (int index = 0; index < tasks.length(); index++) {
                 JSONObject task = tasks.getJSONObject(index);
-                label(task.getString("state") + " · " + task.getString("brief"));
+                String state = task.getString("state");
+                label(state + " · " + task.getString("brief"));
+                if (state.equals("queued") || state.equals("running")) {
+                    button("Watch task in background", () -> watch(id(task)));
+                }
             }
         });
+    }
+
+    private void watch(String task) {
+        Intent monitor = TaskMonitorService.watch(this, client.origin, canvasRoute, task);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            pendingMonitor = monitor;
+            requestPermissions(new String[] { android.Manifest.permission.POST_NOTIFICATIONS }, NOTIFICATIONS);
+            return;
+        }
+        beginMonitoring(monitor);
+    }
+
+    private void beginMonitoring(Intent monitor) {
+        if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
+            message("Enable DesignDesk notifications in Android settings to watch this task.");
+            return;
+        }
+        startForegroundService(monitor);
+        message("Requested background status. Check your notifications.");
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != NOTIFICATIONS) return;
+        Intent monitor = pendingMonitor;
+        pendingMonitor = null;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED && monitor != null && client != null) {
+            beginMonitoring(monitor);
+        } else {
+            message("Notification permission is required to watch a task in the background.");
+        }
     }
 
     private static final class Submission {

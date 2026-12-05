@@ -14,7 +14,9 @@ Enter the instance's HTTPS origin. Choose edit or read-only access, then enter t
 
 Search accessible canvases, open pages, and draw or edit frames. Save and undo against the displayed revision. Use a frame's comments to add or reply to feedback. Queue designs from **Design tasks**. Frame previews and PNG files use the saved revision and require the optional renderer. Use **Manage canvases on the web** for workspace changes and canvas administration. A stale revision leaves the edit form open so you can copy its contents before reloading.
 
-The APK is for local testing. Store distribution requires separate Android release signing and review. Platform background notifications are tracked under MOB-03.
+From **Design tasks**, choose **Watch task in background** for a queued or running task. Android may ask for notification permission. DesignDesk watches one task at a time on this device. The ongoing notification shows status without carrying the brief. Stop monitoring from the notification or in the app. The notification ends when the task completes, access ends, or you sign out.
+
+The APK is for local testing. Store distribution requires separate Android release signing and review. iOS Live Activities and push delivery remain under MOB-03.
 
 ## Chromium tab capture
 
