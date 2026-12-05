@@ -12,7 +12,7 @@ The [M6 release gate](https://github.com/Akgithub2028/DesignDesk/issues/7) recon
 
 The [MVP-03 PostgreSQL persistence review](https://github.com/Akgithub2028/DesignDesk/pull/161) covers the hosted editor and media data paths for WSP-01, WSP-02, CAN-01 through CAN-09 and IO-01. See [MVP-03 verification and follow-on gates](docs/MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks).
 
-The [MVP-04 checkpoint](docs/MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks) records local PostgreSQL HTTP evidence for COL-01 through COL-03, including save replay, live reconnect and link revocation through a loopback reverse proxy. COL-04, COL-05 and OPS-03 remain open for the hosted implementation.
+The [MVP-04 verification](docs/MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks) records local PostgreSQL evidence for COL-01 through COL-06, CAN-09, WSP-02 and OPS-03. The fixture covers reverse-proxy reconnect and revocation, stream ownership and replay, revision-bound review and handoff, digest policy, gallery withdrawal and independent diagnostics. Public proxy acceptance remains MVP-07.
 
 | Feature | Issue | Phase | Priority | Dependencies | Implementation | Independent tests |
 |---|---|---|---|---|---|---|

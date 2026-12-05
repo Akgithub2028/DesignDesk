@@ -1,5 +1,12 @@
 # Development status
 
+## 5 December 2026 · MVP-04 PostgreSQL collaboration ready for review
+
+- **M7 #8 / COL-05 #30, COL-02 #26, CAN-09 #28** resume from `7991b30`. Batch review checks the exact saved revision and rolls back if any target is stale. Handoff serves the approved snapshot. Metadata moves preserve approval, content changes invalidate it, and active frame streams block review and competing writes. Stream completion can replay its acknowledgment and saved checkpoints.
+- **COL-04 #29, COL-06 #38, WSP-02 #16, OPS-03 #74** add scoped activity, opt-in comment digests, gallery withdrawal, independent storage readiness and operator-only diagnostics. The fixture covers digest grouping, concurrent claim, read and opt-out suppression, revocation and controlled delivery. It verifies title-only gallery listings, independent copies, and withdrawal that stays effective after workspace policy is re-enabled. Renderer degradation leaves writes available. Deferred administration and automation routes remain gated.
+- **Verification** `npm run lint`, `npm run typecheck`, `npm test` (50 tests), `CHROMIUM_PATH=/usr/bin/chromium npm run test:browser` (19 tests), and `npm run test:postgres` (four fixtures on a fresh loopback PostgreSQL 18 container using the CI image) passed. The PostgreSQL fixture retains sharing, comments, save replay, editor presence, reconnect and link revocation through a loopback reverse proxy. The Node-suite rerun used the fixture clock for the renderer heartbeat timestamp.
+- **Next** Review `feat/8-mvp-04-collaboration`, then start MVP-05 revision-bound PNG and PDF export. Production startup stays gated until MVP-06. Public Vercel-to-Render proxy verification remains MVP-07. A live SMTP relay and deployed renderer remain unverified. GitHub Projects access was denied to the integration.
+
 ## 5 December 2026 · MVP-04 checkpoint
 
 - **M7 #8 / COL-01 #12, COL-02 #26, COL-03 #27** pause on `feat/8-mvp-04-collaboration` with PostgreSQL save receipts, direct grants, role-bound share links, pinned threaded comments, canvas state, SSE and editor presence.
