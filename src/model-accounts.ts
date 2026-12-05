@@ -64,10 +64,8 @@ export function createModelAccounts(database: DatabaseSync, keyring: Keyring | u
     }), usage }
   }
 
-  function credential(account: string, choice: ModelChoice): ModelCredential {
-    const record = row(account, choice.connection)
-    if (!keyring || !record || record.revoked_at !== null || !record.encrypted ||
-        !(JSON.parse(record.catalog) as string[]).includes(choice.model)) throw unavailable()
+  function readKey(account: string, record: ModelRow) {
+    if (!keyring || record.revoked_at !== null || !record.encrypted) throw unavailable()
     const key = keyring.keys.get(record.key_id)
     if (!key) throw unavailable()
     try {
@@ -75,10 +73,32 @@ export function createModelAccounts(database: DatabaseSync, keyring: Keyring | u
       const decipher = createDecipheriv('aes-256-gcm', key, encrypted.subarray(0, 12))
       decipher.setAAD(scope(account, record.id, record.provider, record.revision))
       decipher.setAuthTag(encrypted.subarray(12, 28))
-      const secret = Buffer.concat([decipher.update(encrypted.subarray(28)), decipher.final()]).toString()
-      return { ...choice, secret, provider: record.provider, label: record.label, revision: record.revision }
+      return Buffer.concat([decipher.update(encrypted.subarray(28)), decipher.final()]).toString()
     } catch {
       throw unavailable()
+    }
+  }
+
+  function credential(account: string, choice: ModelChoice): ModelCredential {
+    const record = row(account, choice.connection)
+    if (!record || !(JSON.parse(record.catalog) as string[]).includes(choice.model)) throw unavailable()
+    return { ...choice, secret: readKey(account, record), provider: record.provider, label: record.label, revision: record.revision }
+  }
+
+  function catalogRefresh(account: string, connection: unknown, revision: unknown) {
+    const record = row(account, connection)
+    if (!record || String(record.revision) !== String(revision)) throw unavailable()
+    return {
+      provider: record.provider,
+      secret: readKey(account, record),
+      save(catalog: string[]) {
+        const changed = database.prepare(`
+          UPDATE model_accounts SET catalog = ?
+          WHERE id = ? AND account_id = ? AND revision = ? AND revoked_at IS NULL AND catalog = ?
+        `).run(JSON.stringify(catalog), record.id, account, record.revision, record.catalog)
+        if (!changed.changes) throw unavailable()
+        return { id: record.id, revision: record.revision }
+      },
     }
   }
 
@@ -146,7 +166,7 @@ export function createModelAccounts(database: DatabaseSync, keyring: Keyring | u
     throw invalid('Choose a model account action.')
   }
 
-  return { enabled: Boolean(keyring), list, credential, resolve, connect, change }
+  return { enabled: Boolean(keyring), list, credential, resolve, connect, change, catalogRefresh }
 }
 
 export function modelProvider(value: unknown): ModelProvider {

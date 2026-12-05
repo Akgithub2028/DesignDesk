@@ -622,12 +622,13 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
       const fields = await readBody(request)
       if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
-      if (fields.action === 'connect') {
+      if (fields.action === 'connect' || fields.action === 'refresh-catalog') {
         if (!modelAccounts.enabled) throw new RequestError(503, 'MODELS_DISABLED', 'Hosted models need an operator-configured keyring.')
         if (activeModelChecks >= 4) throw new RequestError(503, 'MODEL_ACCOUNTS_BUSY', 'Model checks are busy. Try again shortly.')
-        const provider = modelProvider(fields.provider)
-        const secret = providerKey(fields.key)
-        if (typeof fields.label !== 'string' || !fields.label.trim() || fields.label.trim().length > 60) {
+        const refresh = fields.action === 'refresh-catalog' ? modelAccounts.catalogRefresh(account.id, fields.connection, fields.revision) : undefined
+        const provider = refresh?.provider ?? modelProvider(fields.provider)
+        const secret = refresh?.secret ?? providerKey(fields.key)
+        if (!refresh && (typeof fields.label !== 'string' || !fields.label.trim() || fields.label.trim().length > 60)) {
           throw new RequestError(422, 'INVALID_MODEL_ACCOUNT', 'Enter a model account label up to 60 characters.')
         }
         const cancel = new AbortController()
@@ -639,8 +640,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
           const models = await modelApi.catalog(provider, secret, cancel.signal)
           if (response.destroyed) return
           if (accounts.find(token)?.id !== account.id) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
-          const connection = modelAccounts.connect(account.id, { ...fields, provider, secret, models })
-          return api ? json(response, fields.connection ? 200 : 201, connection) : redirect(response, '/account/models')
+          const connection = refresh ? refresh.save(models) : modelAccounts.connect(account.id, { ...fields, provider, secret, models })
+          return api ? json(response, refresh || fields.connection ? 200 : 201, connection) : redirect(response, '/account/models')
         } finally {
           response.off('close', abort)
           activeModelChecks--

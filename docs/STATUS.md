@@ -1,9 +1,16 @@
 # Development status
 
+## 5 December 2026 · M5 model catalog refresh
+
+- **P1 AI-04 #44** adds an account-scoped model refresh in settings and API. Supported model choices update after a successful check, and a withdrawn default is shown as unavailable. An unsuccessful check preserves the last verified catalog. An in-flight refresh cannot overwrite a changed credential.
+- **Verification** the hosted-model HTTP fixture covers expired authentication before dispatch, a transient refresh failure, an empty catalog, cross-account denial, a stale refresh after reconnect and fallback to a local worker.
+- **Live acceptance** the OpenAI and Anthropic endpoints returned Cloud proxy 403, and the environment has no approved test credentials. Continue with outbound provider access and owner-supplied test accounts. The Project board is unavailable to this integration.
+
+
 ## 5 December 2026 · M5 landing and provider follow-up
 
 - [PR #140](https://github.com/Akgithub2028/DesignDesk/pull/140) merged into main with the **CLI-02 #55** desktop handoff and **MOB-03 #70** polling contract from [PR #142](https://github.com/Akgithub2028/DesignDesk/pull/142). The conflict resolution preserved Slack schema version 58 and appended native monitoring at version 59. Lint, type checking, all 45 local Node tests and both GitHub CI jobs passed.
-- **AUT-02 #53 and INT-04 #61** bring the Meta creative and GitHub ticket steps from the intermediate branches into a main-targeted PR. GitHub tickets link to the saved approved revision and return to that revision after sign-in.
+- **AUT-02 #53 and INT-04 #61** merged into main in [PR #143](https://github.com/Akgithub2028/DesignDesk/pull/143). GitHub tickets link to the saved approved revision and return to that revision after sign-in.
 - **Upgrade verification** both known schema-59 variants upgraded to version 60. A native monitor and terminal-state trigger remained functional after upgrade. A pre-existing Meta import receipt and Slack event receipts were preserved. Both upgrades passed SQLite integrity and foreign-key checks.
 
 
@@ -34,7 +41,7 @@
 | AI-04 #44 | BYOK account and hosted routing fixtures pass. | Approved OpenAI and Anthropic test credentials and outbound access for live consent, usage and revocation. |
 | AI-08 #51 | Image catalog, generation, descriptions and lease scoping implemented in [PR #136](https://github.com/Akgithub2028/DesignDesk/pull/136). | Approved BYOK billing, model entitlements and outbound provider access for live vision and generation. |
 | INT-02 #59 | Signed Linear intake, task handling and reconciled replies implemented in [PR #135](https://github.com/Akgithub2028/DesignDesk/pull/135). Fixture verification covers signed intake, duplicate delivery and safe reply retries. | Approved Linear app, test workspace, signing secret, app-actor credentials and provider access. |
-| AUT-02 #53, INT-03 #60 and INT-04 #61 | Local queue, wait and handoff are merged. Slack posting merged into main in [#138](https://github.com/Akgithub2028/DesignDesk/pull/138). Meta imports and GitHub tickets merged into intermediate feature branches in [#139](https://github.com/Akgithub2028/DesignDesk/pull/139) and [#141](https://github.com/Akgithub2028/DesignDesk/pull/141). | Review the main-targeted provider PR and verify with approved Slack, Meta and GitHub accounts and egress. |
+| AUT-02 #53, INT-03 #60 and INT-04 #61 | Local queue, wait and handoff are merged. Slack posting, Meta imports and GitHub tickets are merged in [#138](https://github.com/Akgithub2028/DesignDesk/pull/138) and [#143](https://github.com/Akgithub2028/DesignDesk/pull/143). | Verify with approved Slack, Meta and GitHub accounts and egress. |
 | CLI-02 #55 | Browser approval, authorized deep links and one-time static previews merged in #140. | Desktop tab shell, native save, updater and signed distribution. |
 | MOB-01–03 #68–70 | Native task polling supports per-session task monitoring. Native editors and platform delivery remain open. | iOS requires Xcode and an Apple test target. The current Linux instance has Java 21 but no Android SDK tools or emulator. |
 | WSP-03 #71 and AI-06 #72 | Billing and isolated subscription pilots remain open. | Owner authorization for the paid pilot, provider test accounts and verified enrollment and billing terms. |
