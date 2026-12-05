@@ -35,7 +35,7 @@ Validated SVG and approved image URLs are available as private canvas media thro
 
 Repository-assisted screen import and exact-revision worker context are merged under IO-05 and IO-09. The [M5 verification status](STATUS.md#5-december-2026--m5-verification-status) tracks the remaining provider, native and pilot gates.
 
-Scoped Linear and Slack delegation, Meta imports, and revision-linked GitHub tickets are on main. The [provider acceptance record](STATUS.md#5-december-2026--m5-provider-implementation-acceptance) lists the fixtures and the remaining live checks. Browser-approved desktop links, native design access and native task polling are on main. Desktop packaging remains open. Android is the mobile acceptance target for M5. [Android task notifications (#70)](https://github.com/Akgithub2028/DesignDesk/issues/70) cover the remaining Android acceptance check. [The iOS client (#68)](https://github.com/Akgithub2028/DesignDesk/issues/68) is deferred to the backlog.
+Scoped Linear and Slack delegation, Meta imports, and revision-linked GitHub tickets are on main. The [provider acceptance record](STATUS.md#5-december-2026--m5-provider-implementation-acceptance) lists the fixtures and the remaining live checks. Browser-approved desktop links, native design access and native task polling are on main. Linux desktop packages support operator signing and verified user-initiated updates. Android is the mobile acceptance target for M5. [Android task notifications (#70)](https://github.com/Akgithub2028/DesignDesk/issues/70) cover the remaining Android acceptance check. [The iOS client (#68)](https://github.com/Akgithub2028/DesignDesk/issues/68) is deferred to the backlog.
 
 ## Free production sequence
 

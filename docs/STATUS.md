@@ -5,6 +5,12 @@
 - **MOB-01 #68** is deferred to the backlog. Apple client and Live Activities work are outside M5.
 - **MOB-03 #70** covers Android ongoing task notifications. API 28 emulator evidence covers queued status and removal after a task stops. The native HTTP fixture covers duplicate starts, access revocation and sign-out. Android 13+ notification permission denial and grant remain to be verified.
 
+## 5 December 2026 · M5 signed desktop installation
+
+- **CLI-02 #55** supports an operator-signed Linux package and a user-initiated update. The installer pins the independently provisioned Ed25519 key, verifies packages before reading their contents, and switches the launcher atomically after accepting a newer version.
+- **Verification** `npm run build` and `python3 test/desktop-release.py` passed. The fixture covers installation and upgrade, an untrusted signer, a tampered package, an unexpected archive member, same-version replay and rollback. It verifies the installed CLI launches. The existing Linux Tk and native HTTP evidence covers the launcher and editor handoff.
+- **Distribution** production release keys and publication remain operator tasks.
+
 ## 5 December 2026 · M5 desktop tabs and native save
 
 - **CLI-02 #55** adds a Tk desktop launcher with browser approval, account- and instance-scoped tab persistence, tab reordering, authorized browser handoff and a native save dialog for static frame previews. The CLI verifies the selected account before opening, exporting or ending its session.
