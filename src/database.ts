@@ -785,6 +785,26 @@ const migrations = [
   ) STRICT;
   CREATE INDEX slack_deliveries_due ON slack_deliveries(delivery, next_at);
   CREATE INDEX slack_deliveries_owner ON slack_deliveries(account_id, binding);`,
+  `CREATE TABLE meta_imports (
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    state TEXT NOT NULL CHECK(state IN ('pending', 'complete', 'failed')),
+    started_at INTEGER NOT NULL,
+    summary TEXT,
+    error TEXT,
+    PRIMARY KEY(canvas_id, id)
+  ) STRICT;
+  CREATE INDEX meta_import_time ON meta_imports(started_at);
+  CREATE TABLE meta_creative_frames (
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    ad_account TEXT NOT NULL,
+    id TEXT NOT NULL,
+    frame_id TEXT NOT NULL REFERENCES frames(id) ON DELETE CASCADE,
+    PRIMARY KEY(canvas_id, page_id, ad_account, id)
+  ) STRICT;
+  CREATE INDEX meta_creative_frame ON meta_creative_frames(frame_id);`,
 ]
 
 export function writeTransaction<T>(database: DatabaseSync, work: () => T) {

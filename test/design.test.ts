@@ -2947,3 +2947,118 @@ test('Slack verifies signed routing, queues one job, and avoids retrying an unce
   assert.equal((await send(path + '/agent-connections', owner, { action: 'revoke', id: intakeID })).status, 200)
   assert.equal((await deliver({ ...envelope, event_id: 'EvAfterRevoke' })).status, 403)
 })
+
+test('Meta creative imports stay in the selected account and support scheduled handoffs', { timeout: 25_000 }, async t => {
+  const database = openDatabase(':memory:')
+  let server: ReturnType<typeof createApp> | undefined, origin = '', ownerCookie = '', strangerCookie = ''
+  const graphAccount = '123456789', token = 'fixture-meta-read-token-value'
+  async function close() {
+    const active = server
+    if (!active) return
+    server = undefined
+    active.closeAllConnections()
+    await new Promise<void>((resolve, reject) => active.close(error => error ? reject(error) : resolve()))
+  }
+  async function listen(config: ReturnType<typeof readConfig>, options?: Parameters<typeof createApp>[2]) {
+    server = createApp(database, config, options)
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    config.origin = new URL(origin)
+  }
+  t.after(async () => { await close(); database.close() })
+  await listen(readConfig({}))
+  const send = (path: string, body?: object, cookie = ownerCookie) => fetch(origin + path, { method: body ? 'POST' : 'GET',
+    redirect: 'manual', headers: { origin, cookie, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+  async function register(name: string) {
+    const response = await send('/register', { email: name + '@example.test', name, password: 'Meta import fixture passphrase' }, '')
+    assert.equal(response.status, 303)
+    return response.headers.getSetCookie()[0]!.split(';')[0]!
+  }
+  ownerCookie = await register('meta-owner')
+  strangerCookie = await register('meta-stranger')
+  const owner = String(database.prepare("SELECT id FROM accounts WHERE email = 'meta-owner@example.test'").get()?.id)
+  const { canvas } = await (await send('/api/v1/canvas', { title: 'Creative import' })).json()
+  const { canvas: other } = await (await send('/api/v1/canvas', { title: 'Other workspace' })).json()
+  await close()
+
+  const page = canvas.pages[0].id, route = '/api/v1/canvas/' + canvas.id, endpoint = route + '/meta-creatives'
+  const automation = route + '/automations'
+  const config = readConfig({ META_GRAPH_VERSION: 'v25.0', META_AD_ACCOUNT_ID: 'act_' + graphAccount, META_READ_TOKEN: token,
+    META_DESIGNDESK_OWNER_ID: owner, META_DESIGNDESK_CANVAS_ID: canvas.id, META_MEDIA_HOSTS: 'images.example.test' })
+  const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
+  let ads: unknown[] = [], reads = 0, downloads = 0
+  const remote = (id: string, values: object) => ({ account_id: graphAccount, creative: { id, ...values } })
+  await listen(config, {
+    fetchMeta: async (input, options) => {
+      reads++
+      const url = new URL(String(input))
+      assert.equal(url.origin, 'https://graph.facebook.com')
+      assert.equal(url.pathname, '/v25.0/act_' + graphAccount + '/ads')
+      assert.equal(url.searchParams.get('limit'), '4')
+      assert.equal(url.searchParams.has('access_token'), false)
+      assert.match(url.searchParams.get('filtering') ?? '', /ad.updated_time/)
+      assert.equal(options?.redirect, 'error')
+      assert.equal(new Headers(options?.headers).get('authorization'), 'Bearer ' + token)
+      return Response.json({ data: ads, paging: { next: 'https://elsewhere.example.test/never' } })
+    },
+    async downloadAsset(url) {
+      downloads++
+      assert.equal(url.origin, 'https://images.example.test')
+      return { bytes: png, type: 'image/png' }
+    },
+  })
+  assert.equal((await send(endpoint, { page, requestId: randomUUID() }, strangerCookie)).status, 403)
+  assert.equal((await send('/api/v1/canvas/' + other.id + '/meta-creatives', { page: other.pages[0].id, requestId: randomUUID() })).status, 403)
+  assert.equal((await send(endpoint, { page: other.pages[0].id, requestId: randomUUID() })).status, 422)
+  assert.equal(reads, 0)
+  const launch = (requestId = randomUUID()) => send(endpoint, { page, requestId, account: 'act_999999999' })
+  const empty = await launch()
+  assert.equal(empty.status, 200)
+  assert.deepEqual((await empty.json()).result, { frames: [], skipped: 0, seen: 0 })
+
+  ads = [{ ...remote('12345601', { image_url: 'https://images.example.test/ad.png' }), account_id: '999999999' }]
+  assert.equal((await launch()).status, 502)
+  assert.equal(downloads, 0)
+  ads = [
+    remote('12345602', { name: 'Missing image and copy' }),
+    remote('12345603', { name: 'Unapproved host', image_url: 'https://other.example.test/ad.png' }),
+    remote('12345604', { name: 'Editable launch', title: '<script>Offer</script>', body: 'Sale & launch',
+      image_url: 'https://images.example.test/ad.png', call_to_action_type: 'LEARN_MORE' }),
+  ]
+  const id = randomUUID()
+  const response = await launch(id)
+  assert.equal(response.status, 200)
+  const receipt = await response.json()
+  assert.equal(receipt.result.skipped, 2)
+  assert.equal(receipt.result.seen, 3)
+  assert.equal(receipt.result.frames.length, 1)
+  const frame = database.prepare('SELECT source, media_document FROM frames WHERE id = ?').get(receipt.result.frames[0].id)
+  assert.match(String(frame?.source), /&lt;script&gt;Offer&lt;\/script&gt;/)
+  assert.match(String(frame?.source), /Sale &amp; launch/)
+  assert.match(String(frame?.source), /learn more/)
+  assert.ok(JSON.parse(String(frame?.media_document)).image)
+  const readCount = reads
+  assert.deepEqual(await (await launch(id)).json(), receipt)
+  assert.equal(reads, readCount)
+  assert.deepEqual((await (await launch()).json()).result, { frames: [], skipped: 3, seen: 3 })
+  assert.equal(downloads, 1)
+  assert.doesNotMatch(await (await send(endpoint)).text(), new RegExp(token))
+
+  ads = [remote('12345605', { name: 'Scheduled launch', image_url: 'https://images.example.test/scheduled.png' })]
+  const scheduled = await send(automation, { action: 'create', name: 'Meta scheduled handoff', trigger: 'schedule', enabled: true,
+    preset: 'meta-handoff', page, zone: 'UTC', time: '00:00', frequency: 'daily' })
+  assert.equal(scheduled.status, 201)
+  const { id: automationID } = await scheduled.json()
+  let run
+  for (let attempt = 0; attempt < 160; attempt++) {
+    run = database.prepare('SELECT state, handoff, message FROM automation_runs WHERE automation = ?').get(automationID)
+    if (run?.state === 'completed' || run?.state === 'failed') break
+    await delay(50)
+  }
+  assert.equal(run?.state, 'completed', String(run?.message))
+  const handoff = JSON.parse(String(run?.handoff))
+  assert.equal(handoff.frames.length, 1)
+  assert.equal(database.prepare('SELECT title FROM frames WHERE id = ?').get(handoff.frames[0])?.title, 'Scheduled launch')
+  assert.equal(downloads, 2)
+})

@@ -170,6 +170,8 @@ An owner with a Slack grant for the canvas can use the `slack-handoff` preset or
 
 Schedules accept an IANA `zone`, local `time` in `HH:mm`, and `frequency` of `daily`, `weekdays` or `weekly`. Weekly schedules also require `weekday` from `Mon` through `Sun`. An occurrence is keyed by the local date. When a clock moves forward past the selected time, that day's run becomes due at the next available time. When a clock moves back, the repeated local hour cannot create a second run. The scheduler resumes from persisted state and evaluates the current local day after restart.
 
+On the configured Meta canvas, `meta-handoff` imports recent creatives and records a handoff. Choose a destination `page`. An explicit `meta` step must run first. A following design task can use imported frames as same-canvas references. The workflow checks its owner, state and current approvals again before it saves incoming frames.
+
 ## Local runner availability
 
 Task-worker connections can call `set_runner_presence` with `{online:true}` before polling and while working, then clear the status with `{online:false}`. A heartbeat expires after 30 seconds. The design tasks endpoint includes `localRunners` for the current account and canvas. `check_design_lease` accepts `{task, lease}` on the same task-worker connection and returns `{active:true}` only while that lease and its current permissions remain valid. See the [local runner protocol](../integrations/README.md#local-design-runner).
@@ -241,6 +243,14 @@ The CLI writes a JSON result on stdout or a JSON error on stderr. Device login p
 `GET /api/v1/integrations` lists configured providers, connected account metadata and currently available actions. `POST` with `{action:"connect", provider:"github"}` or `provider:"linear"` returns the browser consent destination. Complete consent using the same signed-in browser session. The callback is single-use and expires after five minutes.
 
 `GET /api/v1/integrations/:provider/profile` verifies and returns the current provider profile. `POST /api/v1/integrations` with `{action:"disconnect", provider}` deletes the local credential and disables provider actions for that account. Callback codes and access tokens are not returned by the API.
+
+## Meta creative imports
+
+Configure `META_AD_ACCOUNT_ID`, `META_GRAPH_VERSION`, `META_READ_TOKEN`, `META_DESIGNDESK_OWNER_ID`, `META_DESIGNDESK_CANVAS_ID` and `META_MEDIA_HOSTS` together. Use a protected Marketing API access token authorized for `ads_read` in the selected ad account and exact, operator-approved HTTPS hostnames for the creative images. The instance owner binding uses the DesignDesk account UUID. The connector sends the bearer token only to the configured version of `graph.facebook.com`.
+
+The designated owner can open **Import Meta creatives** from **Fonts and media**. `GET /api/v1/canvas/:id/meta-creatives` returns the designated ad account and recent import receipts. `POST` accepts `page` and a `requestId` UUID. The server reads up to four ads updated in the past 30 days and treats the configured ad account as the source. It creates private canvas media with editable frame copy and call-to-action text. PNG images can be imported directly. JPEG images require the isolated renderer. Creative images on unapproved hosts, unsupported media and missing images are skipped. An empty result is a successful import with zero frames.
+
+Reusing an import UUID returns its receipt, and a creative already imported on the same page is skipped. Current ownership and page access are required when frames are saved. Remove the token from instance configuration or revoke it in Meta to disable provider access.
 
 ## Slack delegation
 

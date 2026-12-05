@@ -4,10 +4,11 @@ import type { createCanvases } from './canvases.js'
 import type { createDesignTasks } from './design-tasks.js'
 import { writeTransaction } from './database.js'
 import { RequestError } from './http.js'
+import type { createMetaCreatives } from './meta-creatives.js'
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 type Trigger = 'manual' | 'approval' | 'schedule'
-type Step = 'queue' | 'wait' | 'record' | 'slack'
+type Step = 'meta' | 'queue' | 'wait' | 'record' | 'slack'
 type Schedule = { zone: string, time: string, frequency: 'daily' | 'weekdays' | 'weekly', weekday?: string }
 type Definition = { steps: Step[], page: string | null, brief: string, schedule?: Schedule }
 type Automation = { id: string, canvas_id: string, account_id: string, name: string, trigger: Trigger, enabled: number,
@@ -34,15 +35,17 @@ export function localOccurrence(schedule: Schedule, now: number) {
   return [parts.year, parts.month, parts.day].join('-')
 }
 
-function definition(trigger: Trigger, input: Record<string, unknown>, slackEnabled: boolean): Definition {
+function definition(trigger: Trigger, input: Record<string, unknown>, slackEnabled: boolean, metaEnabled: boolean): Definition {
   const preset = input.preset === 'design-handoff' ? ['queue', 'wait', 'record'] : input.preset === 'record' ? ['record']
-    : input.preset === 'slack-handoff' ? ['record', 'slack'] : undefined
+    : input.preset === 'slack-handoff' ? ['record', 'slack'] : input.preset === 'meta-handoff' ? ['meta', 'record'] : undefined
   const sequence = Array.isArray(input.steps) ? input.steps
     : typeof input.steps === 'string' && input.steps.trim() ? input.steps.split(',').map(value => value.trim()) : preset
   if (!sequence?.length || sequence.length > 6) return invalid('Choose a preset or one to six ordered steps.')
   let queued = false
   for (const [index, step] of sequence.entries()) {
-    if (step === 'queue' && !queued) queued = true
+    if (step === 'meta') {
+      if (!metaEnabled || index !== 0) return invalid('Pull Meta creatives first on the configured canvas.')
+    } else if (step === 'queue' && !queued) queued = true
     else if (step === 'wait' && queued) queued = false
     else if (step === 'slack') {
       if (!slackEnabled || queued || sequence[index - 1] !== 'record' || index !== sequence.length - 1) {
@@ -56,6 +59,7 @@ function definition(trigger: Trigger, input: Record<string, unknown>, slackEnabl
   if (sequence.includes('queue') && (!page || !brief || brief.length > 6000)) {
     return invalid('Choose a page and a design brief up to 6,000 characters.')
   }
+  if (sequence.includes('meta') && !page) return invalid('Choose a destination page for Meta creatives.')
   const result: Definition = { steps: sequence as Step[], page, brief }
   if (trigger === 'schedule') {
     const { zone, time, frequency, weekday } = input
@@ -75,7 +79,7 @@ export function createAutomations(database: DatabaseSync, canvases: ReturnType<t
   tasks: ReturnType<typeof createDesignTasks>, now = Date.now, slack?: {
     available: (account: string, canvas: string) => boolean,
     post: (account: string, canvas: string, run: string) => string,
-  }) {
+  }, meta?: Pick<ReturnType<typeof createMetaCreatives>, 'available' | 'step'>, shutdown = new AbortController().signal) {
   const active = "state IN ('queued', 'running')"
   const history = database.prepare('SELECT * FROM automation_runs WHERE automation = ? ORDER BY started DESC, id LIMIT 20')
 
@@ -164,8 +168,8 @@ export function createAutomations(database: DatabaseSync, canvases: ReturnType<t
         return invalid('Enter an automation name and select a trigger.')
       }
       const hasSlack = input.preset === 'slack-handoff' || (Array.isArray(input.steps) || typeof input.steps === 'string') && input.steps.includes('slack')
-      const data = definition(trigger, input, Boolean(hasSlack && slack?.available(actor, canvas)))
-      if (data.steps.includes('queue') && !database.prepare('SELECT 1 FROM pages WHERE id = ? AND canvas_id = ? AND archived = 0')
+      const data = definition(trigger, input, Boolean(hasSlack && slack?.available(actor, canvas)), Boolean(meta?.available(actor, canvas)))
+      if ((data.steps.includes('queue') || data.steps.includes('meta')) && !database.prepare('SELECT 1 FROM pages WHERE id = ? AND canvas_id = ? AND archived = 0')
         .get(data.page, canvas)) return invalid('Choose an available destination page in this canvas.')
       const id = flow?.id ?? randomUUID()
       if (flow) database.prepare(`UPDATE design_automations SET name = ?, enabled = ?, trigger = ?, definition = ?, revision = revision + 1 WHERE id = ?`)
@@ -188,13 +192,16 @@ export function createAutomations(database: DatabaseSync, canvases: ReturnType<t
       stopTask(flow, run.task)
       database.prepare('UPDATE automation_runs SET state = ?, message = ? WHERE id = ?').run(state, message, run.id)
     }
-    try {
+    const recheck = () => {
       owner(flow.account_id, flow.canvas_id)
       for (const item of approvals) {
         const frame = canvases.frame(flow.account_id, flow.canvas_id, item.frame)
         if (frame.hidden) throw new RequestError(409, 'APPROVAL_STALE', 'An approved frame is no longer visible.')
         canvases.approvedVersion(flow.account_id, flow.canvas_id, item.frame, String(item.revision))
       }
+    }
+    try {
+      recheck()
     } catch (failure) {
       if (!(failure instanceof RequestError)) throw failure
       finish('stopped', 'Approval or canvas access is no longer current.')
@@ -205,10 +212,36 @@ export function createAutomations(database: DatabaseSync, canvases: ReturnType<t
       return
     }
     const action = settings.steps[run.step]
+    if (action === 'meta') {
+      try {
+        if (!meta || !settings.page) return invalid('The Meta step is unavailable.')
+        if (run.state === 'queued') database.prepare("UPDATE automation_runs SET state = 'running' WHERE id = ?").run(run.id)
+        const current = () => {
+          const active = database.prepare("SELECT 1 FROM automation_runs WHERE id = ? AND state = 'running' AND step = ?").get(run.id, run.step)
+          if (!active || shutdown.aborted) return false
+          try { recheck(); return true } catch (error) {
+            if (error instanceof RequestError) return false
+            throw error
+          }
+        }
+        const result = meta.step({ account: flow.account_id, canvas: flow.canvas_id, current }, settings.page, run.id, shutdown)
+        if (result.state === 'pending') {
+          database.prepare("UPDATE automation_runs SET state = 'running', next_at = ? WHERE id = ?").run(time + 1000, run.id)
+        } else {
+          database.prepare('UPDATE automation_runs SET step = step + 1, output = ?, next_at = ? WHERE id = ?')
+            .run(JSON.stringify(result.frames), time, run.id)
+        }
+      } catch (error) {
+        if (!(error instanceof RequestError)) throw error
+        finish('failed', error.message)
+      }
+      return
+    }
     if (action === 'queue') {
       try {
+        const references = [...new Set([...approvals.map(item => item.frame), ...(JSON.parse(run.output) as string[])])].slice(0, 3)
         const queued = tasks.change(flow.account_id, flow.canvas_id, { action: 'queue', page: settings.page,
-          brief: settings.brief, drafts: 1, references: approvals.slice(0, 3).map(item => item.frame) })
+          brief: settings.brief, drafts: 1, references })
         database.prepare("UPDATE automation_runs SET state = 'running', step = step + 1, task = ?, next_at = ? WHERE id = ?")
           .run(queued.id, time, run.id)
       } catch (failure) {
