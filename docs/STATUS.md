@@ -1,15 +1,16 @@
 # Development status
 
-## 5 December 2026 · M5 remaining acceptance
+## 5 December 2026 · Free-tier launch MVP
 
-- **MOB-03 #70** adds a repeatable Android 13 emulator check for denial, grant, a single live registration, and retirement after the task stops. The check requires a successful emulator run before closure.
-- **CLI-02 #55** closed when [PR #155](https://github.com/Akgithub2028/DesignDesk/pull/155) merged. Production signing and publishing remain operator tasks. **WSP-03 #71** still needs Stripe test-mode verification. **AI-06 #72** requires a supported subscription worker contract and authorized enrollment before implementation.
-- **M5 #6** retains the outstanding live provider checks. The GitHub issue list confirmed four open feature issues in M5. MOB-01 #68 remains in the backlog. GitHub Projects returned an integration access error, so the issue list and tracker carry the current state.
+- **MOB-03 #70** passed the [Android 13 emulator check](https://github.com/Akgithub2028/DesignDesk/actions/runs/47489536013/job/145578852087) in PR #154. Denial registered no monitor and posted no notification. Grant registered one monitor and posted an ongoing notification. Stopping the task retired both.
+- **WSP-03 #71** stays open and paused for the free launch. The opt-in Stripe test pilot is on main from PR #156, with fixture coverage for authorization, signed events and seats. Live checkout was unverified. Consider Razorpay Payment Links as an India-first alternative when paid workspace access returns.
+- **AI-06 #72** stays open and deferred. A later subscription worker needs a supported provider contract and approved test enrollment. The free launch uses local workers and optional approved BYOK.
+- **M5 #6** retains the live provider checks listed below. MOB-01 #68 remains in the backlog. M6 free-tier work starts with OPS-03 #74, followed by ADM-01 #73 and ADM-02 #75. GitHub Projects access was denied by the integration.
 
 ## 5 December 2026 · M5 Android mobile scope
 
 - **MOB-01 #68** is deferred to the backlog. Apple client and Live Activities work are outside M5.
-- **MOB-03 #70** covers Android ongoing task notifications. API 28 emulator evidence covers queued status and removal after a task stops. The native HTTP fixture covers duplicate starts, access revocation and sign-out. Android 13+ notification permission denial and grant remain to be verified.
+- **MOB-03 #70** covers Android ongoing task notifications. API 28 emulator evidence covers queued status and removal after a task stops. The native HTTP fixture covers duplicate starts, access revocation and sign-out. PR #154 records the separate Android 13 permission check.
 
 ## 5 December 2026 · M5 signed desktop installation
 

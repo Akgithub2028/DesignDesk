@@ -5,6 +5,7 @@ import { readIntegrationConfig } from './integrations.js'
 import { readMetaConfig } from './meta-creatives.js'
 import { readSlackConfig } from './slack-delegation.js'
 import { isAbsolute } from 'node:path'
+import { readBillingConfig } from './workspace-billing.js'
 
 function readMailConfig(values: NodeJS.ProcessEnv, production: boolean) {
   const rawUrl = values.SMTP_URL
@@ -109,6 +110,7 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     integrations: readIntegrationConfig(values),
     meta: readMetaConfig(values),
     slack: readSlackConfig(values),
+    stripe: readBillingConfig(values),
     agentOAuthClients: readAgentOAuthClients(values.AGENT_OAUTH_CLIENTS),
     host: values.HOST ?? '127.0.0.1',
     port,

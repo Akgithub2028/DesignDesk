@@ -60,6 +60,7 @@ import { createNotifications } from './notifications.js'
 import type { SendDigest } from './notifications.js'
 import { createMailer } from './mail.js'
 import { canManageWorkspace, createWorkspaces } from './workspaces.js'
+import { billingWebhookLimit, createWorkspaceBilling } from './workspace-billing.js'
 import type { SendVerificationMail } from './mail.js'
 import { identityPage, confirmEmailPage, galleryPage, nativeSignInPage, authPage, canvasPage, dashboard, errorPage, passwordRecoveryPage, passwordResetPage, frameReplayPage, prototypePage, designSystemPage, libraryPage, mediaPage, imageToolsPage, designMemoryPage, shareCreatedPage, sharedCanvasPage, verificationPage, verificationSentPage, workspaceDirectory, workspacePage } from './ui.js'
 
@@ -83,7 +84,7 @@ const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
 const accessRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/access$/
 const shareRoute = /^\/share\/([a-f0-9]{64})$/
 const manageShareRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/share$/
-const workspaceRoute = /^\/(?:api\/v1\/)?workspace(?:\/([a-f0-9-]{36})(?:\/(members|policy|delete|canvases))?)?$/
+const workspaceRoute = /^\/(?:api\/v1\/)?workspace(?:\/([a-f0-9-]{36})(?:\/(members|policy|delete|canvases|billing))?)?$/
 const moveRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/move$/
 const returnRoute = /^\/(?:canvas\/[a-f0-9-]{36}(?:\/prototype)?|workspace\/[a-f0-9-]{36})$/
 
@@ -135,8 +136,10 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   fetchIntegrationProvider?: typeof fetch,
   fetchMeta?: typeof fetch,
   fetchSlack?: typeof fetch,
+  fetchStripe?: typeof fetch,
   fetchRepository?: typeof fetch,
 } = {}) {
+  const billing = createWorkspaceBilling(database, config.stripe, () => config.origin, options.fetchStripe, options.now)
   const nativeAuth = createNativeAuth(database, options.now)
   const identity = createOidc(database, config, options.now, options.fetchIdentityProvider)
   const integrations = createIntegrations(database, config.integrations, () => config.origin, options.fetchIntegrationProvider, options.now)
@@ -310,6 +313,13 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const nativeMonitor = /^\/api\/v1\/native\/canvases\/([a-f0-9-]{36})\/tasks\/([a-f0-9-]{36})\/monitor$/.exec(path)
     const nativeContent = /^\/api\/v1\/native\/canvases\/([a-f0-9-]{36})\/(pages|comments|tasks|frames(?:\/([a-f0-9-]{36})(\/png)?)?)$/.exec(path)
     const nativeReadOnly = path === '/api/v1/native/read-only'
+
+    if (path === '/api/v1/integrations/stripe/webhook' && post) {
+      if (!config.stripe) throw new RequestError(404, 'BILLING_DISABLED', 'Billing is disabled.')
+      const signature = request.headers['stripe-signature']
+      return json(response, 200, await billing.accept(await readBytes(request, billingWebhookLimit),
+        typeof signature === 'string' ? signature : undefined))
+    }
 
     if (path === '/api/v1/integrations/slack/events' && post) {
       const signature = request.headers['x-slack-signature'], timestamp = request.headers['x-slack-request-timestamp']
@@ -992,9 +1002,19 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const workspace = workspaces.get(account.id, id)
       if (!post && !operation) {
         const entries = canvases.list(account.id, (url.searchParams.get('q') ?? '').trim(), id)
-        if (api) return json(response, 200, { workspace, canvases: entries })
+        const plan = canManageWorkspace(workspace.role) ? billing.summary(id) : undefined
+        if (api) return json(response, 200, { workspace, canvases: entries, billing: plan })
         return html(response, workspacePage(account.name, workspace, entries,
-          canManageWorkspace(workspace.role) ? workspaces.roster(account.id, id) : undefined))
+          canManageWorkspace(workspace.role) ? workspaces.roster(account.id, id) : undefined, plan))
+      }
+      if (post && operation === 'billing') {
+        const fields = await readBody(request)
+        const destination = await billing.begin(id, fields, () => {
+          if (accounts.find(token)?.id !== account.id || workspaces.get(account.id, id).role !== 'owner') {
+            throw new RequestError(403, 'WORKSPACE_OWNER_REQUIRED', 'Only the workspace owner can manage billing.')
+          }
+        })
+        return api ? json(response, 200, { destination }) : redirect(response, destination)
       }
       if (operation === 'members') {
         if (post) workspaces.changeMembers(account.id, id, await readBody(request))
