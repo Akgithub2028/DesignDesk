@@ -3,7 +3,7 @@
 ## 5 December 2026 · M6 operator diagnostics
 
 - **OPS-03 #74** adds a renderer-worker heartbeat and an optional operator-token diagnostics endpoint. Public liveness and SQLite readiness keep their existing contract. The diagnostics expose queue and lease counts, renderer state, recent mail and model failures, and disabled analytics. JSON failure logs carry a server-generated correlation ID.
-- **Verification** `npm run lint`, `npm run build`, `node --test dist/test/foundation.test.js`, and renderer script syntax passed. The HTTP fixture verifies access protection, healthy canvas writes during renderer degradation, renderer recovery and staleness, storage failure, and email failure redaction.
+- **Verification** `npm run lint`, `npm run build`, `node --test dist/test/foundation.test.js`, and renderer script syntax passed. The HTTP fixture verifies access protection, healthy canvas writes during renderer degradation, renderer recovery and staleness, storage failure, and email failure redaction. The rebuilt network-disabled Docker worker published its heartbeat and produced a valid 200 × 150 PNG.
 - **Next** continue ADM-01 #73 with verified bootstrap and auditable read-only support access, then ADM-02 #75 with guarded instance settings.
 
 ## 5 December 2026 · M6 instance administration
@@ -12,16 +12,17 @@
 - **Verification** `npm run lint`, `npm run build` and `node --test dist/test/admin.test.js` passed. The fixture denies the unverified claimant and unprivileged account, verifies a sandboxed single-canvas preview, blocks writes and token creation in support mode, and checks exit, expiry and audit entries.
 - **Next** ADM-02 #75 will add guarded instance defaults. Test accounts and optional email or OIDC configuration remain operator-controlled.
 
-## 5 December 2026 · M5 Stripe test billing
+## 5 December 2026 · Free-tier launch MVP
 
-- **WSP-03 #71** adds an owner-managed, explicitly enrolled Stripe test pilot. Checkout and portal changes use provider-confirmed quantities. Signed webhook retries reconcile from current Stripe state. Inactive workspaces keep access to their existing canvases and cannot add members or canvases.
-- **Verification** `node --test dist/test/billing.test.js dist/test/team.test.js` passed. The fixture covers owner authorization, checkout retries, forged and expired signatures, duplicate and out-of-order events, pending seat reservations, access on payment failure, and invitation recovery after payment resumes.
-- **Remaining** the Cloud proxy denied `api.stripe.com` and the runtime has no Stripe test binding. Use the staging instructions in [deployment](../DEPLOYMENT.md#optional-stripe-test-billing) to verify real checkout, quantity changes and cancellation before closing #71. **AI-06 #72** remains gated on a confirmed provider contract and approved test enrollment.
+- **MOB-03 #70** passed the [Android 13 emulator check](https://github.com/Akgithub2028/DesignDesk/actions/runs/47489536013/job/145578852087) in PR #154. Denial registered no monitor and posted no notification. Grant registered one monitor and posted an ongoing notification. Stopping the task retired both.
+- **WSP-03 #71** stays open and paused for the free launch. The opt-in Stripe test pilot is on main from PR #156, with fixture coverage for authorization, signed events and seats. Live checkout was unverified. Consider Razorpay Payment Links as an India-first alternative when paid workspace access returns.
+- **AI-06 #72** stays open and deferred. A later subscription worker needs a supported provider contract and approved test enrollment. The free launch uses local workers and optional approved BYOK.
+- **M5 #6** retains the live provider checks listed below. MOB-01 #68 remains in the backlog. M6 free-tier work starts with OPS-03 #74, followed by ADM-01 #73 and ADM-02 #75. GitHub Projects access was denied by the integration.
 
 ## 5 December 2026 · M5 Android mobile scope
 
 - **MOB-01 #68** is deferred to the backlog. Apple client and Live Activities work are outside M5.
-- **MOB-03 #70** covers Android ongoing task notifications. API 28 emulator evidence covers queued status and removal after a task stops. The native HTTP fixture covers duplicate starts, access revocation and sign-out. Android 13+ notification permission denial and grant remain to be verified.
+- **MOB-03 #70** covers Android ongoing task notifications. API 28 emulator evidence covers queued status and removal after a task stops. The native HTTP fixture covers duplicate starts, access revocation and sign-out. PR #154 records the separate Android 13 permission check.
 
 ## 5 December 2026 · M5 signed desktop installation
 
