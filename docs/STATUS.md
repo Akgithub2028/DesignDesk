@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · M5 desktop tabs and native save
+
+- **CLI-02 #55** adds a Tk desktop launcher with browser approval, account- and instance-scoped tab persistence, tab reordering, authorized browser handoff and a native save dialog for static frame previews. The CLI verifies the selected account before opening, exporting or ending its session.
+- **Verification** a Linux Tk smoke against the local server passed device approval, adding and reordering canvas tabs, restoring them, browser handoff, static HTML save and sign-out. The native HTTP and CLI fixture passed account mismatch, wrong instance, expiration, replay, revision and access changes.
+- **Remaining** desktop installer signing and update verification need platform packaging and a signing identity. The launcher opens editing in the browser.
+
 ## 5 December 2026 · M5 Android canvas management
 
 - **MOB-02 #69** adds owned and shared filters and native private canvas creation, rename and duplication. Browser-approved edit scope and live role checks apply. The Android client uses the web for workspace and sharing management.

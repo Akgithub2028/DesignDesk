@@ -153,8 +153,12 @@ test('native sign-in, design access, editor previews and task monitors enforce i
     env: { DESIGNDESK_URL: origin, XDG_CONFIG_HOME: configHome },
   })
   const originalLink = origin + '/canvas/' + canvas.id + '?frame=' + frame.id
-  const opened = await cli('resolve-link', '--url', originalLink)
+  const desktop = JSON.parse((await cli('session')).stdout)
+  assert.deepEqual(desktop, { origin, account: { id: (await (await get('/api/v1/native/session')).json()).account.id, name: 'Native fixture' } })
+  const opened = await cli('resolve-link', '--url', originalLink, '--account', desktop.account.id)
   assert.deepEqual(JSON.parse(opened.stdout), { destination: originalLink })
+  await assert.rejects(cli('resolve-link', '--url', originalLink, '--account', randomUUID()), { code: 3 })
+  await assert.rejects(cli('logout', '--account', randomUUID()), { code: 3 })
   await assert.rejects(cli('resolve-link', '--url', originalLink.replace(origin, otherOrigin)), { code: 2 })
   const previewFile = join(configHome, 'preview.html')
   const exported = await cli('editor-preview', '--canvas', canvas.id, '--frame', frame.id, '--file', previewFile)
