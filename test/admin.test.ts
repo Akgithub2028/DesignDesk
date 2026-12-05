@@ -9,7 +9,8 @@ import { createApp } from '../src/server.js'
 
 test('verified instance admins enter a scoped, audited support view with no write or token access', async t => {
   const database = openDatabase(':memory:')
-  const config = readConfig({ ADMIN_EMAILS: 'unverified@example.test,admin@example.test' })
+  const config = readConfig({ ADMIN_EMAILS: 'unverified@example.test,admin@example.test',
+    SMTP_URL: 'smtps://localhost', EMAIL_FROM: 'mail@example.test' })
   let clock = Date.now()
   const bootstrap = createAccounts(database, readConfig({}))
   const pass = 'operator fixture passphrase'
@@ -49,6 +50,20 @@ test('verified instance admins enter a scoped, audited support view with no writ
   assert.equal((await request('/api/v1/admin', owner)).status, 404)
   assert.equal((await request('/api/v1/admin', undefined)).status, 404)
   const workspace = (await (await request('/api/v1/workspace', owner, { name: 'Support workspace' })).json()).workspace
+  const policyPath = '/api/v1/admin/settings'
+  const disabled = { action: 'save', passwordSignup: false, automaticOidc: false, defaultWorkspace: workspace.id }
+  assert.equal((await request(policyPath, owner, disabled)).status, 404)
+  assert.equal((await request(policyPath, admin, { ...disabled, paymentKey: 'unexpected' })).status, 422)
+  assert.equal((await request(policyPath, admin, { ...disabled, defaultWorkspace: 'a'.repeat(36) })).status, 422)
+  assert.equal((await request(policyPath, admin, disabled)).status, 200)
+  assert.equal((await request('/register')).status, 403)
+  assert.equal((await request('/register', undefined, { name: 'Blocked', email: 'blocked@example.test', password: pass })).status, 403)
+  assert.equal((await request(policyPath, admin, { ...disabled, passwordSignup: true })).status, 200)
+  const enrolled = await verified('new-member@example.test')
+  assert.equal((await request('/api/v1/workspace/' + workspace.id, enrolled)).status, 200)
+  assert.equal((await request(policyPath, admin, { action: 'reset' })).status, 200)
+  const independent = await verified('outside@example.test')
+  assert.equal((await request('/api/v1/workspace/' + workspace.id, independent)).status, 404)
   const privateCanvas = (await (await request('/api/v1/canvas', owner, { title: 'Private support target' })).json()).canvas
   const otherCanvas = (await (await request('/api/v1/canvas', owner, { title: 'Outside support scope' })).json()).canvas
   const frame = async (canvas: { id: string, pages: { id: string }[] }, label: string) => {
@@ -86,6 +101,7 @@ test('verified instance admins enter a scoped, audited support view with no writ
   assert.equal((await request('/api/v1/canvas/' + privateCanvas.id, admin, { title: 'Blocked edit' })).status, 403)
   assert.equal((await request('/api/v1/native/challenges', admin, { scope: 'edit' })).status, 403)
   assert.equal((await request('/api/v1/admin', admin)).status, 403)
+  assert.equal((await request(policyPath, admin, disabled)).status, 403)
   assert.equal((await request('/api/v1/admin/support', admin, { action: 'exit' }, 'https://outside.example.test')).status, 403)
   assert.equal((await request('/api/v1/admin/support', admin, { action: 'exit' })).status, 200)
   assert.equal((await request('/api/v1/admin', admin)).status, 200)
@@ -97,5 +113,6 @@ test('verified instance admins enter a scoped, audited support view with no writ
   assert.equal(audit.filter(item => item.action === 'support_started').length, 2)
   assert.equal(audit.filter(item => item.action === 'support_ended').length, 1)
   assert.equal(audit.filter(item => item.action === 'workspace_member_added').length, 1)
+  assert.equal(audit.filter(item => item.action === 'instance_policy_changed').length, 3)
   assert.ok(audit.some(item => item.target === privateCanvas.id && item.detail === enter.reason))
 })

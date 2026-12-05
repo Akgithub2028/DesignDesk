@@ -123,6 +123,10 @@ Set `ADMIN_EMAILS` in the app environment to a comma-separated list of exact acc
 
 In the admin canvas list, enter a support reason and open the read-only view for the selected canvas. The browser session is restricted to that canvas's previews for up to 15 minutes. Use **Exit support view** to restore the administrator session. Session expiry and sign-out remove support access. Workspace membership and support actions have an operator audit record.
 
+Use **Instance settings** under `/admin` to change password signup, enable automatic OIDC sign-in, or select a default workspace by ID. Production password signup requires configured verification mail. A default workspace also requires verification mail. Verified new accounts can join the selected workspace with member access if its membership policy allows it. Restoring defaults returns to the deployment signup setting and clears the workspace and automatic redirect.
+
+An allowlisted, verified administrator must complete a sign-in through the configured OIDC issuer before automatic redirects can be enabled. If that prerequisite disappears, the app falls back to normal sign-in. Open `/signin?manual=1` to use the password form even while automatic redirects are enabled. Provider setup and secrets remain in the deployment environment.
+
 ## Optional private PNG and PDF renderer
 
 Enable rendering by adding `-f deploy/renderer.compose.yaml` to the existing Compose invocation. Set `DESIGNDESK_RENDER_SPOOL` in `deploy/production.env` to a dedicated absolute host directory writable by the container's `node` user (UID/GID 1000 inside each container). On a rootful Docker host, prepare it with owner 1000:1000 and mode 0700. For rootless Docker, use the mapped UID/GID. Keep this directory separate from app data, configuration and backups.

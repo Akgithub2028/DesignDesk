@@ -136,6 +136,7 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     imageTools: values.IMAGE_TOOLS_ENABLED === 'true',
     renderSpool,
     passwordSignup,
+    production,
     signupDomains: new Set((values.SIGNUP_DOMAINS ?? '').toLowerCase().split(',')
       .map(domain => domain.trim()).filter(Boolean)),
   }

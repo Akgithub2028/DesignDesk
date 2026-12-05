@@ -10,7 +10,8 @@ import { createApp } from '../src/server.js'
 
 test('only an explicitly linked verified OIDC identity can sign into an existing account', async t => {
   const issuer = 'https://identity.example.test'
-  const config = readConfig({ OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'designdesk', OIDC_CLIENT_SECRET: 'fixture-secret' })
+  const config = readConfig({ OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'designdesk', OIDC_CLIENT_SECRET: 'fixture-secret',
+    ADMIN_EMAILS: 'person@example.test' })
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'fixture', alg: 'RS256', use: 'sig' }
   const email = 'person@example.test'
@@ -112,6 +113,12 @@ test('only an explicitly linked verified OIDC identity can sign into an existing
   assert.equal(linked.headers.get('location'), '/account')
   assert.equal((await connect()).status, 422)
 
+  const settingsPath = '/api/v1/admin/settings'
+  const automatic = { action: 'save', automaticOidc: true, passwordSignup: true, defaultWorkspace: null }
+  const tooSoon = await post(settingsPath, automatic, cookie(linked, 'designdesk'))
+  assert.equal(tooSoon.status, 422)
+  assert.equal((await tooSoon.json()).error.code, 'OIDC_ADMIN_SIGNIN_REQUIRED')
+
   const deepLink = '/canvas/' + 'a'.repeat(36)
   const signIn = await start({ next: deepLink })
   const signedIn = await signIn()
@@ -120,6 +127,15 @@ test('only an explicitly linked verified OIDC identity can sign into an existing
   const active = await fetch(origin + '/api/v1/session', { headers: { cookie: cookie(signedIn, 'designdesk') } })
   assert.equal(active.status, 200)
   assert.equal((await active.json()).account.email, email)
+  assert.equal((await post(settingsPath, automatic, cookie(signedIn, 'designdesk'))).status, 200)
+  const auto = await fetch(origin + '/signin', { redirect: 'manual' })
+  assert.equal(auto.status, 303)
+  assert.equal(new URL(auto.headers.get('location')!).origin, issuer)
+  const manual = await fetch(origin + '/signin?manual=1', { redirect: 'manual' })
+  assert.equal(manual.status, 200)
+  assert.match(await manual.text(), /type="password"/)
+  config.adminEmails.clear()
+  assert.equal((await fetch(origin + '/signin', { redirect: 'manual' })).status, 200)
 })
 
 test('provider consent stays bound to the initiating account, browser session and provider', { timeout: 15_000 }, async t => {

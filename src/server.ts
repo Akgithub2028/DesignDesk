@@ -44,7 +44,8 @@ import type { Config } from './config.js'
 import { discoveryPreferences, readDiscovery, saveDiscoveryPreferences } from './discovery.js'
 import { createOperations } from './operations.js'
 import { createInstanceAdmin } from './instance-admin.js'
-import { instanceAdminPage, supportViewPage } from './ui.js'
+import { instanceAdminPage, instanceSettingsPage, supportViewPage } from './ui.js'
+import { createInstanceSettings } from './instance-settings.js'
 import { json, readBody, readBytes, RequestError, send } from './http.js'
 import { createNativeAuth } from './native-auth.js'
 import type { Frame } from './frames.js'
@@ -149,7 +150,8 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   const integrations = createIntegrations(database, config.integrations, () => config.origin, options.fetchIntegrationProvider, options.now)
   const profiles = createProfiles(database, config, options.now)
   const experience = createExperience(database)
-  const accounts = createAccounts(database, config, options.now)
+  const settings = createInstanceSettings(database, config)
+  const accounts = createAccounts(database, config, options.now, () => settings.current().passwordSignup, settings.enrollVerified)
   const mailer = createMailer(config.mail)
   const sendVerification = options.sendVerification ?? mailer
   const sendPasswordReset = options.sendPasswordReset ?? (mailer && ((email, url) => mailer(email, url, 'reset')))
@@ -535,6 +537,20 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       }
     }
 
+    if (path === '/admin/settings' || path === '/api/v1/admin/settings') {
+      const actor = admin.requireAdmin(account?.id)
+      if (method === 'GET') {
+        const policy = settings.current()
+        return api ? json(response, 200, policy) : html(response, instanceSettingsPage(account!.name, policy))
+      }
+      if (post) {
+        const fields = await readBody(request)
+        if (accounts.find(token)?.id !== actor) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        admin.requireAdmin(actor)
+        const policy = settings.change(fields, detail => admin.audit(actor, 'instance_policy_changed', 'instance', detail))
+        return api ? json(response, 200, policy) : redirect(response, '/admin/settings')
+      }
+    }
     if (path === '/admin' || path === '/api/v1/admin' ||
       path === '/admin/support' || path === '/api/v1/admin/support') {
       const actor = admin.requireAdmin(account?.id)
@@ -947,9 +963,23 @@ export function createApp(database: DatabaseSync, config: Config, options: {
 
     if (path === '/signin' || path === '/register') {
       const signup = path === '/register'
-      const options = { signup, canSignup: config.passwordSignup, canReset: Boolean(sendPasswordReset), canUseOidc: Boolean(identity), next: returnPath(url.searchParams.get('next')) }
-      if (signup && !config.passwordSignup) throw new RequestError(403, 'SIGNUP_DISABLED', 'Account creation is disabled.')
-      if (method === 'GET') return account ? redirect(response, options.next) : html(response, authPage(options))
+      const policy = settings.current()
+      const options = { signup, canSignup: policy.passwordSignup, canReset: Boolean(sendPasswordReset), canUseOidc: Boolean(identity), next: returnPath(url.searchParams.get('next')) }
+      if (signup && !policy.passwordSignup) throw new RequestError(403, 'SIGNUP_DISABLED', 'Account creation is disabled.')
+      if (method === 'GET') {
+        if (account) return redirect(response, options.next)
+        if (!signup && identity && policy.automaticOidc && url.searchParams.get('manual') !== '1') {
+          try {
+            const flow = await identity.start(options.next)
+            response.setHeader('set-cookie', proofCookie(oidcCookieName, flow.binding, 300))
+            return redirect(response, flow.location.href)
+          } catch (error) {
+            if (!(error instanceof RequestError)) throw error
+            return html(response, authPage({ ...options, error: error.message }))
+          }
+        }
+        return html(response, authPage(options))
+      }
       if (post) {
         const fields = await readBody(request)
         options.next = returnPath(fields.next)
