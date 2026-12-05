@@ -294,7 +294,7 @@ A repository sketch returned by `claim_design_task` includes `repositoryCard` wi
 
 ## Canvas image tools
 
-Enable `IMAGE_TOOLS_ENABLED` to offer the bundled icon catalog and opt-in image requests. Canvas owners and editors can use `GET /api/v1/canvas/:id/image-tools` to see supported connected models, saved descriptions and remaining request allowance. POST `search` with `query` to find an icon and `import` with its `icon` ID to save it to canvas media. The bundled catalog requires no external provider.
+Enable `IMAGE_TOOLS_ENABLED` to offer the bundled icon catalog and opt-in image requests. Canvas owners and editors can use `GET /api/v1/canvas/:id/image-tools` to see supported connected models, saved descriptions and remaining request allowance. POST `search` with `query` to find an icon and `import` with its `icon` ID to save it to canvas media. The bundled catalog requires no external provider. DesignDesk aborts an active provider request when the session, editor access or selected model connection is revoked and discards any returned result. Check provider usage if the request may already have been accepted.
 
 For `generate` or `describe`, send an explicit `connection`, `model`, `consent: true` and submission UUID `requestId`. Generation also requires `name`, `prompt` and `size`, with `1024x1024`, `1024x1536` and `1536x1024` supported. Descriptions take the UUID of a canvas PNG under 3 MiB as `asset`. The selected BYOK account covers provider usage. Generation requires OpenAI GPT Image 1 and descriptions require a supported vision model. Requests share a rolling limit of eight provider attempts per canvas in 24 hours. A completed submission returns the same result when retried with its original UUID.
 

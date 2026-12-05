@@ -130,13 +130,28 @@ export function createImageTools(database: DatabaseSync, canvases: ReturnType<ty
     active++
     const record = (state: Receipt['state'], output: string | null) => database.prepare(`UPDATE canvas_image_requests SET state = ?, output = ?
       WHERE canvas_id = ? AND requester_id = ? AND id = ? AND state = 'pending'`).run(state, output, canvas.id, access.account, id)
-    try {
-      const description = source ? await provider.describeImage(credential, Buffer.from(source.bytes), signal) : undefined
-      const bytes = source ? undefined : await provider.generateImage(credential, prompt, size, signal)
+    const revoked = new AbortController()
+    const requestSignal = AbortSignal.any([signal, revoked.signal])
+    const currentGrant = () => {
       const current = editor(access)
-      if (models.credential(access.account, choice).revision !== credential.revision || signal.aborted) {
+      if (models.credential(access.account, choice).revision !== credential.revision || requestSignal.aborted) {
         throw new RequestError(409, 'IMAGE_REQUEST_STALE', 'The provider connection or request changed. Start a new request.')
       }
+      return current
+    }
+    const monitor = setInterval(() => {
+      if (requestSignal.aborted) return
+      try {
+        currentGrant()
+      } catch (error) {
+        revoked.abort(error)
+      }
+    }, 300)
+    monitor.unref()
+    try {
+      const description = source ? await provider.describeImage(credential, Buffer.from(source.bytes), requestSignal) : undefined
+      const bytes = source ? undefined : await provider.generateImage(credential, prompt, size, requestSignal)
+      const current = currentGrant()
       return writeTransaction(database, () => {
         const saved = bytes ? saveMedia(database, current, { kind: 'image', name, type: 'image/png', bytes }) : getMedia(database, canvas.id, asset).id
         if (description) database.prepare(`INSERT INTO canvas_image_descriptions VALUES (?, ?)
@@ -147,8 +162,10 @@ export function createImageTools(database: DatabaseSync, canvases: ReturnType<ty
       })
     } catch (error) {
       record('retryable', null)
+      if (revoked.signal.reason instanceof RequestError) throw revoked.signal.reason
       throw error
     } finally {
+      clearInterval(monitor)
       active--
     }
   }

@@ -2713,6 +2713,7 @@ test('canvas image tools enforce consent, capabilities, replay and quotas and ke
   const database = openDatabase(':memory:')
   const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
   let describes = 0, generations = 0
+  let waitForRevocation = false, providerAborted = false
   let entered: (() => void) | undefined
   let release: Promise<void> | undefined
   const fetchModelProvider: typeof fetch = async (input, options) => {
@@ -2726,6 +2727,13 @@ test('canvas image tools enforce consent, capabilities, replay and quotas and ke
       generations++
       assert.deepEqual(body, { model: 'gpt-image-1', prompt: 'A soft background', size: '1024x1024',
         n: 1, quality: 'low', output_format: 'png' })
+      if (waitForRevocation) {
+        entered?.()
+        return new Promise<Response>((_resolve, reject) => options?.signal?.addEventListener('abort', () => {
+          providerAborted = true
+          reject(new Error('Revoked image request'))
+        }, { once: true }))
+      }
       return Response.json({ data: [{ b64_json: png.toString('base64') }] })
     }
     assert.equal(url.pathname, '/v1/chat/completions')
@@ -2822,6 +2830,22 @@ test('canvas image tools enforce consent, capabilities, replay and quotas and ke
     assert.deepEqual(metadata.structuredContent, { description: summary, untrusted: true })
     assert.equal((await tool('read_task_attachment', { task: claim.id, lease: randomUUID(), asset })).isError, true)
     assert.equal(generations, 1)
+
+    const separate = await request('/api/v1/canvas', owner, { title: 'Revoked image request' })
+    const { canvas: revokedCanvas } = await separate.json()
+    const revokedRoute = '/api/v1/canvas/' + revokedCanvas.id + '/image-tools'
+    const pending = { ...generate, requestId: randomUUID() }
+    const called = Promise.withResolvers<void>()
+    entered = called.resolve
+    waitForRevocation = true
+    const underway = request(revokedRoute, owner, pending)
+    await Promise.race([called.promise, delay(3000, undefined, { ref: false }).then(() => { throw new Error('No image provider request') })])
+    assert.equal((await request('/api/v1/model-accounts', owner, { action: 'disconnect', connection, revision: 0 })).status, 200)
+    assert.equal((await underway).status, 409)
+    assert.equal(providerAborted, true)
+    assert.deepEqual(await (await request(revokedRoute, owner, pending)).json(), { state: 'retryable', result: null })
+    assert.equal(database.prepare('SELECT count(*) AS count FROM canvas_media WHERE canvas_id = ?').get(revokedCanvas.id)?.count, 0)
+    assert.equal(generations, 2)
   } finally {
     t.after(() => database.close())
   }

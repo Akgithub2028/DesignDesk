@@ -68,6 +68,8 @@ Read-only connection probes from Cloud returned proxy `403` for OpenAI, Anthropi
 
 ## 5 December 2026 · M5 canvas image tools
 
+- **P2 AI-08 #51** cancels an in-flight provider image request when canvas edit access or the selected credential changes. The targeted HTTP fixture revokes a key during generation and verifies provider transport cancellation, a replayable failed receipt and no new media. Lint, type checking and compilation passed.
+
 - **AI-08 #51** adds a bundled icon catalog, explicitly authorized BYOK generation and PNG descriptions. The canvas limits requests and records recoverable outcomes. Scoped task leases expose descriptions only for attached images.
 - **Verification** the HTTP and MCP fixture exercised icon import, disabled mode, provider consent, text and image capabilities, submission replay, the rolling quota and lease denial. A SQLite upgrade from the Linear revision preserved a delegation and its sent activity and then installed the image schema. Live generation and vision requests require approved provider credentials and outbound access.
 
