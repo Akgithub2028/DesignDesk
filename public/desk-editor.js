@@ -194,7 +194,7 @@ export async function openEditor(root, account, id) {
         element = document.createElement('article')
         element.className = 'world-frame'
         element.dataset.frame = frame.id
-        element.innerHTML = '<button class="frame-label" type="button" data-action="select-frame"></button><iframe tabindex="-1" sandbox loading="lazy"></iframe>'
+        element.innerHTML = '<button class="frame-label" type="button" data-action="select-frame"></button><iframe tabindex="-1" sandbox loading="lazy"></iframe><span class="resize-handle" aria-hidden="true" hidden></span>'
         world.append(element)
       }
       old.delete(frame.id)
@@ -211,6 +211,7 @@ export async function openEditor(root, account, id) {
       element.style.transform = `rotate(${frame.rotation}deg)`
       element.style.backgroundColor = frame.fill
       element.classList.toggle('selected', frame.id === selected)
+      element.querySelector('.resize-handle').hidden = frame.id !== selected || !editable() || Boolean(frame.locked) || frame.rotation !== 0
     }
     for (const element of old.values()) element.remove()
     for (const layer of layers) {
@@ -597,6 +598,13 @@ export async function openEditor(root, account, id) {
     }
   }
 
+  function resizeFrame(frame, dx, dy) {
+    return {
+      width: Math.max(1, Math.min(4096, frame.width + dx)),
+      height: Math.max(1, Math.min(4096, frame.height + dy)),
+    }
+  }
+
   viewport.addEventListener('pointerdown', event => {
     if (event.target.closest('[data-thread]') || event.button > 1) return
     const node = event.target.closest('[data-frame]')
@@ -612,7 +620,7 @@ export async function openEditor(root, account, id) {
     }
     viewport.setPointerCapture(event.pointerId)
     drag = {
-      tool: event.button === 1 ? 'hand' : activeTool,
+      tool: event.button === 1 ? 'hand' : event.target.closest('.resize-handle') ? 'resize' : activeTool,
       start: point, clientX: event.clientX, clientY: event.clientY,
       left: viewport.scrollLeft, top: viewport.scrollTop, frame, node,
     }
@@ -624,6 +632,10 @@ export async function openEditor(root, account, id) {
     if (drag.tool === 'hand') {
       viewport.scrollLeft = drag.left - event.clientX + drag.clientX
       viewport.scrollTop = drag.top - event.clientY + drag.clientY
+    } else if (drag.tool === 'resize') {
+      const size = resizeFrame(drag.frame, lastPointer.x - drag.start.x, lastPointer.y - drag.start.y)
+      drag.node.style.width = size.width + 'px'
+      drag.node.style.height = size.height + 'px'
     } else if (drag.tool === 'select' && drag.frame) {
       drag.node.style.left = stageOrigin + drag.frame.x + lastPointer.x - drag.start.x + 'px'
       drag.node.style.top = stageOrigin + drag.frame.y + lastPointer.y - drag.start.y + 'px'
@@ -645,6 +657,11 @@ export async function openEditor(root, account, id) {
     const dx = end.x - start.x
     const dy = end.y - start.y
     if (tool === 'hand') return
+    if (tool === 'resize') {
+      if (dx || dy) void run(frameWrite('edit', resizeFrame(frame, dx, dy), frame).catch(error => { renderWorld(); throw error }))
+      else renderWorld()
+      return
+    }
     if (tool === 'select') {
       if (frame && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
         const move = clampPosition({ x: frame.x + dx, y: frame.y + dy })

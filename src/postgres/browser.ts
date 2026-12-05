@@ -5,11 +5,14 @@ import type { Frame } from '../frames.js'
 import { send } from '../http.js'
 
 const publicAssets = new URL('../../../public/', import.meta.url)
-const files = new Map<string, { type: string, body: string }>(
-  ['desk.css', 'desk.js', 'desk-ui.js', 'desk-editor.js'].map(file => ['/assets/' + file, {
-    type: file.endsWith('.css') ? 'text/css' : 'text/javascript',
-    body: readFileSync(new URL(file, publicAssets), 'utf8'),
-  }]),
+const fileTypes = new Map([['css', 'text/css'], ['js', 'text/javascript'], ['woff2', 'font/woff2'], ['txt', 'text/plain']])
+const files = new Map(
+  ['desk.css', 'home.css', 'preview.css', 'desk.js', 'desk-ui.js', 'desk-editor.js',
+    'fonts/hanken-grotesk-latin.woff2', 'fonts/inter-latin.woff2', 'fonts/Hanken-Grotesk-OFL.txt', 'fonts/Inter-OFL.txt']
+    .map(file => ['/assets/' + file, {
+      type: fileTypes.get(file.split('.').at(-1)!)!,
+      body: readFileSync(new URL(file, publicAssets)),
+    }]),
 )
 
 export function browserAsset(response: ServerResponse, path: string) {

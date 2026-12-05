@@ -80,11 +80,15 @@ export function authPage(options: {
       ${!signup && canReset ? '<a class="switch" href="/forgot-password">Forgot password?</a>' : ''}
 `
   if (options.workspaceStyle) {
+    const shared = next.startsWith('/share/')
     return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${heading} · DesignDesk</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/desk.css"></head>
-<body class="desk auth-screen"><div class="auth-background" aria-hidden="true"><div class="sample-art"></div></div>
-<main id="main" class="dialog auth-sheet"><a href="/" class="auth-close" aria-label="Close">×</a>
+<body class="desk auth-screen${shared ? ' auth-shared' : ''}">
+${shared ? '<div class="auth-background" aria-hidden="true"><div class="sample-art"></div></div>' : ''}
+<main id="main" class="dialog auth-sheet">
+${shared ? `<a href="${escape(next)}" class="auth-close" aria-label="Close">×</a>`
+  : '<a class="auth-identity" href="/"><span class="desk-mark" aria-hidden="true">D</span>DesignDesk</a>'}
 <h1>${signup ? "Create your account." : "Welcome back."}</h1>${form}</main></body></html>`
   }
   return html(heading, `<div class="auth-layout">
@@ -519,7 +523,7 @@ export function browserSharedCanvas(canvas: Canvas & { pages: Page[] }, path: st
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>${escape(canvas.title)} · DesignDesk</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/desk.css"><link rel="stylesheet" href="/assets/home.css">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/desk.css"><link rel="stylesheet" href="/assets/preview.css">
 <script type="module" src="/assets/desk.js"></script></head>
 <body class="desk demo shared-demo" data-shared-events="${escape(path)}/events">
 <header class="demo-header">

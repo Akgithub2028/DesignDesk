@@ -12,7 +12,7 @@ npm run build
 npm start
 ```
 
-The server applies migrations before listening. Check `/health/ready` on port 3000. Open `/` for the public canvas preview or sign in to use `/app`. Local defaults bind to loopback. Registration is closed until you set `INVITE_SIGNUP_ENABLED=true`. Then `npm run postgres -- invite recipient@example.test` issues a one-time code. Use `npm run dev` to restart on changes to the built server.
+The server applies migrations before listening. Check `/health/ready` on port 3000. Open `/` for the product landing page, `/preview` for a sample canvas, or sign in to use `/app`. Local defaults bind to loopback. Registration is closed until you set `INVITE_SIGNUP_ENABLED=true`. Then `npm run postgres -- invite recipient@example.test` issues a one-time code. Use `npm run dev` to restart on changes to the built server.
 
 ```sh
 npm run lint

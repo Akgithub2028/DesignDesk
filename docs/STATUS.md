@@ -1,5 +1,10 @@
 # Development status
 
+## 5 December 2026 · Public landing and canvas entry
+
+- **M7 #8 / MVP-07 · APP-01, ACC-01, CAN-03, CAN-04** The public landing, sample viewer, hosted sign-in, and authenticated workspace use separate entry points. The editor supports direct dragging to resize an unrotated selected frame using the existing revision-checked save API.
+- **Verification** Local Chromium checked the landing at 320, 390, 768, and 1440 pixels, then exercised the sample viewer, invite signup, frame resizing, approval, review, guest previews, and HTML export. Build, lint, type check, and the PostgreSQL integration suite cover the same-origin routes. Hosted prototype and agent workflows remain open.
+
 ## 5 December 2026 · Same-origin browser workspace
 
 - **M7 #8 / MVP-07 · ACC-01, APP-01, CAN-01 through CAN-04, CAN-09, COL-01, COL-03, COL-05** [PR #163](https://github.com/Akgithub2028/DesignDesk/pull/163) adds the responsive dashboard, editor, and shared-canvas viewer to normal PostgreSQL startup. Frame previews and HTML downloads are rendered as sandboxed documents. Guest preview access follows link revocation.
