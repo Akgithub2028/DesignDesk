@@ -22,6 +22,7 @@ The DesignDesk owner reviewed the private source and asset provenance and approv
 | oauth4webapi | 3.8.9 | MIT |
 | openid-client | 6.9.1 | MIT |
 | parse5 | 8.1.1 | MIT |
+| postgres | 4.2.0 | Unlicense |
 
 The app build checks the pruned production install against [the reviewed inventory](deploy/runtime-license-review.json). It checks package versions, licenses, original notice bytes and the absence of locked development packages. The original notice texts are collected into `/app/THIRD_PARTY_NOTICES.txt` in the final image, alongside `LICENSE` and `NOTICE`. Update the inventory only after reviewing any changed dependency or upstream notice.
 
@@ -29,7 +30,7 @@ The app build checks the pruned production install against [the reviewed invento
 
 | Artifact | License boundary and verification |
 | --- | --- |
-| Production app image | Includes the first-party license and notice, the six npm notice texts, and Node.js and its bundled component terms in `/usr/local/LICENSE`. The app retains its dependency license files. Docker CI checks the notice files and application readiness. |
+| Production app image | Includes the first-party license and notice, the reviewed npm notice texts, and Node.js and its bundled component terms in `/usr/local/LICENSE`. The app retains its dependency license files. Docker CI checks the notice files and application readiness. |
 | Optional renderer image | Includes the first-party license and notice for the worker, Node.js terms, and Debian copyright files for Chromium, Poppler and the packages from the base image. The worker calls Poppler executables through files in an isolated container. The app uses no Poppler bindings. |
 | Caddy | The Compose package uses the digest-pinned upstream Caddy image. Caddy is Apache-2.0. Its upstream distribution carries its own licensing record. |
 | Linux desktop ZIP | The signed archive contains the first-party Python launcher, compiled CLI, and project license and notice. The host supplies Node.js, Python, Tk and OpenSSL. The installer verifies the archive signature and still accepts the earlier signed format. |

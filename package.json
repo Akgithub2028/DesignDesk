@@ -16,6 +16,8 @@
     "dev": "node --watch --env-file-if-exists=.env dist/src/index.js",
     "test:browser": "npm run build && node --test dist/test/browser.test.js",
     "storage": "node dist/src/storage-cli.js",
+    "postgres": "node --env-file-if-exists=.env dist/src/postgres-cli.js",
+    "test:postgres": "npm run build && node --test dist/test/postgres.test.js",
     "cli": "node dist/src/cli.js"
   },
   "devDependencies": {
@@ -29,6 +31,7 @@
   "dependencies": {
     "nodemailer": "10.6.3",
     "openid-client": "6.9.1",
-    "parse5": "8.1.1"
+    "parse5": "8.1.1",
+    "postgres": "4.2.0"
   }
 }

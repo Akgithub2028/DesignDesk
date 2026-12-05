@@ -24,7 +24,7 @@ npm run test:browser
 
 With a compatible system Chromium, set `CHROMIUM_PATH` for the browser check.
 
-The [deployment guide](DEPLOYMENT.md) covers the single-host HTTPS package and the checks required for the free production pilot. Hosted design tasks can use an explicitly selected bring-your-own-key provider account when configured. Manual editing and local workers are available independently.
+The [MVP launch tracker](docs/MVP_LAUNCH_TRACKER.md) tracks the hosted Render, Neon and Vercel cutover. The [deployment guide](DEPLOYMENT.md) also covers the existing single-host HTTPS package. Hosted design tasks can use an explicitly selected bring-your-own-key provider account when configured. Manual editing and local workers are available independently.
 
 See [client integrations](integrations/README.md) to install browser tab capture or connect an MCP client over HTTP or stdio.
 

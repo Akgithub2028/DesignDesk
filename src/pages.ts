@@ -52,13 +52,13 @@ export function copyPages(database: DatabaseSync, from: string, to: string, visi
   }
 }
 
-function pageTitle(value: unknown) {
+export function pageTitle(value: unknown) {
   const name = typeof value === 'string' ? value.trim() : ''
   if (!name || name.length > 120) throw new RequestError(422, 'INVALID_PAGE_NAME', 'Enter a page name of 1–120 characters.')
   return name
 }
 
-function pageBackground(value: unknown) {
+export function pageBackground(value: unknown) {
   if (value === '' || value === null) return null
   if (typeof value !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value)) {
     throw new RequestError(422, 'INVALID_PAGE_BACKGROUND', 'Enter a six-digit hex color, such as #F4F1EA.')

@@ -1,0 +1,194 @@
+import { randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Sql } from 'postgres'
+import { nestedCanvasTargets } from '../auth-return-path.js'
+import { mediaExtension, mediaUploadLimit } from '../frame-media.js'
+import { json, readBody, readBytes, RequestError } from '../http.js'
+import { createPostgresAuthHttp } from './auth-http.js'
+import { createCanvasLifecycle } from './canvas-lifecycle.js'
+import { createPostgresCanvases } from './canvases.js'
+import { createPostgresFrames } from './frames.js'
+import { createPostgresMedia } from './media.js'
+import { createPostgresPages } from './pages.js'
+import { editorId } from './editor-ids.js'
+import { createPostgresWorkspaces } from './workspaces.js'
+
+const identifier = editorId.source.slice(1, -1)
+const lifecycleRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/(duplicate|delete|move)$')
+const mediaRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/media(?:/(tickets|' + identifier + '))?$')
+const membershipRoute = new RegExp('^/api/v1/workspace/(' + identifier + ')/(members|policy|delete)$')
+const editorRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')'
+  + '/(pages|frames)(?:/(' + editorId.source.slice(1, -1) + ')(/history)?)?$')
+
+const designRoute = /^\/api\/v1\/(workspace|canvas)(?:\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}))?$/
+
+export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = false) {
+  const auth = createPostgresAuthHttp(pool, origin, inviteSignupEnabled)
+  const workspaces = createPostgresWorkspaces(pool)
+  const lifecycle = createCanvasLifecycle(pool)
+  const canvases = createPostgresCanvases(pool)
+  const media = createPostgresMedia(pool)
+  const pages = createPostgresPages(pool)
+  const frames = createPostgresFrames(pool)
+
+  async function handle(request: IncomingMessage, response: ServerResponse) {
+    const url = new URL(request.url ?? '/', origin)
+    if (await auth.handle(request, response, url, request.socket.remoteAddress ?? 'unknown')) return
+    const design = designRoute.exec(url.pathname)
+    const editor = editorRoute.exec(url.pathname)
+    const canvasLifecycle = lifecycleRoute.exec(url.pathname)
+    const asset = mediaRoute.exec(url.pathname)
+    const membership = membershipRoute.exec(url.pathname)
+    const session = url.pathname === '/api/v1/session'
+    if (!session && !design && !editor && !asset && !membership && !canvasLifecycle) throw new RequestError(404, 'NOT_FOUND', 'This page is unavailable.')
+    const method = request.method
+    if (method !== 'GET' && (method !== 'POST' || session)) {
+      response.setHeader('allow', session ? 'GET' : 'GET, POST')
+      throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Use a supported request method.')
+    }
+    if (method === 'POST' && request.headers.origin !== origin.origin) {
+      throw new RequestError(403, 'ORIGIN_DENIED', 'Submit this change from DesignDesk.')
+    }
+    const account = await auth.current(request)
+    if (!account) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+    if (session) return json(response, 200, { account })
+    if (canvasLifecycle) {
+      if (method !== 'POST') {
+        response.setHeader('allow', 'POST')
+        throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Use POST for this canvas action.')
+      }
+      const [, id, operation] = canvasLifecycle
+      const fields = await readBody(request)
+      if (operation === 'delete') return json(response, 200, await lifecycle.remove(account.id, id!, fields.confirm))
+      if (operation === 'move') return json(response, 200, { canvas: await lifecycle.move(account.id, id!, fields.workspaceId) })
+      const copy = await lifecycle.copy(account.id, id!)
+      response.setHeader('location', '/api/v1/canvas/' + copy.id)
+      return json(response, 201, { canvas: copy })
+    }
+    if (membership) {
+      const id = membership[1]!
+      if (membership[2] === 'members') {
+        const result = method === 'GET' ? await workspaces.roster(account.id, id)
+          : await workspaces.changeMembers(account.id, id, await readBody(request))
+        return json(response, 200, result)
+      }
+      if (method === 'POST') {
+        const fields = await readBody(request)
+        if (membership[2] === 'delete') return json(response, 200, await workspaces.remove(account.id, id, fields.confirm))
+        return json(response, 200, { workspace: await workspaces.setPolicy(account.id, id, fields) })
+      }
+      response.setHeader('allow', 'POST')
+      throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Use a supported workspace operation.')
+    }
+    if (asset) {
+      const canvas = asset[1]!
+      const resource = asset[2]
+      if (method === 'GET' && !resource) return json(response, 200, await media.read(account.id, canvas))
+      if (method === 'GET' && resource && resource !== 'tickets') {
+        const file = await media.download(account.id, canvas, resource)
+        response.writeHead(200, {
+          'cache-control': 'private, no-store',
+          'content-type': file.mime,
+          'content-length': file.bytes.length,
+          'content-disposition': `attachment; filename="${file.id}.${mediaExtension[file.mime]}"`,
+          'content-security-policy': "sandbox; default-src 'none'",
+          'x-content-type-options': 'nosniff',
+          'cross-origin-resource-policy': 'same-origin',
+        })
+        response.end(file.bytes)
+        return
+      }
+      if (method === 'POST' && resource === 'tickets') {
+        return json(response, 201, await media.issueTicket(account.id, canvas, await readBody(request)))
+      }
+      if (method === 'POST' && !resource) {
+        const type = request.headers['content-type'] ?? ''
+        if (type.startsWith('multipart/form-data;')) {
+          const design = await canvases.get(account.id, canvas)
+          if (design.role !== 'edit' && design.role !== 'owner') {
+            throw new RequestError(403, 'CANVAS_EDIT_REQUIRED', 'Your canvas role cannot manage media.')
+          }
+          const bytes = await readBytes(request, mediaUploadLimit + 32 * 1024)
+          let form: FormData
+          try {
+            form = await new Response(new Uint8Array(bytes), { headers: { 'content-type': type } }).formData()
+          } catch {
+            throw new RequestError(400, 'INVALID_UPLOAD', 'Choose a media file.')
+          }
+          if ((await auth.current(request))?.id !== account.id) {
+            throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+          }
+          return json(response, 201, await media.upload(account.id, canvas, form))
+        }
+        const fields = await readBody(request)
+        if (fields.operation === 'remove') return json(response, 200, await media.remove(account.id, canvas, fields.id))
+        if (fields.operation === 'apply') return json(response, 200, await frames.write(account.id, canvas, { ...fields, action: 'media' }))
+      }
+      throw new RequestError(422, 'INVALID_CANVAS_MEDIA', 'Choose a media action.')
+    }
+    if (editor) {
+      const [, canvas, resource, frame, history] = editor
+      const active = url.searchParams.get('page')
+      if (resource === 'pages' && !frame) {
+        const result = method === 'GET' ? await pages.read(account.id, canvas!, active)
+          : await pages.write(account.id, canvas!, await readBody(request, 160 * 1024))
+        return json(response, 200, result)
+      }
+      if (resource === 'frames' && method === 'GET') {
+        return json(response, 200, await frames.read(account.id, canvas!, frame, active, Boolean(history), url.searchParams.get('revision')))
+      }
+      if (resource === 'frames' && !frame) {
+        const fields = await readBody(request, 160 * 1024)
+        return json(response, fields.action === 'create' ? 201 : 200, await frames.write(account.id, canvas!, fields))
+      }
+      throw new RequestError(404, 'NOT_FOUND', 'This page is unavailable.')
+    }
+    const resource = design?.[1]
+    const id = design?.[2]
+    const query = (url.searchParams.get('q') ?? '').trim()
+
+    if (resource === 'workspace') {
+      if (method === 'GET') {
+        if (!id) return json(response, 200, { workspaces: await workspaces.list(account.id) })
+        const workspace = await workspaces.get(account.id, id)
+        return json(response, 200, { workspace, canvases: await canvases.list(account.id, query, id) })
+      }
+      if (id) {
+        response.setHeader('allow', 'GET')
+        throw new RequestError(405, 'METHOD_NOT_ALLOWED', 'Use a supported workspace operation.')
+      }
+      const fields = await readBody(request)
+      const workspace = await workspaces.create(account.id, fields.name)
+      response.setHeader('location', '/api/v1/workspace/' + workspace.id)
+      return json(response, 201, { workspace })
+    }
+
+    if (method === 'GET') {
+      if (id) {
+        if (nestedCanvasTargets.some(target => url.searchParams.has(target))) {
+          return json(response, 200, await frames.focus(account.id, id, url.searchParams))
+        }
+        return json(response, 200, { canvas: await canvases.get(account.id, id) })
+      }
+      return json(response, 200, { canvases: await canvases.list(account.id, query) })
+    }
+    const fields = await readBody(request)
+    if (id) return json(response, 200, { canvas: await canvases.rename(account.id, id, fields.title) })
+    const canvas = await canvases.create(account.id, fields.title, fields.workspaceId)
+    response.setHeader('location', '/api/v1/canvas/' + canvas.id)
+    return json(response, 201, { canvas })
+  }
+
+  return createServer((request, response) => {
+    void handle(request, response).catch(error => {
+      if (error instanceof RequestError) {
+        json(response, error.status, { error: error.code, message: error.message })
+      } else {
+        const requestId = randomUUID()
+        console.error(JSON.stringify({ event: 'postgres_request_failed', requestId }))
+        json(response, 500, { error: 'INTERNAL_ERROR', requestId })
+      }
+    })
+  })
+}

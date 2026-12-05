@@ -1,10 +1,11 @@
-import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Config } from './config.js'
 import { RequestError } from './http.js'
 import { applyVerifiedWorkspaceInvites } from './workspaces.js'
+import { createPasswordChecks, credentials, digest } from './passwords.js'
+import { createSessionCookies, sessionLifetimeMs } from './session-cookies.js'
 
-const sessionAge = 7 * 24 * 60 * 60
 type Account = { id: string, email: string, name: string }
 type Credentials = Account & { salt: string, password_hash: string }
 const verificationLifetime = 30 * 60_000
@@ -12,69 +13,11 @@ const resetLifetime = 30 * 60_000
 const resendDelay = 60_000
 const mailbox = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i
 
-function derive(password: string, salt: string) {
-  return new Promise<Buffer>((resolve, reject) => {
-    scrypt(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }, (error, key) => {
-      if (error) reject(error)
-      else resolve(key)
-    })
-  })
-}
-
-function digest(token: string) {
-  return createHash('sha256').update(token).digest('hex')
-}
-
-function credentials(fields: Record<string, unknown>) {
-  const email = typeof fields.email === 'string' ? fields.email.trim().toLowerCase() : ''
-  const password = typeof fields.password === 'string' ? fields.password : ''
-  if (email.length > 254 || !/^[^\s@]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)) {
-    throw new RequestError(422, 'INVALID_EMAIL', 'Enter a valid email address.')
-  }
-  if (!password || Buffer.byteLength(password) > 256) {
-    throw new RequestError(422, 'INVALID_PASSWORD', 'Enter a password of at most 256 bytes.')
-  }
-  return { email, password }
-}
-
 export function createAccounts(database: DatabaseSync, config: Config, now = Date.now,
   signupEnabled = () => config.passwordSignup, enrollVerified?: (actor: string) => void) {
-  let activeChecks = 0
-  const attempts = new Map<string, number>()
-  let windowEndsAt = 0
+  const { boundedDerive, countAttempt, passwordMatches } = createPasswordChecks()
 
-  function countAttempt(address: string) {
-    if (Date.now() >= windowEndsAt) {
-      attempts.clear()
-      windowEndsAt = Date.now() + 60_000
-    }
-    const used = attempts.get(address) ?? 0
-    if (activeChecks >= 4 || used >= 20 || (!used && attempts.size >= 4096)) {
-      throw new RequestError(429, 'AUTH_BUSY', 'Too many attempts. Try again in a minute.')
-    }
-    attempts.set(address, used + 1)
-  }
-
-  async function boundedDerive(password: string, salt: string, address: string) {
-    countAttempt(address)
-    activeChecks++
-    try {
-      return await derive(password, salt)
-    } finally {
-      activeChecks--
-    }
-  }
-
-  const cookieName = config.origin.protocol === 'https:' ? '__Host-designdesk' : 'designdesk'
-  function sessionCookie(token: string, maxAge: number) {
-    const secure = config.origin.protocol === 'https:' ? '; Secure' : ''
-    return `${cookieName}=${token}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`
-  }
-
-  async function passwordMatches(stored: Credentials | undefined, password: string, address: string) {
-    const key = await boundedDerive(password, stored?.salt ?? 'missing-account', address)
-    return timingSafeEqual(key, stored ? Buffer.from(stored.password_hash, 'hex') : Buffer.alloc(64))
-  }
+  const cookies = createSessionCookies(config.origin)
 
   function expiredVerification() {
     return new RequestError(422, 'VERIFICATION_EXPIRED', 'This verification link is expired or has already been used.')
@@ -247,11 +190,7 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
       }
     },
 
-    token(cookie: string | undefined) {
-      const value = cookie?.split(';').map(part => part.trim())
-        .find(part => part.startsWith(`${cookieName}=`))?.slice(cookieName.length + 1)
-      return value && /^[a-f0-9]{64}$/.test(value) ? value : undefined
-    },
+    token: cookies.token,
 
     find(token: string | undefined) {
       if (!token) return undefined
@@ -270,18 +209,18 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
       try {
         database.prepare('DELETE FROM sessions WHERE expires_at <= ? OR token_digest = ?')
           .run(now, previousToken ? digest(previousToken) : '')
-        database.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(digest(token), accountId, now + sessionAge * 1000)
+        database.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(digest(token), accountId, now + sessionLifetimeMs)
         database.exec('COMMIT')
       } catch (error) {
         database.exec('ROLLBACK')
         throw error
       }
-      return sessionCookie(token, sessionAge)
+      return cookies.begin(token)
     },
 
     end(token: string | undefined) {
       if (token) database.prepare('DELETE FROM sessions WHERE token_digest = ?').run(digest(token))
-      return sessionCookie('', 0)
+      return cookies.end()
     },
   }
 }

@@ -1,5 +1,27 @@
 # Development status
 
+## 5 December 2026 · MVP-03 editor persistence ready for review
+
+- **M7 #8 / MVP-03** completes the PostgreSQL persistence slice for WSP-01 #15, WSP-02 #16, CAN-01 through CAN-09, and IO-01 #46. The PostgreSQL HTTP fixture verifies workspace invite matching and role revocation, concurrent page conflicts, stale frame rejection, guide snapping and undo, layer enclosure reversal, page archive and frame transfer reversal, historical frame reads and restore, and independent canvas and asset copies. It also verifies that a matching upload ticket succeeds only once and that private downloads remain scoped.
+- **Review** [PR #161](https://github.com/Akgithub2028/DesignDesk/pull/161) includes the staged migrations. The hosted process remains gated until the PostgreSQL runtime cutover. Continue with MVP-04 for sharing, receipt replay, live collaboration, and revocation through that transport. Public hosted acceptance remains under MVP-07.
+
+## 5 December 2026 · PostgreSQL editor saves
+
+- **M7 #8 / MVP-03** adds PostgreSQL page and frame CRUD, layer edits, frame transfer, and durable frame history and restore. The PostgreSQL 18 HTTP fixture passes concurrent page revision rejection, stale frame denial, saved revision restore, reopen from a second backend, and cross-account denial. The same suite now verifies case-insensitive workspace invitations, signup matching and access revocation, and ticket-bound PNG uploads, failed validation rollback, single-use races, private download and attached asset retention. Remaining editor acceptance is in progress.
+
+## 5 December 2026 · PostgreSQL cutover handoff
+
+- **M7 #8 / MVP-01** is in review in [PR #161](https://github.com/Akgithub2028/DesignDesk/pull/161). The PostgreSQL fixture, 50 existing Node tests, 19 existing Chromium tests, both npm audits and the production Docker dependency-notice build passed locally.
+- **MVP-02 / ACC-01 #11** implements PostgreSQL invitation, account and session storage. The integration fixture verifies email binding, single redemption under concurrency, rollback when session creation fails, durable sign-in, logout and expiry. A loopback HTTP fixture covers closed signup, invite-only signup, cross-origin denial, secure cookie headers, rotation and logout. The handler is wired into the PostgreSQL HTTP app exercised by the test. Production startup remains gated. The [cutover tracker](MVP_LAUNCH_TRACKER.md#postgresql-cutover-tasks) queues canvas data, collaboration, export, and runtime replacement. [Agent instructions](../AGENTS.md#resume-the-hosted-mvp) record how to pick up the next task.
+- **MVP-03 / CAN-01 #18** verifies workspace creation, private canvas creation and a title save through the PostgreSQL HTTP app. A second backend instance reopened the canvas and its first page. The test verifies account isolation and workspace access before and after membership revocation. Next, port revision-checked page and frame edits, asset persistence and membership changes.
+- **Hosted gate** the Render runtime will require Neon PostgreSQL. Vercel will serve the frontend and later the landing page. The existing app still requires SQLite until its routes have migrated. No hosted signup or production cutover has been verified.
+
+## 5 December 2026 · Hosted MVP storage foundation
+
+- **M7 #8 / OPS-01 #10** starts the move to Neon PostgreSQL for the hosted MVP. The new command checks connectivity with verified TLS, and the first migration owns a checksummed schema for the identity, workspace and canvas foundations. The current HTTP app refuses Render or `DATABASE_URL` startup while it still uses SQLite.
+- **Verified locally** the PostgreSQL 18 fixture covered concurrent migrations, rejected a changed migration checksum and a cross-canvas frame reference, rolled back conflicting DDL, and reopened a saved frame from a new connection. The connection probe succeeded.
+- **Next** port the HTTP storage paths and the no-mail pilot enrollment flow, then verify the Vercel frontend and Render backend through hosted sign-in, save/reopen, live collaboration and PNG and PDF export. The [hosted MVP tracker](MVP_LAUNCH_TRACKER.md) records the release gates. M5 #6, #71 and #72 remain open.
+
 ## 5 December 2026 · M6 release gate
 
 - **M6 #7** reconciles the closed feature issues for OPS-03 #74, ADM-01 #73 and ADM-02 #75. The owner reviewed first-party provenance and approved Apache-2.0. The project license and notice are bundled with the app, renderer, desktop and Android artifacts. The app builds an npm notice file from the six reviewed runtime packages and rejects changed notice text.

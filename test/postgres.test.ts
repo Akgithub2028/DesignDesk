@@ -1,0 +1,365 @@
+import { readFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import type { AddressInfo } from 'node:net'
+import { test } from 'node:test'
+import { readConfig } from '../src/config.js'
+import { createPostgresAccounts } from '../src/postgres/accounts.js'
+import { createPostgresApp } from '../src/postgres/app.js'
+import { createPostgresPool, postgresConfig } from '../src/postgres/connection.js'
+import { migratePostgres } from '../src/postgres/migrations.js'
+
+test('hosted connections retain verified TLS and cannot fall back to SQLite', () => {
+  const url = 'postgresql://pilot:fixture-password@db.example.test/design?sslmode=require&channel_binding=require'
+  assert.equal(postgresConfig(url).ssl, 'verify-full')
+  assert.equal(postgresConfig(url).channel_binding, 'require')
+  assert.throws(() => postgresConfig(url.replace('require&channel_binding=require', 'disable')), /verified TLS/)
+  assert.throws(() => postgresConfig(url + '&sslmode=disable'), /verified TLS/)
+  assert.throws(() => readConfig({ DATABASE_URL: url }), /still requires persistent SQLite/)
+  assert.throws(() => readConfig({ RENDER: 'true' }), /still requires persistent SQLite/)
+})
+
+function fixture() {
+  const url = process.env.DESIGNDESK_TEST_POSTGRES_URL
+  const target = postgresConfig(url)
+  assert.ok(typeof target.host === 'string' && ['127.0.0.1', '::1', 'localhost'].includes(target.host) && target.database === 'designdesk_test',
+    'Use a disposable loopback PostgreSQL database named designdesk_test.')
+  return { url, pool: createPostgresPool(url) }
+}
+
+test('native PostgreSQL migrations are atomic, maintain tenant relationships and preserve data', async t => {
+  const { url, pool } = fixture()
+  t.after(() => pool.end())
+  const schemas = await pool.unsafe("SELECT 1 FROM pg_namespace WHERE nspname = 'designdesk'")
+  assert.equal(schemas.length, 0, 'Start with a fresh test database.')
+
+  // A conflict during DDL rolls back both new application tables and the history table.
+  await pool.unsafe('CREATE SCHEMA designdesk; CREATE TABLE designdesk.canvases (placeholder integer)')
+  await assert.rejects(migratePostgres(pool), { code: '42P07' })
+  const undone = await pool.unsafe(
+    "SELECT to_regclass('designdesk.accounts') AS accounts, to_regclass('designdesk.schema_migrations') AS history",
+  )
+  assert.deepEqual([...undone], [{ accounts: null, history: null }])
+  await pool.unsafe('DROP TABLE designdesk.canvases')
+
+  const attempts = await Promise.all([migratePostgres(pool), migratePostgres(pool)])
+  assert.deepEqual(attempts.map(item => item.applied).sort(), [0, 5])
+
+  const owner = randomUUID()
+  const canvas = randomUUID()
+  const otherCanvas = randomUUID()
+  const page = randomUUID()
+  await pool.unsafe(
+    'INSERT INTO designdesk.accounts (id,email,name,salt,password_hash,created_at) VALUES ($1,$2,$3,$4,$5,$6)',
+    [owner, 'pilot@example.test', 'Pilot', 'fixture-salt', 'fixture-hash', Date.now()],
+  )
+  await pool.unsafe('INSERT INTO designdesk.canvases (id,owner_id,title,updated_at) VALUES ($1,$2,$3,$4), ($5,$2,$6,$4)',
+    [canvas, owner, 'Saved Design', Date.now(), otherCanvas, 'Other Design'])
+  await pool.unsafe('INSERT INTO designdesk.pages (id,canvas_id,title,position) VALUES ($1,$2,$3,$4)', [page, canvas, 'Page 1', 0])
+  const createFrame = (canvasId: string) => pool.unsafe(
+    `INSERT INTO designdesk.frames (id,canvas_id,page_id,title,x,y,width,height,rotation,fill,source)
+     VALUES ($1,$2,$3,$4,0,0,200,150,0,'white','<p>Persisted design</p>')`,
+    [randomUUID(), canvasId, page, 'Frame'],
+  )
+  await assert.rejects(createFrame(otherCanvas), { code: '23503' })
+  await createFrame(canvas)
+  const reopened = createPostgresPool(url)
+  t.after(() => reopened.end())
+  assert.equal((await migratePostgres(reopened)).applied, 0)
+  const result = await reopened.unsafe('SELECT title, source FROM designdesk.frames WHERE canvas_id = $1', [canvas])
+  assert.deepEqual([...result], [{ title: 'Frame', source: '<p>Persisted design</p>' }])
+  const [version] = await pool<{ checksum: string }[]>`
+    SELECT checksum FROM designdesk.schema_migrations WHERE version = 1
+  `
+  assert.ok(version)
+  await pool.unsafe("UPDATE designdesk.schema_migrations SET checksum = 'changed' WHERE version = 1")
+  try {
+    await assert.rejects(migratePostgres(reopened), /history differs/)
+  } finally {
+    await pool`UPDATE designdesk.schema_migrations SET checksum = ${version.checksum} WHERE version = 1`
+  }
+})
+
+test('PostgreSQL invitation signup and sessions survive reconnect, reject replay and expire', async t => {
+  const { url, pool } = fixture()
+  t.after(() => pool.end())
+  await migratePostgres(pool)
+  const started = Date.now()
+  let clock = started
+  const accounts = createPostgresAccounts(pool, () => clock)
+  const email = 'invited-user@example.test'
+  const fields = { email, password: 'synthetic fixture passphrase', name: 'Invited user' }
+  const replaced = await accounts.issueInvitation(email)
+  const invitation = await accounts.issueInvitation(email.toUpperCase())
+  const [stored] = await pool`SELECT token_digest FROM designdesk.signup_invitations WHERE email = ${email}`
+  assert.notEqual(stored?.token_digest, invitation)
+  await assert.rejects(accounts.register({ ...fields, invitation: replaced }, 'fixture'), { status: 403 })
+  await assert.rejects(accounts.register({ ...fields, email: 'other@example.test', invitation }, 'fixture'), { status: 403 })
+
+  await pool`ALTER TABLE designdesk.sessions ADD CONSTRAINT fixture_session_failure CHECK (false) NOT VALID`
+  try {
+    await assert.rejects(accounts.register({ ...fields, invitation }, 'fixture'), { code: '23514' })
+    assert.equal((await pool`SELECT id FROM designdesk.accounts WHERE email = ${email}`).length, 0)
+  } finally {
+    await pool`ALTER TABLE designdesk.sessions DROP CONSTRAINT fixture_session_failure`
+  }
+
+  const attempts = await Promise.allSettled([
+    accounts.register({ ...fields, invitation }, 'fixture'),
+    accounts.register({ ...fields, invitation }, 'fixture'),
+  ])
+  assert.deepEqual(attempts.map(item => item.status).sort(), ['fulfilled', 'rejected'])
+  const success = attempts.find(item => item.status === 'fulfilled')
+  assert.ok(success)
+  const { account, token } = success.value
+  const [profile] = await pool`SELECT email_verified_at FROM designdesk.accounts WHERE id = ${account.id}`
+  assert.equal(profile?.email_verified_at, null)
+
+  const otherPool = createPostgresPool(url)
+  t.after(() => otherPool.end())
+  const reopened = createPostgresAccounts(otherPool, () => clock)
+  assert.deepEqual({ ...await reopened.find(token) }, account)
+  await assert.rejects(reopened.issueInvitation(email), { status: 409 })
+  await assert.rejects(reopened.signIn({ ...fields, password: 'incorrect' }, 'fixture'), { status: 401 })
+  const signedIn = await reopened.signIn(fields, 'fixture', token)
+  assert.equal(await reopened.find(token), undefined)
+  assert.ok(await reopened.find(signedIn.token))
+  await reopened.signOut(signedIn.token)
+  assert.equal(await reopened.find(signedIn.token), undefined)
+
+  const expiringEmail = 'expired@example.test'
+  const expiringInvite = await reopened.issueInvitation(expiringEmail)
+  const expiringSession = await reopened.signIn(fields, 'fixture')
+  clock += 48 * 60 * 60_000
+  await assert.rejects(reopened.register({ ...fields, email: expiringEmail, invitation: expiringInvite }, 'fixture'), { status: 403 })
+  clock = started + 7 * 24 * 60 * 60_000
+  assert.equal(await reopened.find(expiringSession.token), undefined)
+})
+
+test('PostgreSQL HTTP protects browser sessions and private designs across app instances', async t => {
+  const { url, pool } = fixture()
+  t.after(() => pool.end())
+  await migratePostgres(pool)
+  const origin = new URL('https://app.example.test')
+  async function listen(database: typeof pool, signup: boolean) {
+    const server = createPostgresApp(database, origin, signup)
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => new Promise<void>(resolve => server.close(() => resolve())))
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  }
+  let root = await listen(pool, false)
+  const email = 'http-pilot@example.test'
+  const fields = { name: 'HTTP pilot', email, password: 'synthetic fixture passphrase' }
+
+  function send(path: string, fields: Record<string, string>, cookie = '', source = origin.origin) {
+    return fetch(root + path, {
+      method: 'POST', redirect: 'manual',
+      headers: { origin: source, cookie },
+      body: new URLSearchParams(fields),
+    })
+  }
+
+  function readCookie(response: Response) {
+    const header = response.headers.get('set-cookie')
+    assert.ok(header)
+    assert.match(header, /^__Host-designdesk=[a-f0-9]{64}; Path=\/; Max-Age=604800; HttpOnly; SameSite=Lax; Secure$/)
+    return header.split(';')[0]!
+  }
+
+  assert.equal((await fetch(root + '/register')).status, 403)
+  assert.equal((await send('/register', fields)).status, 403)
+  root = await listen(pool, true)
+  const signupPage = await fetch(root + '/register').then(response => response.text())
+  assert.match(signupPage, /Invitation code/)
+  assert.match(signupPage, /no email password recovery/)
+  assert.equal((await send('/register', fields)).status, 403)
+
+  const invitation = await createPostgresAccounts(pool).issueInvitation(email)
+  assert.equal((await send('/register', { ...fields, invitation }, '', 'https://other.example.test')).status, 403)
+  const created = await send('/register', { ...fields, invitation, next: '//other.example.test' })
+  assert.equal(created.status, 303)
+  assert.equal(created.headers.get('location'), '/')
+  const initial = readCookie(created)
+  assert.equal((await fetch(root + '/api/v1/session')).status, 401)
+  const session = await fetch(root + '/api/v1/session', { headers: { cookie: initial } })
+  assert.equal(session.status, 200)
+  assert.equal((await session.json()).account.email, email)
+
+  const signedIn = await send('/signin', { ...fields, next: '/workspace' }, initial)
+  assert.equal(signedIn.status, 303)
+  assert.equal(signedIn.headers.get('location'), '/workspace')
+  const rotated = readCookie(signedIn)
+  assert.equal((await fetch(root + '/api/v1/session', { headers: { cookie: initial } })).status, 401)
+  assert.equal((await fetch(root + '/signout', { headers: { cookie: rotated } })).status, 405)
+  assert.equal((await send('/signout', {}, rotated, 'https://other.example.test')).status, 403)
+  assert.equal((await fetch(root + '/api/v1/session', { headers: { cookie: rotated } })).status, 200)
+  const signedOut = await send('/signout', {}, rotated)
+  assert.equal(signedOut.status, 303)
+  assert.match(signedOut.headers.get('set-cookie') ?? '', /Max-Age=0; HttpOnly; SameSite=Lax; Secure/)
+  assert.equal((await fetch(root + '/api/v1/session', { headers: { cookie: rotated } })).status, 401)
+
+  const signedInAgain = await send('/signin', fields)
+  const ownerCookie = readCookie(signedInAgain)
+  const createdWorkspace = await send('/api/v1/workspace', { name: 'Studio' }, ownerCookie)
+  assert.equal(createdWorkspace.status, 201)
+  const { workspace } = await createdWorkspace.json()
+  assert.equal(workspace.role, 'owner')
+  const createdCanvas = await send('/api/v1/canvas', { title: 'Draft' }, ownerCookie)
+  assert.equal(createdCanvas.status, 201)
+  const { canvas } = await createdCanvas.json()
+  assert.equal(canvas.workspace_id, null)
+  assert.equal(canvas.pages.length, 1)
+  const canvasPath = '/api/v1/canvas/' + canvas.id
+  const renamed = await send(canvasPath, { title: 'Saved private design' }, ownerCookie)
+  assert.equal(renamed.status, 200)
+
+  const pagePath = canvasPath + '/pages'
+  const framePath = canvasPath + '/frames'
+  const page = canvas.pages[0].id
+  const createdPage = await send(pagePath, { action: 'add', title: 'Alternate', revision: '0' }, ownerCookie)
+  assert.equal(createdPage.status, 200)
+  const nextPage = (await createdPage.json()).active
+  const concurrent = await Promise.all([
+    send(pagePath, { action: 'rename', page, revision: '1', title: 'Draft A' }, ownerCookie),
+    send(pagePath, { action: 'rename', page, revision: '1', title: 'Draft B' }, ownerCookie),
+  ])
+  assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 409])
+  const createdFrame = await send(framePath, { action: 'create', page, title: 'Frame', source: '<p>Original</p>' }, ownerCookie)
+  assert.equal(createdFrame.status, 201)
+  const frame = (await createdFrame.json()).frame.id
+  assert.equal((await send(framePath, { action: 'edit', frame, revision: '0', source: '<p>Edited</p>' }, ownerCookie)).status, 200)
+  assert.equal((await send(framePath, { action: 'edit', frame, revision: '0', title: 'Stale' }, ownerCookie)).status, 409)
+  assert.equal((await send(framePath, { action: 'transfer', frame, revision: '1', page: nextPage }, ownerCookie)).status, 200)
+  assert.equal((await send(framePath, { action: 'restore', frame, revision: '2', version: '0' }, ownerCookie)).status, 200)
+  const history = await fetch(root + framePath + '/' + frame + '/history', { headers: { cookie: ownerCookie } })
+  assert.deepEqual((await history.json()).history.map((entry: { revision: number }) => entry.revision), [3, 2, 1, 0])
+
+  const teamDesign = await send('/api/v1/canvas', { title: 'Team design', workspaceId: workspace.id }, ownerCookie)
+  assert.equal(teamDesign.status, 201)
+  const teamPath = '/api/v1/canvas/' + (await teamDesign.json()).canvas.id
+
+  const reopenedPool = createPostgresPool(url)
+  t.after(() => reopenedPool.end())
+  root = await listen(reopenedPool, true)
+  const reopened = await fetch(root + canvasPath, { headers: { cookie: ownerCookie } })
+  assert.equal(reopened.status, 200)
+  const saved = (await reopened.json()).canvas
+  assert.equal(saved.title, 'Saved private design')
+  assert.equal(saved.pages[0].id, canvas.pages[0].id)
+  const stored = await fetch(root + framePath + '/' + frame, { headers: { cookie: ownerCookie } })
+  const reopenedFrame = (await stored.json()).frame
+  assert.equal(reopenedFrame.source, '<p>Original</p>')
+  assert.equal(reopenedFrame.page_id, nextPage)
+  assert.equal(reopenedFrame.revision, 3)
+
+  const otherEmail = 'http-outsider@example.test'
+  const rosterPath = '/api/v1/workspace/' + workspace.id + '/members'
+  assert.equal((await send(rosterPath, { action: 'invite', email: otherEmail.toUpperCase(), role: 'member' }, ownerCookie)).status, 200)
+  const otherInvitation = await createPostgresAccounts(reopenedPool).issueInvitation(otherEmail)
+  const outsider = readCookie(await send('/register', { ...fields, email: otherEmail, invitation: otherInvitation }))
+  assert.equal((await fetch(root + canvasPath, { headers: { cookie: outsider } })).status, 404)
+  assert.equal((await send(canvasPath, { title: 'Unauthorized' }, outsider)).status, 404)
+  assert.equal((await fetch(root + framePath + '/' + frame + '/history', { headers: { cookie: outsider } })).status, 404)
+  assert.equal((await send(pagePath, { action: 'rename', page, title: 'Unauthorized', revision: '2' }, outsider)).status, 404)
+  assert.equal((await fetch(root + rosterPath, { headers: { cookie: outsider } })).status, 403)
+  assert.equal((await send(rosterPath, { action: 'invite', email: otherEmail, role: 'admin' }, outsider)).status, 403)
+  assert.equal((await fetch(root + teamPath, { headers: { cookie: outsider } })).status, 200)
+  assert.equal((await send(teamPath, { title: 'Shared edit' }, outsider)).status, 200)
+  assert.equal((await fetch(root + canvasPath, { headers: { cookie: outsider } })).status, 404)
+  assert.equal((await send(rosterPath, { action: 'remove', email: otherEmail }, ownerCookie)).status, 200)
+  assert.equal((await fetch(root + teamPath, { headers: { cookie: outsider } })).status, 404)
+  assert.equal((await send(teamPath, { title: 'Revoked edit' }, outsider)).status, 404)
+  const policy = await send('/api/v1/workspace/' + workspace.id + '/policy',
+    { allowLinks: 'off', libraryPublishers: 'managers' }, ownerCookie)
+  assert.equal((await policy.json()).workspace.allow_links, 0)
+
+  const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
+  const mediaPath = canvasPath + '/media'
+  const ticketResponse = await fetch(root + mediaPath + '/tickets', {
+    method: 'POST', headers: { origin: origin.origin, cookie: ownerCookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'image', size: png.length }),
+  })
+  assert.equal(ticketResponse.status, 201)
+  const { ticket } = await ticketResponse.json()
+  function upload(bytes: Buffer, path = mediaPath) {
+    const form = new FormData()
+    form.set('kind', 'image')
+    form.set('name', 'Fixture')
+    form.set('ticket', ticket)
+    form.set('file', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'asset.png')
+    return fetch(root + path, { method: 'POST', headers: { origin: origin.origin, cookie: ownerCookie }, body: form })
+  }
+  assert.equal((await upload(png, teamPath + '/media')).status, 409)
+  assert.equal((await upload(Buffer.alloc(png.length))).status, 422)
+  const uploads = await Promise.all([upload(png), upload(png)])
+  assert.deepEqual(uploads.map(response => response.status).sort(), [201, 409])
+  const asset = (await uploads.find(response => response.status === 201)!.json()).id
+  const download = await fetch(root + mediaPath + '/' + asset, { headers: { cookie: ownerCookie } })
+  assert.equal(download.status, 200)
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), png)
+  assert.equal((await fetch(root + mediaPath + '/' + asset, { headers: { cookie: outsider } })).status, 404)
+  assert.equal((await send(mediaPath, { operation: 'apply', frame, image: asset, revision: '3' }, ownerCookie)).status, 200)
+  assert.equal((await send(mediaPath, { operation: 'remove', id: asset }, ownerCookie)).status, 409)
+
+  const guide = await send(pagePath, { action: 'add-guide', page: nextPage, axis: 'x', position: '50', revision: '2' }, ownerCookie)
+  assert.equal(guide.status, 200)
+  const snapped = await send(framePath, { action: 'edit', frame, x: '46', snap: 'on', revision: '4' }, ownerCookie)
+  assert.equal(snapped.status, 200)
+  assert.equal((await snapped.json()).frame.x, 50)
+  const undo = await send(framePath, { action: 'undo', frame, revision: '5' }, ownerCookie)
+  assert.equal(undo.status, 200)
+  assert.equal((await undo.json()).frame.x, 24)
+  const redo = await send(framePath, { action: 'redo', frame, revision: '6' }, ownerCookie)
+  assert.equal(redo.status, 200)
+  assert.equal((await redo.json()).frame.x, 50)
+  assert.equal((await send(pagePath, { action: 'undo-guide', page: nextPage, revision: '3' }, ownerCookie)).status, 200)
+  const restoredPage = await fetch(root + pagePath + '?page=' + nextPage, { headers: { cookie: ownerCookie } })
+  assert.deepEqual((await restoredPage.json()).guides, [])
+  const layer = await send(framePath, { action: 'layer', operation: 'add', kind: 'rect', frame, revision: '7' }, ownerCookie)
+  assert.equal(layer.status, 200)
+  assert.equal(JSON.parse((await layer.json()).frame.layer_document).length, 1)
+  const layerOnPage = await send(pagePath, { action: 'layer', operation: 'add', kind: 'rect', page, revision: '4' }, ownerCookie)
+  assert.equal(layerOnPage.status, 200)
+  const graphic = JSON.parse((await layerOnPage.json()).layerDocument)[0].id
+  const enclosed = await send(pagePath, { action: 'enclose-layers', page, layers: graphic, revision: '5' }, ownerCookie)
+  assert.equal(enclosed.status, 200)
+  const enclosedFrame = (await enclosed.json()).frame
+  assert.equal((await send(pagePath, { action: 'undo-layer', page, revision: '6' }, ownerCookie)).status, 200)
+  assert.equal((await fetch(root + framePath + '/' + enclosedFrame, { headers: { cookie: ownerCookie } })).status, 404)
+  assert.equal((await send(pagePath, { action: 'redo-layer', page, revision: '7' }, ownerCookie)).status, 200)
+  assert.equal((await fetch(root + framePath + '/' + enclosedFrame, { headers: { cookie: ownerCookie } })).status, 200)
+
+  assert.equal((await send(pagePath, { action: 'delete', page: nextPage, confirm: 'delete', revision: '8' }, ownerCookie)).status, 409)
+  const archived = await send(pagePath, { action: 'delete', page: nextPage, destination: page, confirm: 'delete', revision: '8' }, ownerCookie)
+  assert.equal(archived.status, 200)
+  assert.equal((await send(pagePath, { action: 'undo-page', page, revision: '9' }, ownerCookie)).status, 200)
+  const historical = await fetch(root + framePath + '/' + frame + '?revision=1', { headers: { cookie: ownerCookie } })
+  assert.equal((await historical.json()).frame.source, '<p>Edited</p>')
+  const focus = await fetch(root + canvasPath + '?frame=' + frame, { headers: { cookie: ownerCookie } })
+  assert.equal((await focus.json()).frame.page_id, nextPage)
+  const missing = await fetch(root + canvasPath + '?frame=' + randomUUID(), { headers: { cookie: ownerCookie } })
+  assert.equal((await missing.json()).unavailableTarget, true)
+
+  const copied = await send(canvasPath + '/duplicate', {}, ownerCookie)
+  assert.equal(copied.status, 201)
+  const copy = (await copied.json()).canvas
+  assert.notEqual(copy.id, canvas.id)
+  const copyPath = '/api/v1/canvas/' + copy.id
+  const copiedAssets = await fetch(root + copyPath + '/media', { headers: { cookie: ownerCookie } })
+  const copiedAsset = (await copiedAssets.json()).media[0].id
+  assert.notEqual(copiedAsset, asset)
+  const copiedFrames = await fetch(root + copyPath + '/frames?page=' + copy.pages[1].id, { headers: { cookie: ownerCookie } })
+  const copiedFrame = (await copiedFrames.json()).frames[0].id
+  const loadedCopy = await fetch(root + copyPath + '/frames/' + copiedFrame, { headers: { cookie: ownerCookie } })
+  assert.equal(JSON.parse((await loadedCopy.json()).frame.media_document).image, copiedAsset)
+  assert.equal((await send(canvasPath + '/delete', { confirm: 'delete' }, ownerCookie)).status, 200)
+  assert.equal((await fetch(root + canvasPath, { headers: { cookie: ownerCookie } })).status, 404)
+  assert.equal((await fetch(root + copyPath + '/media/' + copiedAsset, { headers: { cookie: ownerCookie } })).status, 200)
+
+  assert.equal((await send('/api/v1/workspace/' + workspace.id + '/delete', { confirm: 'delete' }, ownerCookie)).status, 200)
+  const detached = await fetch(root + teamPath, { headers: { cookie: ownerCookie } })
+  assert.equal((await detached.json()).canvas.workspace_id, null)
+
+})

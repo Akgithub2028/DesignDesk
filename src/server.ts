@@ -35,6 +35,7 @@ import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isIP } from 'node:net'
 import type { DatabaseSync } from 'node:sqlite'
+import { canvasIdPattern, frameRoute, nestedCanvasTargets, returnPath, shareRoute } from './auth-return-path.js'
 import { createAccounts } from './accounts.js'
 import { createComments, taskComment } from './comments.js'
 import { createLiveCanvases, designRevision } from './live-canvas.js'
@@ -46,7 +47,7 @@ import { createOperations } from './operations.js'
 import { createInstanceAdmin } from './instance-admin.js'
 import { instanceAdminPage, instanceSettingsPage, supportViewPage } from './ui.js'
 import { createInstanceSettings } from './instance-settings.js'
-import { json, readBody, readBytes, RequestError, send } from './http.js'
+import { json, readBody, readBytes, redirect, RequestError, send } from './http.js'
 import { createNativeAuth } from './native-auth.js'
 import type { Frame } from './frames.js'
 import { framePreview } from './frame-preview.js'
@@ -81,51 +82,12 @@ const presenceRoute = /^\/api\/v1\/canvas\/([a-f0-9-]{36})\/presence$/
 const prototypeRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/prototype$/
 const publicationRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/publication$/
 const approvalsRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/approvals$/
-const frameRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/frames(?:\/([a-f0-9-]{36})(?:\/(preview|history|replay|handoff|png|image-link))?)?$/
 const lifecycleRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/(duplicate|delete|pages)$/
 const canvasRoute = /^\/(api\/v1\/)?canvas(?:\/([a-f0-9-]{36}))?$/
 const accessRoute = /^\/(api\/v1\/)?canvas\/([a-f0-9-]{36})\/access$/
-const shareRoute = /^\/share\/([a-f0-9]{64})$/
 const manageShareRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/share$/
 const workspaceRoute = /^\/(?:api\/v1\/)?workspace(?:\/([a-f0-9-]{36})(?:\/(members|policy|delete|canvases|billing))?)?$/
 const moveRoute = /^\/(?:api\/v1\/)?canvas\/([a-f0-9-]{36})\/move$/
-const returnRoute = /^\/(?:canvas\/[a-f0-9-]{36}(?:\/prototype)?|workspace\/[a-f0-9-]{36})$/
-
-const nestedCanvasTargets = ['page', 'frame', 'element'] as const
-const canvasIdPattern = /^[a-f0-9-]{36}$/
-
-function returnPath(value: unknown) {
-  if (typeof value !== 'string' || value.length > 512) return '/'
-  const [path, query] = value.split('?')
-  if (!path) return '/'
-  if (!query) {
-    return path === '/workspace' || path === '/gallery' || path === '/native/signin' ||
-      returnRoute.test(path) || shareRoute.test(path) ? path : '/'
-  }
-  if (path === '/oauth/agent/consent') {
-    const request = new URLSearchParams(query).get('request')
-    return request && /^[a-zA-Z0-9_-]{43}$/.test(request) ? path + '?request=' + request : '/'
-  }
-  const source = new URLSearchParams(query)
-  const frame = frameRoute.exec(path)
-  if (frame?.[3] === 'preview' && path.startsWith('/canvas/')) {
-    const revision = source.get('revision')
-    return revision && /^\d{1,16}$/.test(revision) && Number.isSafeInteger(Number(revision))
-      ? path + '?revision=' + Number(revision) : '/'
-  }
-  if (!path.startsWith('/canvas/') || !returnRoute.test(path)) return '/'
-  const nested = new URLSearchParams()
-  for (const target of nestedCanvasTargets) {
-    const id = source.get(target)
-    if (id && canvasIdPattern.test(id)) nested.set(target, id)
-  }
-  return nested.size ? `${path}?${nested.toString()}` : path
-}
-
-function redirect(response: ServerResponse, location: string) {
-  response.setHeader('location', location)
-  send(response, 303, 'text/plain', '')
-}
 
 function html(response: ServerResponse, text: string, status = 200) {
   send(response, status, 'text/html', text)

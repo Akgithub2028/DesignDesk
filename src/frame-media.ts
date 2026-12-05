@@ -11,7 +11,7 @@ import { normalizeVector } from './vector-media.js'
 const KiB = 1024
 const MiB = KiB * KiB
 export const mediaUploadLimit = 5 * MiB
-const fontUploadLimit = 512 * KiB
+export const fontUploadLimit = 512 * KiB
 const ticketLifetime = 5 * 60_000
 type Attachment = { font: string | null, image: string | null, x: number, y: number, w: number, h: number }
 type Kind = 'font' | 'image'
@@ -77,8 +77,9 @@ function consumeTicket(database: DatabaseSync, canvas: string, ticket: Ticket, k
   database.prepare('DELETE FROM canvas_media_tickets WHERE id = ?').run(ticket.id)
 }
 
-export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind: unknown, name: unknown, type: string, bytes: Buffer }, ticket?: Ticket) {
-  requireEdit(canvas)
+type Upload = { kind: unknown, name: unknown, type: string, bytes: Buffer }
+
+export function validateMediaUpload(fields: Upload): { kind: Kind, name: string, mime: MediaType, width: number, height: number, bytes: Buffer } {
   const { kind } = fields
   let bytes = fields.bytes
   let mime: MediaType
@@ -129,6 +130,12 @@ export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind
   } else {
     throw invalid('Choose a WOFF2 font or PNG image.')
   }
+  return { kind, name, mime, width, height, bytes }
+}
+
+export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: Upload, ticket?: Ticket) {
+  requireEdit(canvas)
+  const { kind, name, mime, width, height, bytes } = validateMediaUpload(fields)
   database.exec('SAVEPOINT save_media')
   try {
     if (ticket) consumeTicket(database, canvas.id, ticket, kind, fields.bytes.length)
@@ -157,6 +164,22 @@ export function saveMedia(database: DatabaseSync, canvas: Canvas, fields: { kind
   }
 }
 
+export function readMediaAttachment(fields: Record<string, unknown>, font: string | null, image: string | null) {
+  const crop = (value: unknown, fallback: number) => {
+    const n = value === '' || value === undefined ? fallback :
+      typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN
+    if (!Number.isFinite(n) || n < 0 || n > 100) throw invalid('Choose crop values between 0 and 100 percent.')
+    return n / 100
+  }
+  const media: Attachment = { font, image,
+    x: crop(fields.x, 0), y: crop(fields.y, 0), w: crop(fields.w, 100), h: crop(fields.h, 100) }
+  if (media.image && (media.w < 0.01 || media.h < 0.01 || media.x + media.w > 1.00001 || media.y + media.h > 1.00001)) {
+    throw invalid('Keep the crop within the image, with positive width and height.')
+  }
+  if (!media.image) Object.assign(media, { x: 0, y: 0, w: 1, h: 1 })
+  return media
+}
+
 export function setFrameMedia(database: DatabaseSync, canvas: Canvas, actor: string, fields: Record<string, unknown>) {
   requireEdit(canvas)
   if (typeof fields.frame !== 'string') throw invalid('Choose a frame.')
@@ -173,18 +196,7 @@ export function setFrameMedia(database: DatabaseSync, canvas: Canvas, actor: str
     }
     return field
   }
-  const crop = (value: unknown, fallback: number) => {
-    const n = value === '' || value === undefined ? fallback :
-      typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN
-    if (!Number.isFinite(n) || n < 0 || n > 100) throw invalid('Choose crop values between 0 and 100 percent.')
-    return n / 100
-  }
-  const media: Attachment = { font: select(fields.font, 'font'), image: select(fields.image, 'image'),
-    x: crop(fields.x, 0), y: crop(fields.y, 0), w: crop(fields.w, 100), h: crop(fields.h, 100) }
-  if (media.image && (media.w < 0.01 || media.h < 0.01 || media.x + media.w > 1.00001 || media.y + media.h > 1.00001)) {
-    throw invalid('Keep the crop within the image, with positive width and height.')
-  }
-  if (!media.image) Object.assign(media, { x: 0, y: 0, w: 1, h: 1 })
+  const media = readMediaAttachment(fields, select(fields.font, 'font'), select(fields.image, 'image'))
   const encoded = JSON.stringify(media)
   database.exec('SAVEPOINT apply_media')
   try {
