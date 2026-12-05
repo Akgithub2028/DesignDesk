@@ -1,0 +1,173 @@
+"""Exercise AC-MOB-03 on a disposable, booted Android 13+ emulator."""
+
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import tempfile
+import time
+import urllib.request
+import uuid
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = "com.designdesk.mobile"
+ORIGIN = "http://10.0.2.2:3390"
+HOST_URL = "http://127.0.0.1:3390"
+ACTIVITY = PACKAGE + "/.MainActivity"
+PERMISSION = "android.permission.POST_NOTIFICATIONS"
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], text=True, timeout=30)
+
+
+def shell(*args):
+    return adb("shell", *args)
+
+
+def wait_for(description, check, timeout=40):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        result = check()
+        if result:
+            return result
+        time.sleep(0.35)
+    raise AssertionError(f"Timed out waiting for {description}")
+
+
+def response(path, fields=None, cookie=None):
+    headers = {"Origin": ORIGIN}
+    data = None
+    if fields is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(fields).encode()
+    if cookie:
+        headers["Cookie"] = cookie
+    return urllib.request.urlopen(urllib.request.Request(HOST_URL + path, data, headers), timeout=5)
+
+
+def ui():
+    shell("uiautomator", "dump", "/sdcard/designdesk-test.xml")
+    return list(ET.fromstring(adb("exec-out", "cat", "/sdcard/designdesk-test.xml")).iter("node"))
+
+
+def find(predicate):
+    return next((node for node in ui() if predicate(node)), None)
+
+
+def text_node(text):
+    return lambda node: node.get("text") == text
+
+
+def tap(node):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    shell("input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+
+def press(text):
+    tap(wait_for(text, lambda: find(text_node(text))))
+
+
+def permission_button(name):
+    resource = "com.android.permissioncontroller:id/permission_" + name + "_button"
+    return lambda node: node.get("resource-id") == resource
+
+
+def notification_active():
+    return any(line.strip().startswith("0|" + PACKAGE + "|29|")
+               for line in shell("cmd", "notification", "list").splitlines())
+
+
+def exercise(database):
+    def registrations():
+        with closing(sqlite3.connect(f"file:{database}?mode=ro", uri=True)) as db:
+            return db.execute("SELECT count(*) FROM native_task_monitors WHERE task_id = ?", (task,)).fetchone()[0]
+
+    password = "android notification fixture password"
+    with response("/register", {"name": "Android fixture", "email": "android@example.test", "password": password}) as reply:
+        cookie = reply.headers["Set-Cookie"].split(";")[0]
+    with response("/api/v1/canvas", {"title": "Notification acceptance canvas"}, cookie) as reply:
+        canvas = json.load(reply)["canvas"]
+    page = canvas["pages"][0]
+    tasks = "/api/v1/canvas/" + canvas["id"] + "/design-tasks"
+    with response(tasks, {"action": "queue", "page": page["id"], "brief": "Notification fixture",
+                          "drafts": 1, "requestId": str(uuid.uuid4())}, cookie) as reply:
+        task = json.load(reply)["id"]
+
+    apk = ROOT / "integrations/android/build/designdesk-debug.apk"
+    adb("install", "-r", str(apk))
+    assert shell("pm", "clear", PACKAGE).strip() == "Success"
+    shell("pm", "clear-permission-flags", PACKAGE, PERMISSION, "user-set", "user-fixed")
+    shell("am", "start", "-W", "-n", ACTIVITY)
+    edit = wait_for("instance input", lambda: find(lambda node: node.get("class") == "android.widget.EditText"))
+    tap(edit)
+    shell("input", "text", ORIGIN)
+    shell("input", "keyevent", "KEYCODE_BACK")
+    press("Sign in to edit")
+
+    def approval_code():
+        shell("am", "start", "--activity-reorder-to-front", "-n", ACTIVITY)
+        node = find(lambda item: re.fullmatch(r"[A-F0-9]{10}", item.get("text", "")))
+        return node.get("text") if node is not None else None
+
+    code = wait_for("browser approval code", approval_code)
+    with response("/native/signin", {"code": code, "password": password, "access": "edit"}, cookie) as reply:
+        assert reply.status == 200
+    press("Notification acceptance canvas")
+    press(page["title"])
+    press("Design tasks")
+
+    press("Watch task in background")
+    tap(wait_for("system notification denial", lambda: find(permission_button("deny"))))
+    wait_for("permission denial message", lambda: find(text_node(
+        "Notification permission is required to watch a task in the background.")))
+    assert registrations() == 0, "Denial registered a task monitor"
+    assert not notification_active(), "Denial posted a notification"
+    print("Android denied permission without registering a monitor or posting a notification", flush=True)
+
+    press("Watch task in background")
+    tap(wait_for("system notification grant", lambda: find(permission_button("allow"))))
+    wait_for("a single registered task monitor", lambda: registrations() == 1)
+    wait_for("ongoing notification", notification_active)
+    print("Android granted permission, registered one monitor and posted its notification", flush=True)
+
+    with response(tasks, {"action": "stop", "task": task}, cookie) as reply:
+        assert reply.status == 200
+    wait_for("monitor retirement and notification removal", lambda: registrations() == 0 and not notification_active())
+    print("Stopping the task retired the monitor and removed the notification", flush=True)
+
+
+def main():
+    api = int(shell("getprop", "ro.build.version.sdk").strip())
+    if api < 33 or shell("getprop", "ro.kernel.qemu").strip() != "1":
+        raise RuntimeError("Use a disposable Android 13+ emulator")
+    with tempfile.TemporaryDirectory(prefix="designdesk-android-") as temp:
+        database = Path(temp) / "fixture.sqlite"
+        with subprocess.Popen(
+            ["node", "dist/src/index.js"], cwd=ROOT,
+            env={**os.environ, "NODE_ENV": "test", "HOST": "127.0.0.1", "PORT": "3390",
+                 "APP_ORIGIN": ORIGIN, "DATABASE_PATH": str(database)},
+        ) as server:
+            try:
+                def ready():
+                    if server.poll() is not None:
+                        raise RuntimeError("DesignDesk fixture server exited")
+                    try:
+                        with response("/health/ready") as reply:
+                            return json.load(reply)["storage"] == "writable"
+                    except urllib.error.URLError:
+                        return False
+
+                wait_for("fixture server readiness", ready)
+                exercise(database)
+            finally:
+                server.terminate()
+                server.wait(timeout=25)
+
+
+if __name__ == "__main__":
+    main()

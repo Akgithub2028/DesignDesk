@@ -49,6 +49,34 @@ jobs:
             sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
           fi
           bash integrations/android/build-debug.sh
+  android-notification-permission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Build the local server and APK
+        run: |
+          npm ci
+          npm run build
+          sdkmanager 'emulator' 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-33;default;x86_64'
+          bash integrations/android/build-debug.sh
+      - name: Exercise the notification permission on Android 13
+        run: |
+          sudo chmod a+rw /dev/kvm
+          avdmanager create avd --name designdesk-33 --package 'system-images;android-33;default;x86_64' --force <<< 'no'
+          emulator @designdesk-33 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 2 \
+            >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 180 bash -c 'adb wait-for-device; until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
+          adb shell wm size 560x1000
+          adb shell wm density 140
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          python3 test/android-notifications.py
   production-package:
     runs-on: ubuntu-latest
     timeout-minutes: 10
