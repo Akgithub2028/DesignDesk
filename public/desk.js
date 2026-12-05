@@ -227,8 +227,17 @@ async function dashboard(account) {
     }
     if (button.hasAttribute('data-search-toggle')) {
       searchForm.hidden = !searchForm.hidden
-      if (!searchForm.hidden) searchInput.focus()
-      else { searchInput.value = ''; search = ''; renderCards() }
+      if (!searchForm.hidden) {
+        if (railMedia.matches) {
+          root.querySelector('.dashboard').classList.remove('rail-toggled')
+          setRailExpanded()
+        }
+        searchInput.focus()
+      } else {
+        searchInput.value = ''
+        search = ''
+        renderCards()
+      }
     }
     if (button.dataset.layout) {
       layout = button.dataset.layout

@@ -82,7 +82,7 @@ export function authPage(options: {
   if (options.workspaceStyle) {
     return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${heading} · DesignDesk</title><link rel="stylesheet" href="/assets/desk.css"></head>
+<title>${heading} · DesignDesk</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/desk.css"></head>
 <body class="desk auth-screen"><div class="auth-background" aria-hidden="true"><div class="sample-art"></div></div>
 <main id="main" class="dialog auth-sheet"><a href="/" class="auth-close" aria-label="Close">×</a>
 <h1>${signup ? "Create your account." : "Welcome back."}</h1>${form}</main></body></html>`
@@ -519,7 +519,7 @@ export function browserSharedCanvas(canvas: Canvas & { pages: Page[] }, path: st
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>${escape(canvas.title)} · DesignDesk</title>
-<link rel="stylesheet" href="/assets/desk.css"><link rel="stylesheet" href="/assets/home.css">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/desk.css"><link rel="stylesheet" href="/assets/home.css">
 <script type="module" src="/assets/desk.js"></script></head>
 <body class="desk demo shared-demo" data-shared-events="${escape(path)}/events">
 <header class="demo-header">

@@ -112,6 +112,8 @@ Selection totals were 285 passing tests in 23 server/unit files, 15 passing test
 
 ## DesignDesk implementation evidence
 
+MVP-07 passed a Chromium smoke test against normal PostgreSQL startup covering invitation signup (ACC-01), dashboard and canvas discovery (APP-01), canvas creation and reopening (CAN-01), new pages (CAN-02), public zoom and a mobile editor viewport (CAN-03), frame save and preview (CAN-04), guest links (COL-01), comments (COL-03), and frame approval (COL-05). The PostgreSQL fixture also verifies that guest frame previews stop serving after link revocation. See [PR #163](https://github.com/Akgithub2028/DesignDesk/pull/163).
+
 Use the [implementation tracker](../../IMPLEMENTATION_TRACKER.md) for the current issue, roadmap phase, implementation state and independent DesignDesk test result for every ID. See the [test report](../../TEST_REPORT.md) for actual commands, conditions and remaining coverage.
 
 The M2 HTTP and browser checks cover direct and link-only canvas access, verified workspace invitation matching, and link invalidation on policy changes or canvas moves. Review COL-01, WSP-01 and WSP-02 in the tracker for the remaining live, billing, gallery and library acceptance cases.

@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · Same-origin browser workspace
+
+- **M7 #8 / MVP-07 · ACC-01, APP-01, CAN-01 through CAN-04, CAN-09, COL-01, COL-03, COL-05** [PR #163](https://github.com/Akgithub2028/DesignDesk/pull/163) adds the responsive dashboard, editor, and shared-canvas viewer to normal PostgreSQL startup. Frame previews and HTML downloads are rendered as sandboxed documents. Guest preview access follows link revocation.
+- **Verification** Lint, type check, build, and all five PostgreSQL tests passed locally. Chromium verified the public preview, invite redemption, canvas creation and reopening, frame save and approval, comments, guest frame rendering, HTML export, and a 390-pixel editor viewport.
+- **Next** Confirm the deployed revision and test the signed-in workflow over the Render service's HTTPS origin. Prototype authoring, hosted agent workflows, and raster export remain outside this browser increment.
+
 ## 5 December 2026 · Public DesignDesk homepage
 
 - **M7 #8 / MVP-07** the same Render app now serves a public DesignDesk homepage at `/`. It shows an illustrated workspace preview and introduces canvases, pages, version history and review without a sign-in prompt. The workspace illustration is an original sample project with generated photography. The interactive browser editor and hosted account acceptance remain pending.

@@ -52,9 +52,9 @@ export async function openEditor(root, account, id) {
       </div>
       <div class="floating people-bar"><span class="avatar">${initials(account.name)}</span><span class="online-count">1 online</span></div>
       <div class="floating editor-actions">
-        <button type="button" class="quiet" data-action="import">${icon('import')}<span>Import</span></button>
-        <button type="button" class="quiet" data-action="export">${icon('export')}<span>Export</span></button>
-        <button type="button" class="quiet" data-action="share">${icon('export')}<span>Share</span></button>
+        <button type="button" class="quiet" data-action="import" aria-label="Import">${icon('import')}<span>Import</span></button>
+        <button type="button" class="quiet" data-action="export" aria-label="Export">${icon('export')}<span>Export</span></button>
+        <button type="button" class="quiet" data-action="share" aria-label="Share">${icon('export')}<span>Share</span></button>
       </div>
     </header>
     <aside class="floating layer-panel" aria-label="Layers">
@@ -133,9 +133,11 @@ export async function openEditor(root, account, id) {
     const top = Math.min(...visible.map(frame => frame.y))
     const right = Math.max(...visible.map(frame => frame.x + frame.width))
     const bottom = Math.max(...visible.map(frame => frame.y + frame.height))
-    const rail = viewport.clientWidth > 740 ? 310 : 36
+    const rail = viewport.clientWidth > 940 ? 360 : viewport.clientWidth > 740 ? 305 : 40
     applyZoom(Math.min(1, (viewport.clientWidth - rail - 56) / (right - left), (viewport.clientHeight - 190) / (bottom - top)))
-    viewport.scrollTo((stageOrigin + left) * zoom - rail, (stageOrigin + top) * zoom - 135)
+    const centeredLeft = rail + Math.max(0, (viewport.clientWidth - rail - 60 - (right - left) * zoom) / 2)
+    const centeredTop = Math.max(126, (viewport.clientHeight - (bottom - top) * zoom) / 2)
+    viewport.scrollTo((stageOrigin + left) * zoom - centeredLeft, (stageOrigin + top) * zoom - centeredTop)
   }
 
   function drawLayer(layer) {
