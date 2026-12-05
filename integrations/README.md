@@ -20,7 +20,7 @@ Search accessible canvases and filter to ones you own or that are shared with yo
 
 From **Design tasks**, choose **Watch task in background** for a queued or running task. Android may ask for notification permission. DesignDesk watches one task at a time on this device. The ongoing notification shows status without carrying the brief. Stop monitoring from the notification or in the app. The notification ends when the task completes, access ends, or you sign out.
 
-The APK is for local testing. Store distribution requires separate Android release signing and review. iOS Live Activities and push delivery remain under MOB-03.
+The APK is for local testing. Store distribution requires separate Android release signing and review. MOB-03 covers Android foreground notifications. iOS delivery is deferred with the native iOS client.
 
 ## Chromium tab capture
 
