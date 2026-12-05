@@ -6,6 +6,16 @@ Set `DESIGNDESK_URL` to the instance origin and run `npm run cli -- login` from 
 
 See the [editor grant API](../docs/API.md#desktop-links-and-editor-previews) for editor hosts that exchange grants directly.
 
+## Android client
+
+Install a JDK, Android SDK platform 35, and Android build tools 35.0.0. Set `ANDROID_HOME` to that SDK and run `bash integrations/android/build-debug.sh`. The script signs and verifies a debug APK in `integrations/android/build/`. Install that APK on Android 9 or later using `adb install -r integrations/android/build/designdesk-debug.apk`.
+
+Enter the instance's HTTPS origin. Choose edit or read-only access, then enter the device code in the browser and confirm the requested scope. For a local Android emulator, use `http://10.0.2.2:3000` and set the server's `APP_ORIGIN` to that same origin. Session tokens are encrypted by Android Keystore and stored separately for each instance.
+
+Search accessible canvases, open pages, and draw or edit frames. Save and undo against the displayed revision. Use a frame's comments to add or reply to feedback. Queue designs from **Design tasks**. Frame previews and PNG files use the saved revision and require the optional renderer. Use **Manage canvases on the web** for workspace changes and canvas administration. A stale revision leaves the edit form open so you can copy its contents before reloading.
+
+The APK is for local testing. Store distribution requires separate Android release signing and review. Platform background notifications are tracked under MOB-03.
+
 ## Chromium tab capture
 
 Use a Chromium browser that permits local extensions. Open its Extensions page, enable developer mode, and load the `integrations/chromium` directory as an unpacked extension. The extension requests access to the active tab when you click its toolbar button. It requests permission for the DesignDesk host you enter when you submit the capture.
