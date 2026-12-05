@@ -3135,26 +3135,34 @@ test('GitHub ticket handoffs check approval and never repeat an unconfirmed writ
   assert.equal(configured.status, 201)
   const { id } = await configured.json()
   const run = async (id: string) => send(route, { action: 'run', id })
-  const until = async (id: string, expected: string) => {
+  const until = async (id: string, expected: string, ticketState?: string) => {
     for (let tries = 0; tries < 100; tries++) {
       const response = await send(route)
       const { workflows } = await response.json()
       const entry = workflows.find((flow: { id: string }) => flow.id === id)?.history[0]
-      if (entry?.state === expected) return entry
+      if (entry?.state === expected && (!ticketState || entry.handoff?.ticket?.state === ticketState)) return entry
       await delay(50)
     }
     throw new Error('Ticket run did not reach ' + expected)
   }
   assert.equal((await run(id)).status, 200)
+  const submitted = await until(id, 'running', 'unconfirmed')
+  assert.equal(posts, 1)
+  await stop()
+  database = openDatabase(path)
+  await start()
   const failed = await until(id, 'failed')
+  assert.equal(failed.id, submitted.id)
   assert.equal(failed.handoff.ticket.state, 'unconfirmed')
   assert.match(failed.message, /may have created this ticket/)
   assert.equal(posts, 1)
   assert.match(payloads[0]!.body, new RegExp(failed.id))
   assert.doesNotMatch(payloads[0]!.body, /github_pat_/)
-  await stop()
-  database = openDatabase(path)
-  await start()
+  const history = await send('/canvas/' + canvas.id + '/automations')
+  assert.equal(history.status, 200)
+  const historyHtml = await history.text()
+  assert.ok(historyHtml.includes('<code>' + failed.id + '</code>'))
+  assert.ok(historyHtml.includes('href="https://github.com/' + repository + '/issues"'))
   assert.equal((await run(id)).status, 409)
   assert.equal((await send(route, { action: 'delete', id })).status, 409)
   assert.equal((await until(id, 'failed')).handoff.ticket.state, 'unconfirmed')

@@ -1475,6 +1475,7 @@ export function automationsPage(name: string, canvas: Canvas & { pages: Page[] }
         ${ticket?.url ? `<a href="${escape(ticket.url)}">Open GitHub issue</a>` : ticket ?
           `<span>GitHub ticket ${escape(ticket.state)} in ${escape(ticket.repository)}</span>` : ''}
         ${ticket?.state === 'unconfirmed' && (run.state === 'failed' || run.state === 'stopped') ? `<form method="post" action="${path}">
+          <p>Look for run <code>${escape(run.id)}</code> in <a href="https://github.com/${escape(ticket.repository)}/issues">GitHub Issues</a>.</p>
           <input type="hidden" name="id" value="${flow.id}"><input type="hidden" name="run" value="${run.id}">
           <button name="action" value="review-ticket">I checked the GitHub repository</button></form>` : ''}
         ${posted ? `<span>Slack delivery ${escape(posted.delivery)}</span>` : mayPost ? `<form method="post" action="${path}">
