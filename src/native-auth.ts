@@ -5,6 +5,7 @@ import { RequestError } from './http.js'
 const challengeAge = 5 * 60_000
 const tokenAge = 60 * 60_000
 const pollDelay = 5000
+const embedAge = 60_000
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 const random = () => randomBytes(32).toString('hex')
 
@@ -14,6 +15,7 @@ function expired() {
 
 export function createNativeAuth(database: DatabaseSync, now = Date.now) {
   const attempts = new Map<string, number>()
+  const previews = new Map<string, { session: string, origin: string, expires: number, canvas: string, frame: string, revision: number }>()
   let windowEnd = 0
 
   function limitRequests(address: string) {
@@ -31,6 +33,13 @@ export function createNativeAuth(database: DatabaseSync, now = Date.now) {
 
   function accessToken(authorization: string | undefined) {
     return /^Bearer ([a-f0-9]{64})$/i.exec(authorization ?? '')?.[1]
+  }
+
+  function sessionAccount(session: string) {
+    return database.prepare(`
+      SELECT a.id, a.email, a.name FROM native_sessions AS s JOIN accounts AS a ON a.id = s.account_id
+      WHERE s.token_digest = ? AND s.expires_at > ?
+    `).get(session, now()) as { id: string, email: string, name: string } | undefined
   }
 
   return {
@@ -90,11 +99,36 @@ export function createNativeAuth(database: DatabaseSync, now = Date.now) {
 
     find(authorization: string | undefined) {
       const token = accessToken(authorization)
-      if (!token) return undefined
-      return database.prepare(`
-        SELECT a.id, a.email, a.name FROM native_sessions AS s JOIN accounts AS a ON a.id = s.account_id
-        WHERE s.token_digest = ? AND s.expires_at > ?
-      `).get(digest(token), now()) as { id: string, email: string, name: string } | undefined
+      return token ? sessionAccount(digest(token)) : undefined
+    },
+
+    grantPreview(authorization: string | undefined, origin: string, canvas: string, frame: string, revision: number) {
+      const token = accessToken(authorization)
+      const session = token && digest(token)
+      if (!session || !sessionAccount(session)) {
+        throw new RequestError(401, 'NATIVE_SESSION_REQUIRED', 'Connect your native client to continue.')
+      }
+      const time = now()
+      for (const [key, grant] of previews) {
+        if (grant.expires <= time) previews.delete(key)
+      }
+      if (previews.size >= 256 || [...previews.values()].filter(grant => grant.session === session).length >= 8) {
+        throw new RequestError(429, 'HANDOFF_LIMIT', 'Finish the existing previews or try again in a minute.')
+      }
+      const grant = random()
+      previews.set(digest(grant), { session, origin, expires: time + embedAge, canvas, frame, revision })
+      return { grant, expiresIn: embedAge / 1000 }
+    },
+
+    redeemPreview(value: unknown, origin: string) {
+      if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) throw expired()
+      const key = digest(value)
+      const grant = previews.get(key)
+      if (!grant || grant.origin !== origin) throw expired()
+      previews.delete(key)
+      const account = grant.expires > now() && sessionAccount(grant.session)
+      if (!account) throw expired()
+      return { actor: account.id, canvas: grant.canvas, frame: grant.frame, revision: grant.revision }
     },
 
     end(authorization: string | undefined) {
