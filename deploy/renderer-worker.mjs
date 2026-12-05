@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
 import { mkdtemp, open, readdir, rename, rm, writeFile } from 'node:fs/promises'
@@ -123,8 +124,23 @@ async function render(job) {
   }
 }
 
+let heartbeatAt = 0
+async function heartbeat() {
+  if (Date.now() < heartbeatAt + 5_000) return
+  const draft = join(spool, '.renderer-heartbeat-' + randomUUID())
+  try {
+    await writeFile(draft, '', { flag: 'wx', mode: 0o600 })
+    await rename(draft, join(spool, '.renderer-heartbeat'))
+    heartbeatAt = Date.now()
+  } finally {
+    await rm(draft, { force: true })
+  }
+}
+
 for (;;) {
-  for (const entry of await readdir(spool, { withFileTypes: true })) {
+  const entries = await readdir(spool, { withFileTypes: true })
+  await heartbeat()
+  for (const entry of entries) {
     if (entry.isDirectory() && idPattern.test(entry.name)) await render(join(spool, entry.name))
   }
   await delay(125)

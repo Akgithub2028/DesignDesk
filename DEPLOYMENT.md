@@ -109,6 +109,14 @@ Users sign in with their password first, open Account, confirm their password an
 
 Email changes use the same SMTP config. Keep query strings for `/account/confirm-email` out of proxy and observability logs.
 
+## Operations health
+
+Keep `/health/live` and `/health/ready` as the process and writable-storage probes. An optional renderer outage leaves storage readiness and ordinary editing available. When updating the app, rebuild the isolated renderer image so the worker can report a heartbeat through its existing private spool.
+
+Set `OPERATIONS_TOKEN` to 32 random bytes in hexadecimal to enable the private `GET /health/operations` report. Use an `Authorization: Bearer` header from a trusted monitor. The report includes independent storage and renderer status, expired task leases, tasks queued for at least 15 minutes, and recent mail or model failure indicators. The report returns 503 when storage is unavailable. Poll the component fields to alert on optional dependencies. An absent or stale heartbeat marks a configured renderer degraded. Analytics are disabled.
+
+The service emits a generated `X-Request-Id` response header. Correlate a reported error with that ID in JSON logs. Monitor credentials, URLs, email addresses, private design contents and exception messages are excluded from the diagnostics.
+
 ## Optional private PNG and PDF renderer
 
 Enable rendering by adding `-f deploy/renderer.compose.yaml` to the existing Compose invocation. Set `DESIGNDESK_RENDER_SPOOL` in `deploy/production.env` to a dedicated absolute host directory writable by the container's `node` user (UID/GID 1000 inside each container). On a rootful Docker host, prepare it with owner 1000:1000 and mode 0700. For rootless Docker, use the mapped UID/GID. Keep this directory separate from app data, configuration and backups.

@@ -3,7 +3,8 @@ import type { DatabaseSync } from 'node:sqlite'
 export type SendDigest = (recipient: string, link: URL, total: number) => Promise<void>
 
 export function createNotifications(database: DatabaseSync, canRead: (actor: string, canvas: string) => boolean,
-  origin: URL, send?: SendDigest, now = Date.now) {
+  origin: URL, send?: SendDigest, now = Date.now,
+  onDeliveryFailure = () => console.error(JSON.stringify({ event: 'comment_digest_delivery_uncertain' }))) {
   let busy = false
   return {
     enabled(actor: string) {
@@ -48,7 +49,7 @@ export function createNotifications(database: DatabaseSync, canRead: (actor: str
           try {
             await send(String(recipient.email), new URL('/canvas/' + canvas + '#comments', origin), Number(claimed.changes))
           } catch {
-            console.error(JSON.stringify({ event: 'comment_digest_delivery_uncertain' }))
+            onDeliveryFailure()
           }
         }
       } finally {

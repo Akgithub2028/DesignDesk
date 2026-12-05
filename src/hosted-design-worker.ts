@@ -9,7 +9,7 @@ type Job = { id: string, canvas_id: string, requester_id: string, model_connecti
 
 export function createHostedDesignWorker(database: DatabaseSync, tasks: ReturnType<typeof createDesignTasks>,
   models: ReturnType<typeof createModelAccounts>, provider: ReturnType<typeof createModelProvider>,
-  now = Date.now, shutdown?: AbortSignal) {
+  now = Date.now, shutdown?: AbortSignal, onProviderFailure?: () => void) {
   const lifecycle = new AbortController()
   const signal = shutdown ? AbortSignal.any([shutdown, lifecycle.signal]) : lifecycle.signal
   let running = false
@@ -62,6 +62,7 @@ export function createHostedDesignWorker(database: DatabaseSync, tasks: ReturnTy
       } catch (error) {
         // A transient catalog failure can use this account's last verified catalog.
         if (!(error instanceof RequestError) || error.code !== 'MODEL_PROVIDER_UNAVAILABLE' || cancellation.aborted) throw error
+        onProviderFailure?.()
       }
       if (cancellation.aborted) throw new RequestError(409, 'MODEL_RUN_CANCELLED', 'The model run lost its active authorization.')
       const attachments = task.attachments.map(asset => tasks.readAttachment(worker, { ...lease, asset }))
@@ -110,6 +111,7 @@ export function createHostedDesignWorker(database: DatabaseSync, tasks: ReturnTy
       }
     } catch (error) {
       if (signal.aborted) return
+      if (error instanceof RequestError && error.status >= 500 && error.code.startsWith('MODEL_')) onProviderFailure?.()
       let failure = error instanceof RequestError ? error.message : 'The hosted worker could not finish. Retry the task.'
       if (lease) {
         try {

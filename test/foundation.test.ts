@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -63,6 +63,82 @@ test('HTTP readiness checks storage and returns degraded status independently of
   assert.equal((await fetch(`${origin}/health/ready`)).status, 503)
   assert.equal((await fetch(`${origin}/health/live`)).status, 200)
   assert.equal((await fetch(`${origin}/missing`)).status, 404)
+})
+
+test('operator diagnostics keep canvas writes available during renderer failure and redact delivery errors', async t => {
+  const database = openDatabase(':memory:')
+  const spool = mkdtempSync(join(tmpdir(), 'designdesk-render-ops-'))
+  const token = 'e'.repeat(64)
+  const config = readConfig({ OPERATIONS_TOKEN: token, RENDER_SPOOL: spool,
+    SMTP_URL: 'smtps://localhost', EMAIL_FROM: 'mailer@example.test' })
+  const log = t.mock.method(console, 'error', () => undefined)
+  const clock = Date.now()
+  let proof: URL | undefined
+  const server = createApp(database, config, { now: () => clock,
+    sendVerification: async (_recipient, link) => {
+      proof = link
+      throw new Error('private delivery exception')
+    } })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  config.origin = new URL(origin)
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    database.close()
+    rmSync(spool, { recursive: true, force: true })
+  })
+  const diagnostics = (key?: string) => fetch(origin + '/health/operations', {
+    headers: key ? { authorization: 'Bearer ' + key } : {},
+  })
+  assert.equal((await diagnostics()).status, 404)
+  assert.equal((await diagnostics('f'.repeat(64))).status, 404)
+  assert.equal((await fetch(origin + '/health/ready')).status, 200)
+  const initial = await (await diagnostics(token)).json()
+  assert.equal(initial.renderer.status, 'degraded')
+  assert.equal(initial.storage, 'writable')
+  assert.equal(initial.analytics, 'disabled')
+
+  const request = (path: string, body: object, cookie = '') => fetch(origin + path, {
+    method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  })
+  const email = 'private-address@example.test'
+  const password = 'private fixture password'
+  const registered = await request('/register', { name: 'Operations fixture', email, password })
+  assert.equal(registered.status, 503)
+  assert.ok(proof)
+  const id = registered.headers.get('x-request-id')
+  assert.match(id ?? '', /^[a-f0-9-]{36}$/)
+  const logged = JSON.stringify(log.mock.calls.map(call => call.arguments))
+  assert.ok(logged.includes(id!))
+  assert.ok(logged.includes('account_email_delivery_failed'))
+  assert.doesNotMatch(logged, /private delivery exception|private-address|proof=|private fixture password/)
+
+  const verification = await fetch(origin + proof.pathname + proof.search, { redirect: 'manual' })
+  const linkCookie = verification.headers.getSetCookie().find(value => value.startsWith('designdesk-proof='))!.split(';')[0]!
+  const signedIn = await request('/verify-email', { password }, linkCookie)
+  const session = signedIn.headers.getSetCookie().find(value => value.startsWith('designdesk='))!.split(';')[0]!
+  const created = await request('/api/v1/canvas', { title: 'Private operations canvas' }, session)
+  assert.equal(created.status, 201)
+  const { canvas } = await created.json()
+  const renamed = await request('/api/v1/canvas/' + canvas.id, { title: 'Canvas still writable' }, session)
+  assert.equal(renamed.status, 200)
+
+  const heartbeat = join(spool, '.renderer-heartbeat')
+  writeFileSync(heartbeat, '')
+  const healthy = await diagnostics(token)
+  assert.equal(healthy.headers.get('cache-control'), 'no-store')
+  const report = await healthy.json()
+  assert.equal(report.renderer.status, 'available')
+  assert.deepEqual(report.mail, { configured: true, recentFailure: true })
+  assert.doesNotMatch(JSON.stringify(report), /example.test|Canvas still writable|Private operations canvas|designdesk-render-ops-/)
+
+  utimesSync(heartbeat, new Date(clock - 31_000), new Date(clock - 31_000))
+  assert.equal((await (await diagnostics(token)).json()).renderer.status, 'degraded')
+  database.exec('PRAGMA query_only = ON')
+  assert.equal((await fetch(origin + '/health/live')).status, 200)
+  assert.equal((await fetch(origin + '/health/ready')).status, 503)
+  assert.equal((await diagnostics(token)).status, 503)
 })
 
 test('shutdown closes an open canvas event stream and refuses new streams', { timeout: 8000 }, async t => {
