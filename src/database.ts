@@ -17,6 +17,21 @@ function enqueueWebhook(trigger: string, action: string, event: string, conditio
   END;`
 }
 
+const nativeTaskMonitorSchema = `CREATE TABLE IF NOT EXISTS native_task_monitors (
+    session_digest TEXT NOT NULL REFERENCES native_sessions(token_digest) ON DELETE CASCADE,
+    task_id TEXT NOT NULL REFERENCES design_tasks(id) ON DELETE CASCADE,
+    terminal_state TEXT CHECK(terminal_state IN ('completed', 'failed', 'stopped')),
+    terminal_at INTEGER,
+    PRIMARY KEY(session_digest, task_id)
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS native_task_monitors_task ON native_task_monitors(task_id);
+  CREATE TRIGGER IF NOT EXISTS native_task_monitor_terminal AFTER UPDATE OF state ON design_tasks
+  WHEN OLD.state IN ('queued', 'running') AND NEW.state IN ('completed', 'failed', 'stopped')
+  BEGIN
+    UPDATE native_task_monitors SET terminal_state = NEW.state, terminal_at = NEW.updated_at
+    WHERE task_id = NEW.id AND terminal_state IS NULL;
+  END;`
+
 const migrations = [
   `CREATE TABLE instance_metadata (
     key TEXT PRIMARY KEY,
@@ -785,20 +800,29 @@ const migrations = [
   ) STRICT;
   CREATE INDEX slack_deliveries_due ON slack_deliveries(delivery, next_at);
   CREATE INDEX slack_deliveries_owner ON slack_deliveries(account_id, binding);`,
-  `CREATE TABLE native_task_monitors (
-    session_digest TEXT NOT NULL REFERENCES native_sessions(token_digest) ON DELETE CASCADE,
-    task_id TEXT NOT NULL REFERENCES design_tasks(id) ON DELETE CASCADE,
-    terminal_state TEXT CHECK(terminal_state IN ('completed', 'failed', 'stopped')),
-    terminal_at INTEGER,
-    PRIMARY KEY(session_digest, task_id)
+  nativeTaskMonitorSchema,
+  // Version 59 on the provider review branch already has Meta but lacks native monitors.
+  `CREATE TABLE IF NOT EXISTS meta_imports (
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    state TEXT NOT NULL CHECK(state IN ('pending', 'complete', 'failed')),
+    started_at INTEGER NOT NULL,
+    summary TEXT,
+    error TEXT,
+    PRIMARY KEY(canvas_id, id)
   ) STRICT;
-  CREATE INDEX native_task_monitors_task ON native_task_monitors(task_id);
-  CREATE TRIGGER native_task_monitor_terminal AFTER UPDATE OF state ON design_tasks
-  WHEN OLD.state IN ('queued', 'running') AND NEW.state IN ('completed', 'failed', 'stopped')
-  BEGIN
-    UPDATE native_task_monitors SET terminal_state = NEW.state, terminal_at = NEW.updated_at
-    WHERE task_id = NEW.id AND terminal_state IS NULL;
-  END;`,
+  CREATE INDEX IF NOT EXISTS meta_import_time ON meta_imports(started_at);
+  CREATE TABLE IF NOT EXISTS meta_creative_frames (
+    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    ad_account TEXT NOT NULL,
+    id TEXT NOT NULL,
+    frame_id TEXT NOT NULL REFERENCES frames(id) ON DELETE CASCADE,
+    PRIMARY KEY(canvas_id, page_id, ad_account, id)
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS meta_creative_frame ON meta_creative_frames(frame_id);
+  ${nativeTaskMonitorSchema}`,
 ]
 
 export function writeTransaction<T>(database: DatabaseSync, work: () => T) {

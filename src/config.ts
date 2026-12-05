@@ -2,6 +2,7 @@ import { readAgentOAuthClients } from './agent-oauth.js'
 import { readAssetHosts } from './asset-import.js'
 import { readModelKeyring } from './model-accounts.js'
 import { readIntegrationConfig } from './integrations.js'
+import { readMetaConfig } from './meta-creatives.js'
 import { readSlackConfig } from './slack-delegation.js'
 import { isAbsolute } from 'node:path'
 
@@ -106,6 +107,7 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     mail,
     oidc: readOidcConfig(values),
     integrations: readIntegrationConfig(values),
+    meta: readMetaConfig(values),
     slack: readSlackConfig(values),
     agentOAuthClients: readAgentOAuthClients(values.AGENT_OAUTH_CLIENTS),
     host: values.HOST ?? '127.0.0.1',

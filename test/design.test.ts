@@ -2947,3 +2947,270 @@ test('Slack verifies signed routing, queues one job, and avoids retrying an unce
   assert.equal((await send(path + '/agent-connections', owner, { action: 'revoke', id: intakeID })).status, 200)
   assert.equal((await deliver({ ...envelope, event_id: 'EvAfterRevoke' })).status, 403)
 })
+
+test('Meta creative imports stay in the selected account and support scheduled handoffs', { timeout: 25_000 }, async t => {
+  const database = openDatabase(':memory:')
+  let server: ReturnType<typeof createApp> | undefined, origin = '', ownerCookie = '', strangerCookie = ''
+  const graphAccount = '123456789', token = 'fixture-meta-read-token-value'
+  async function close() {
+    const active = server
+    if (!active) return
+    server = undefined
+    active.closeAllConnections()
+    await new Promise<void>((resolve, reject) => active.close(error => error ? reject(error) : resolve()))
+  }
+  async function listen(config: ReturnType<typeof readConfig>, options?: Parameters<typeof createApp>[2]) {
+    server = createApp(database, config, options)
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    config.origin = new URL(origin)
+  }
+  t.after(async () => { await close(); database.close() })
+  await listen(readConfig({}))
+  const send = (path: string, body?: object, cookie = ownerCookie) => fetch(origin + path, { method: body ? 'POST' : 'GET',
+    redirect: 'manual', headers: { origin, cookie, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+  async function register(name: string) {
+    const response = await send('/register', { email: name + '@example.test', name, password: 'Meta import fixture passphrase' }, '')
+    assert.equal(response.status, 303)
+    return response.headers.getSetCookie()[0]!.split(';')[0]!
+  }
+  ownerCookie = await register('meta-owner')
+  strangerCookie = await register('meta-stranger')
+  const owner = String(database.prepare("SELECT id FROM accounts WHERE email = 'meta-owner@example.test'").get()?.id)
+  const { canvas } = await (await send('/api/v1/canvas', { title: 'Creative import' })).json()
+  const { canvas: other } = await (await send('/api/v1/canvas', { title: 'Other workspace' })).json()
+  await close()
+
+  const page = canvas.pages[0].id, route = '/api/v1/canvas/' + canvas.id, endpoint = route + '/meta-creatives'
+  const automation = route + '/automations'
+  const config = readConfig({ META_GRAPH_VERSION: 'v25.0', META_AD_ACCOUNT_ID: 'act_' + graphAccount, META_READ_TOKEN: token,
+    META_DESIGNDESK_OWNER_ID: owner, META_DESIGNDESK_CANVAS_ID: canvas.id, META_MEDIA_HOSTS: 'images.example.test' })
+  const png = readFileSync(new URL('../../test/fixtures/transparent.png', import.meta.url))
+  let ads: unknown[] = [], reads = 0, downloads = 0
+  const remote = (id: string, values: object) => ({ account_id: graphAccount, creative: { id, ...values } })
+  await listen(config, {
+    fetchMeta: async (input, options) => {
+      reads++
+      const url = new URL(String(input))
+      assert.equal(url.origin, 'https://graph.facebook.com')
+      assert.equal(url.pathname, '/v25.0/act_' + graphAccount + '/ads')
+      assert.equal(url.searchParams.get('limit'), '4')
+      assert.equal(url.searchParams.has('access_token'), false)
+      assert.match(url.searchParams.get('filtering') ?? '', /ad.updated_time/)
+      assert.equal(options?.redirect, 'error')
+      assert.equal(new Headers(options?.headers).get('authorization'), 'Bearer ' + token)
+      return Response.json({ data: ads, paging: { next: 'https://elsewhere.example.test/never' } })
+    },
+    async downloadAsset(url) {
+      downloads++
+      assert.equal(url.origin, 'https://images.example.test')
+      return { bytes: png, type: 'image/png' }
+    },
+  })
+  assert.equal((await send(endpoint, { page, requestId: randomUUID() }, strangerCookie)).status, 403)
+  assert.equal((await send('/api/v1/canvas/' + other.id + '/meta-creatives', { page: other.pages[0].id, requestId: randomUUID() })).status, 403)
+  assert.equal((await send(endpoint, { page: other.pages[0].id, requestId: randomUUID() })).status, 422)
+  assert.equal(reads, 0)
+  const launch = (requestId = randomUUID()) => send(endpoint, { page, requestId, account: 'act_999999999' })
+  const empty = await launch()
+  assert.equal(empty.status, 200)
+  assert.deepEqual((await empty.json()).result, { frames: [], skipped: 0, seen: 0 })
+
+  ads = [{ ...remote('12345601', { image_url: 'https://images.example.test/ad.png' }), account_id: '999999999' }]
+  assert.equal((await launch()).status, 502)
+  assert.equal(downloads, 0)
+  ads = [
+    remote('12345602', { name: 'Missing image and copy' }),
+    remote('12345603', { name: 'Unapproved host', image_url: 'https://other.example.test/ad.png' }),
+    remote('12345604', { name: 'Editable launch', title: '<script>Offer</script>', body: 'Sale & launch',
+      image_url: 'https://images.example.test/ad.png', call_to_action_type: 'LEARN_MORE' }),
+  ]
+  const id = randomUUID()
+  const response = await launch(id)
+  assert.equal(response.status, 200)
+  const receipt = await response.json()
+  assert.equal(receipt.result.skipped, 2)
+  assert.equal(receipt.result.seen, 3)
+  assert.equal(receipt.result.frames.length, 1)
+  const frame = database.prepare('SELECT source, media_document FROM frames WHERE id = ?').get(receipt.result.frames[0].id)
+  assert.match(String(frame?.source), /&lt;script&gt;Offer&lt;\/script&gt;/)
+  assert.match(String(frame?.source), /Sale &amp; launch/)
+  assert.match(String(frame?.source), /learn more/)
+  assert.ok(JSON.parse(String(frame?.media_document)).image)
+  const readCount = reads
+  assert.deepEqual(await (await launch(id)).json(), receipt)
+  assert.equal(reads, readCount)
+  assert.deepEqual((await (await launch()).json()).result, { frames: [], skipped: 3, seen: 3 })
+  assert.equal(downloads, 1)
+  assert.doesNotMatch(await (await send(endpoint)).text(), new RegExp(token))
+
+  ads = [remote('12345605', { name: 'Scheduled launch', image_url: 'https://images.example.test/scheduled.png' })]
+  const scheduled = await send(automation, { action: 'create', name: 'Meta scheduled handoff', trigger: 'schedule', enabled: true,
+    preset: 'meta-handoff', page, zone: 'UTC', time: '00:00', frequency: 'daily' })
+  assert.equal(scheduled.status, 201)
+  const { id: automationID } = await scheduled.json()
+  let run
+  for (let attempt = 0; attempt < 160; attempt++) {
+    run = database.prepare('SELECT state, handoff, message FROM automation_runs WHERE automation = ?').get(automationID)
+    if (run?.state === 'completed' || run?.state === 'failed') break
+    await delay(50)
+  }
+  assert.equal(run?.state, 'completed', String(run?.message))
+  const handoff = JSON.parse(String(run?.handoff))
+  assert.equal(handoff.frames.length, 1)
+  assert.equal(database.prepare('SELECT title FROM frames WHERE id = ?').get(handoff.frames[0])?.title, 'Scheduled launch')
+  assert.equal(downloads, 2)
+})
+
+test('GitHub ticket handoffs check approval and never repeat an unconfirmed write after restart', { timeout: 30_000 }, async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'designdesk-tickets-'))
+  const path = join(directory, 'fixture.sqlite')
+  const config = readConfig({ INTEGRATION_KEY: '2c'.repeat(32) })
+  let database = openDatabase(path)
+  let server: ReturnType<typeof createApp> | undefined
+  let origin = '', cookie = '', posts = 0
+  let beforeWrite: (() => Promise<void>) | undefined
+  let loseResponse = true
+  const payloads: { title: string, body: string }[] = []
+  const repository = 'fixture/design-issues'
+  const token = 'github_pat_fixture_only_not_a_real_token'
+  const repositoryPath = '/repos/' + repository
+  const fetchRepository: typeof fetch = async (input, options) => {
+    const url = new URL(String(input))
+    assert.equal(url.origin, 'https://api.github.com')
+    assert.equal(new Headers(options?.headers).get('authorization'), 'Bearer ' + token)
+    assert.equal(options?.redirect, 'error')
+    if (url.pathname === repositoryPath) {
+      const check = beforeWrite
+      beforeWrite = undefined
+      await check?.()
+      return Response.json({ id: 123, full_name: repository, has_issues: true })
+    }
+    assert.equal(url.pathname, repositoryPath + '/issues')
+    assert.equal(options?.method, 'POST')
+    posts++
+    payloads.push(JSON.parse(String(options?.body)))
+    if (loseResponse) throw new Error('Connection lost after GitHub accepted this issue')
+    return Response.json({ number: 2 }, { status: 201 })
+  }
+  async function start() {
+    const app = createApp(database, config, { fetchRepository })
+    app.listen(0, '127.0.0.1')
+    await once(app, 'listening')
+    origin = 'http://127.0.0.1:' + (app.address() as AddressInfo).port
+    config.origin = new URL(origin)
+    server = app
+  }
+  async function stop() {
+    const app = server
+    if (!app) return
+    server = undefined
+    app.closeAllConnections()
+    await new Promise<void>((resolve, reject) => app.close(error => error ? reject(error) : resolve()))
+    database.close()
+  }
+  t.after(async () => { await stop(); rmSync(directory, { recursive: true, force: true }) })
+  await start()
+  function send(route: string, fields?: object) {
+    return fetch(origin + route, { method: fields ? 'POST' : 'GET', redirect: 'manual',
+      headers: { origin, cookie, 'content-type': 'application/json' }, body: fields ? JSON.stringify(fields) : undefined })
+  }
+  const signed = await send('/register', { email: 'tickets@example.test', name: 'Owner', password: 'Ticket fixture passphrase' })
+  assert.equal(signed.status, 303)
+  cookie = signed.headers.getSetCookie()[0]!.split(';')[0]!
+  const makeCanvas = async (title: string) => (await (await send('/api/v1/canvas', { title })).json()).canvas
+  const canvas = await makeCanvas('Ticket handoff')
+  const other = await makeCanvas('Other canvas')
+  const canvasPath = '/api/v1/canvas/' + canvas.id
+  const repositoryRoute = canvasPath + '/repository-import'
+  const connection = await send(repositoryRoute, { action: 'connect', repository, token })
+  assert.equal(connection.status, 200)
+  const { id: ticketGrant } = await connection.json()
+  const route = canvasPath + '/automations'
+  const preset = { action: 'create', trigger: 'manual', name: 'Ticket handoff', preset: 'ticket-handoff', ticketGrant }
+  assert.equal((await send('/api/v1/canvas/' + other.id + '/automations', preset)).status, 404)
+  assert.equal((await send(route, { ...preset, steps: ['ticket', 'record'] })).status, 422)
+  const configured = await send(route, preset)
+  assert.equal(configured.status, 201)
+  const { id } = await configured.json()
+  const run = async (id: string) => send(route, { action: 'run', id })
+  const until = async (id: string, expected: string, ticketState?: string) => {
+    for (let tries = 0; tries < 100; tries++) {
+      const response = await send(route)
+      const { workflows } = await response.json()
+      const entry = workflows.find((flow: { id: string }) => flow.id === id)?.history[0]
+      if (entry?.state === expected && (!ticketState || entry.handoff?.ticket?.state === ticketState)) return entry
+      await delay(50)
+    }
+    throw new Error('Ticket run did not reach ' + expected)
+  }
+  assert.equal((await run(id)).status, 200)
+  const submitted = await until(id, 'running', 'unconfirmed')
+  assert.equal(posts, 1)
+  await stop()
+  database = openDatabase(path)
+  await start()
+  const failed = await until(id, 'failed')
+  assert.equal(failed.id, submitted.id)
+  assert.equal(failed.handoff.ticket.state, 'unconfirmed')
+  assert.match(failed.message, /may have created this ticket/)
+  assert.equal(posts, 1)
+  assert.match(payloads[0]!.body, new RegExp(failed.id))
+  assert.doesNotMatch(payloads[0]!.body, /github_pat_/)
+  const history = await send('/canvas/' + canvas.id + '/automations')
+  assert.equal(history.status, 200)
+  const historyHtml = await history.text()
+  assert.ok(historyHtml.includes('<code>' + failed.id + '</code>'))
+  assert.ok(historyHtml.includes('href="https://github.com/' + repository + '/issues"'))
+  assert.equal((await run(id)).status, 409)
+  assert.equal((await send(route, { action: 'delete', id })).status, 409)
+  assert.equal((await until(id, 'failed')).handoff.ticket.state, 'unconfirmed')
+  assert.equal(posts, 1)
+  assert.equal((await send(route, { action: 'review-ticket', id, run: failed.id })).status, 200)
+  loseResponse = false
+  assert.equal((await run(id)).status, 200)
+  const created = await until(id, 'completed')
+  assert.deepEqual(created.handoff.ticket, { state: 'sent', repository, url: 'https://github.com/' + repository + '/issues/2' })
+  assert.equal(posts, 2)
+
+  const { frame } = await (await send(canvasPath + '/frames', {
+    action: 'create', page: canvas.pages[0].id, title: 'Review', source: '<p>Private design</p>',
+  })).json()
+  assert.equal((await send(canvasPath + '/approvals', {
+    action: 'approve', frames: [{ frame: frame.id, revision: frame.revision }],
+  })).status, 200)
+  const approval = await send(route, { ...preset, trigger: 'approval' })
+  assert.equal(approval.status, 201)
+  const { id: approvalFlow } = await approval.json()
+  assert.equal((await run(approvalFlow)).status, 200)
+  const approvedTicket = await until(approvalFlow, 'completed')
+  assert.equal(posts, 3)
+  const { revision } = approvedTicket.handoff.approvals[0]
+  const preview = `/canvas/${canvas.id}/frames/${frame.id}/preview?revision=${revision}`
+  assert.ok(payloads[2]!.body.split('\n').includes('- ' + origin + preview))
+
+  const guest = await fetch(origin + preview + '&measure=1', { redirect: 'manual' })
+  assert.equal(guest.status, 303)
+  assert.equal(guest.headers.get('location'), '/signin?next=' + encodeURIComponent(preview))
+  const signIn = await fetch(origin + '/signin', { method: 'POST', redirect: 'manual', headers: {
+    origin, 'content-type': 'application/json',
+  }, body: JSON.stringify({ email: 'tickets@example.test', password: 'Ticket fixture passphrase', next: preview }) })
+  assert.equal(signIn.status, 303)
+  assert.equal(signIn.headers.get('location'), preview)
+
+  const unconfirmedApproval = await send(route, { ...preset, name: 'Revoked approval', trigger: 'approval' })
+  assert.equal(unconfirmedApproval.status, 201)
+  const { id: revokedFlow } = await unconfirmedApproval.json()
+  beforeWrite = async () => {
+    assert.equal((await send(canvasPath + '/frames', {
+      action: 'edit', frame: frame.id, revision: 1, source: '<p>Superseded</p>',
+    })).status, 200)
+  }
+  assert.equal((await run(revokedFlow)).status, 200)
+  await until(revokedFlow, 'stopped')
+  assert.equal(posts, 3)
+  const saved = await send(preview)
+  assert.equal(saved.status, 200)
+  assert.match(await saved.text(), /Private design/)
+})

@@ -44,18 +44,19 @@ function unavailable(message: string) {
   return new RequestError(422, 'ASSET_SOURCE_UNAVAILABLE', message)
 }
 
-function downloader(proxy: string | undefined): DownloadAsset {
+function downloader(proxy: string | undefined, types: readonly string[]): DownloadAsset {
   const connection = proxy ? { agent: new Agent({ proxyEnv: { HTTPS_PROXY: proxy } }) }
     : { agent: false as const, family: 4, lookup: publicLookup }
   return (url, signal) => new Promise((resolve, reject) => {
     const request = get(url, { ...connection, signal, maxHeaderSize: 8192,
-      headers: { accept: imageTypes.join(', '), 'accept-encoding': 'identity' } }, async response => {
+      headers: { accept: types.join(', '), 'accept-encoding': 'identity' } }, async response => {
         try {
           const type = response.headers['content-type']?.split(';')[0]?.trim().toLowerCase() ?? ''
           const encoding = response.headers['content-encoding']
           const length = response.headers['content-length']
-          if (response.statusCode !== 200 || !imageTypes.includes(type) || (encoding && encoding !== 'identity')) {
-            throw unavailable('The approved URL must return a PNG or SVG directly, with no redirects or HTTP compression.')
+          if (response.statusCode !== 200 || !types.includes(type) || (encoding && encoding !== 'identity')) {
+            throw unavailable(types === imageTypes ? 'The approved URL must return a PNG or SVG directly, with no redirects or HTTP compression.'
+              : 'The approved URL must return a supported image directly, with no redirects or HTTP compression.')
           }
           if (length !== undefined && Number(length) > mediaUploadLimit) throw unavailable('Keep the image under 5 MiB.')
           const chunks: Buffer[] = []
@@ -76,7 +77,8 @@ function downloader(proxy: string | undefined): DownloadAsset {
   })
 }
 
-export function createAssetImporter(hosts: Set<string>, proxy?: string, download = downloader(proxy)) {
+export function createAssetImporter(hosts: Set<string>, proxy?: string, supplied?: DownloadAsset, types: readonly string[] = imageTypes) {
+  const download = supplied ?? downloader(proxy, types)
   let active = 0
   return {
     enabled: hosts.size > 0,

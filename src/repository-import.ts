@@ -103,6 +103,46 @@ export function createRepositoryImport(database: DatabaseSync, canvases: ReturnT
     return result as { id: number, default_branch?: string }
   }
 
+  function ticketRepository(account: string, canvas: string, id: unknown) {
+    return grant({ id: account, canvas }, id).repository
+  }
+
+  async function createTicket(access: Access, id: string, ticket: { title: string, body: string }, reserve: () => boolean) {
+    editable(access)
+    const row = grant(access, id)
+    const secret = decrypt(row)
+    await verify(row.repository, secret, row.remote_id)
+    editable(access)
+    grant(access, id)
+    if (!reserve()) return { state: 'rejected' } as const
+    try {
+      const response = await transport('https://api.github.com/repos/' + row.repository + '/issues', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8_000),
+        headers: { authorization: 'Bearer ' + secret, accept: 'application/vnd.github+json',
+          'content-type': 'application/json', 'user-agent': 'DesignDesk', 'x-github-api-version': '2022-11-28' },
+        body: JSON.stringify(ticket),
+      })
+      if (response.status !== 201) {
+        await response.body?.cancel()
+        return { state: [400, 401, 403, 404, 410, 422].includes(response.status) ? 'rejected' : 'unconfirmed' } as const
+      }
+      const chunks: Uint8Array[] = []
+      let size = 0
+      for await (const chunk of response.body ?? []) {
+        size += chunk.length
+        if (size > 64 * 1024) return { state: 'unconfirmed' } as const
+        chunks.push(chunk)
+      }
+      const issue = JSON.parse(Buffer.concat(chunks, size).toString('utf8'))
+      if (Number.isSafeInteger(issue?.number) && issue.number > 0) {
+        return { state: 'sent', url: 'https://github.com/' + row.repository + '/issues/' + issue.number } as const
+      }
+    } catch {
+      // A failure after reservation cannot establish that GitHub discarded the request.
+    }
+    return { state: 'unconfirmed' } as const
+  }
+
   async function snapshot(row: Grant, secret: string) {
     const remote = await verify(row.repository, secret, row.remote_id)
     const branch = remote.default_branch
@@ -255,5 +295,5 @@ export function createRepositoryImport(database: DatabaseSync, canvases: ReturnT
     return { repository: card.repository, commit: card.commit, path: card.path, source: text, untrusted: true }
   }
 
-  return { action, list, workMetadata, workContext }
+  return { action, list, workMetadata, workContext, ticketRepository, createTicket }
 }
