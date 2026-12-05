@@ -1,5 +1,20 @@
 # Development status
 
+## 5 December 2026 · M5 provider implementation acceptance
+
+These six issues meet the implementation acceptance criteria with controlled provider responses. Live provider acceptance stays on the M5 umbrella [#6](https://github.com/Akgithub2028/DesignDesk/issues/6) for authorized test accounts and egress.
+
+| Feature | Passing test evidence | Live check pending |
+| --- | --- | --- |
+| AI-04 #44 | `hosted model accounts isolate encrypted credentials, route explicit usage, and fail safely on withdrawal or revocation` | OpenAI and Anthropic catalog, billing attribution and revocation with approved BYOK keys. |
+| AI-08 #51 | `canvas image tools enforce consent, capabilities, replay and quotas and keep descriptions lease-scoped` | Image generation and descriptions with an entitled BYOK account. |
+| AUT-02 #53 | `approval automations group revisions once across restart and stop a dependent step when approval changes` and `GitHub ticket handoffs check approval and never repeat an unconfirmed write after restart` | End-to-end automation with approved Slack, Meta and GitHub test destinations. |
+| INT-02 #59 | `Linear delegation checks the signature, actor and team and creates only one private canvas` | OAuth, signed delivery and result posting in an approved Linear workspace. |
+| INT-03 #60 | `Slack verifies signed routing, queues one job, and avoids retrying an uncertain thread reply` | Signed mention and reply delivery in an approved Slack workspace and channel. |
+| INT-04 #61 | `Meta creative imports stay in the selected account and support scheduled handoffs` | Read-only import from an authorized test ad account and approved media hosts. |
+
+PR #146 merged the shared native design API. CLI-02 #55 still needs the desktop shell and distribution. MOB-01–03 #68–70 still need platform clients or platform delivery and device checks. WSP-03 #71 and AI-06 #72 remain gated on approved billing and subscription pilots.
+
 ## 5 December 2026 · M5 model catalog refresh
 
 - **P1 AI-04 #44** adds an account-scoped model refresh in settings and API. Supported model choices update after a successful check, and a withdrawn default is shown as unavailable. An unsuccessful check preserves the last verified catalog. An in-flight refresh cannot overwrite a changed credential.
