@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Config } from './config.js'
 import { RequestError } from './http.js'
 import { applyVerifiedWorkspaceInvites } from './workspaces.js'
+import { requireWorkspaceBillingClosed } from './workspace-entitlements.js'
 
 const minute = 60_000
 const digest = (proof: string) => createHash('sha256').update(proof).digest('hex')
@@ -98,6 +99,7 @@ export function createProfiles(database: DatabaseSync, config: Config, now = Dat
             database.prepare('UPDATE workspaces SET owner_id = ? WHERE id = ?').run(successor, workspace.id!)
             database.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND account_id = ?').run(workspace.id!, successor)
           } else {
+            requireWorkspaceBillingClosed(database, String(workspace.id))
             database.prepare('DELETE FROM workspaces WHERE id = ?').run(workspace.id!)
           }
         }

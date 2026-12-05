@@ -12,6 +12,7 @@ export type { Page } from './pages.js'
 import { createWorkspaces } from './workspaces.js'
 import { withSaveReceipt } from './save-receipts.js'
 import { writeTransaction } from './database.js'
+import { requireWorkspaceGrowth } from './workspace-entitlements.js'
 
 export type MemberRole = 'view' | 'comment' | 'edit'
 export type CanvasRole = 'owner' | MemberRole
@@ -231,6 +232,7 @@ export function createCanvases(database: DatabaseSync) {
       const id = randomUUID()
       writeTransaction(database, () => {
         const workspace = resolveWorkspace(owner, workspaceInput)
+        if (workspace) requireWorkspaceGrowth(database, workspace.id)
         database.prepare('INSERT INTO canvases (id, owner_id, title, updated_at, workspace_id) VALUES (?, ?, ?, ?, ?)')
           .run(id, owner, name, Date.now(), workspace?.id ?? null)
         database.prepare('INSERT INTO pages (id, canvas_id, title, position) VALUES (?, ?, ?, 0)').run(randomUUID(), id, 'Page 1')
@@ -363,8 +365,9 @@ export function createCanvases(database: DatabaseSync) {
     move(accountId: string, id: string, workspaceInput: unknown) {
       database.exec('BEGIN IMMEDIATE')
       try {
-        requireOwner(accountId, id)
+        const canvas = requireOwner(accountId, id)
         const workspace = resolveWorkspace(accountId, workspaceInput)
+        if (workspace && workspace.id !== canvas.workspace_id) requireWorkspaceGrowth(database, workspace.id)
         if (workspace?.allow_links === 0) {
           database.prepare('DELETE FROM canvas_share_links WHERE canvas_id = ?').run(id)
           database.prepare('DELETE FROM gallery_listings WHERE canvas_id = ?').run(id)

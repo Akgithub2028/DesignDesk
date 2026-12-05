@@ -1,3 +1,4 @@
+import type { WorkspaceBillingSummary } from './workspace-billing.js'
 import type { frameHistory } from './frame-history.js'
 import { taskSpecialists } from './task-context.js'
 import type { taskSkills } from './task-context.js'
@@ -943,7 +944,7 @@ export function workspaceDirectory(name: string, teams: Workspace[]) {
 
 export function workspacePage(name: string, team: Workspace, canvases: Canvas[], roster?: {
   members: WorkspaceMember[], invitations: WorkspaceInvite[],
-}) {
+}, plan?: WorkspaceBillingSummary) {
   const path = `/workspace/${team.id}`
   const people = roster ? [
     ...roster.members.map(m => ({ email: m.email, label: m.name, role: m.role, pending: false })),
@@ -963,6 +964,21 @@ export function workspacePage(name: string, team: Workspace, canvases: Canvas[],
         <a href="/canvas/${canvas.id}">${escape(canvas.title)}</a>
       </li>`).join('')}</ul>` : '<p>No canvases in this workspace yet.</p>'}
     </section>
+    ${plan ? `<section aria-labelledby="workspace-billing">
+      <h2 id="workspace-billing">Test billing</h2>
+      <p>Plan status: ${escape(plan.state)}. Seats in use: ${plan.occupied}${plan.subscribed ? ` of ${plan.seats}` : ''}.</p>
+      ${plan.checkoutSeats ? `<p>A checkout for ${plan.checkoutSeats} seats is pending.</p>` : ''}
+      ${team.role === 'owner' ? `
+        ${plan.subscribed ? `<form method="post" action="${path}/billing">
+          <button name="action" value="portal">Open billing portal</button>
+        </form>` : ''}
+        <form method="post" action="${path}/billing" class="access-grant">
+          <label>Seats<input type="number" name="seats" required min="${plan.occupied}" max="100" value="${plan.checkoutSeats ?? Math.max(plan.occupied, plan.seats)}"></label>
+          ${!plan.subscribed || ['canceled', 'incomplete_expired'].includes(plan.state)
+            ? '<button name="action" value="checkout">Open test checkout</button>'
+            : '<button name="action" value="seats">Review new seat count</button>'}
+        </form>` : ''}
+    </section>` : ''}
     ${roster ? `<section aria-labelledby="workspace-people">
       <h2 id="workspace-people">People</h2>
       <form method="post" action="${path}/members" class="access-grant">
