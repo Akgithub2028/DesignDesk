@@ -51,8 +51,15 @@ def main():
         initial = build("initial", "1.0.0")
         upgrade = build("upgrade", "1.1.0")
         untrusted = build("untrusted", "2.0.0", other_signing)
+        legacy = directory / "legacy.zip"
+        with ZipFile(initial) as package, ZipFile(legacy, "w") as archive:
+            for name in package.namelist():
+                if name not in ("LICENSE", "NOTICE"):
+                    archive.writestr(name, package.read(name))
+        execute("openssl", "pkeyutl", "-sign", "-rawin", "-inkey", signing, "-in", legacy,
+                "-out", str(legacy) + ".sig")
         update(initial, error="requires a trusted release public key")
-        update(initial, trusted)
+        update(legacy, trusted)
         assert (current / "VERSION").read_text().strip() == "1.0.0"
 
         tampered = directory / "tampered.zip"
@@ -75,6 +82,8 @@ def main():
         update(initial, error="Only a newer")
         update(upgrade, error="Only a newer")
         assert (current / "integrations/desktop/designdesk.py").is_file()
+        for name in ("LICENSE", "NOTICE"):
+            assert (current / name).read_bytes() == (ROOT / name).read_bytes()
         cli = subprocess.run(["node", current / "dist/src/cli.js"], capture_output=True, text=True)
         assert "INVALID_INPUT" in cli.stderr, cli
         print("Verified signed desktop install, upgrade, key pinning, tamper rejection and rollback protection")

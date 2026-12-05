@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Applied Apache-2.0 to first-party project files and included license notices in the production, renderer, desktop and Android packages.
+
 - Imported the approved functional handoff and reconciled the 67 feature identifiers.
 - Added a typed HTTP and SQLite foundation, migration guards and storage readiness checks.
 - Added password-account entry, durable revocable sessions, a responsive private canvas dashboard and initial canvas creation and renaming.

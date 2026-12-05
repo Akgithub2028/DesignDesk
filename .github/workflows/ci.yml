@@ -50,6 +50,9 @@ jobs:
             sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
           fi
           bash integrations/android/build-debug.sh
+          for file in LICENSE NOTICE; do
+            unzip -p integrations/android/build/designdesk-debug.apk "assets/$file" | cmp "$file" -
+          done
   android-notification-permission:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -95,4 +98,6 @@ jobs:
           pilot config --quiet
           pilot build app
           pilot up -d --wait --wait-timeout 60 app
+          pilot exec -T app sh -eu -c 'test -s LICENSE && test -s NOTICE &&
+            test -s /usr/local/LICENSE && grep -q "^-- nodemailer@" THIRD_PARTY_NOTICES.txt'
           pilot run --rm --no-deps proxy caddy validate --config /etc/caddy/Caddyfile

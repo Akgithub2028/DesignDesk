@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · M6 release gate
+
+- **M6 #7** reconciles the closed feature issues for OPS-03 #74, ADM-01 #73 and ADM-02 #75. The owner reviewed first-party provenance and approved Apache-2.0. The project license and notice are bundled with the app, renderer, desktop and Android artifacts. The app builds an npm notice file from the six reviewed runtime packages and rejects changed notice text.
+- **Verification** lint, type checking, build, all 50 Node tests, all 19 Chromium tests, both npm audits, signed desktop upgrade, and APK signature and license asset checks passed. The fresh production package passed SQLite readiness, private-default checks and Caddy validation. The network-disabled renderer emitted a heartbeat and generated a PNG. The [test report](../TEST_REPORT.md#m6-release-gate) and [license audit](../LICENSE_AUDIT.md) record the artifact evidence.
+- **Next release stage** M7 #8 retains public deployment, publication approval and review of corresponding source and notices for any redistributed upstream binaries. M5 issues #6, #71 and #72 remain open.
+
 ## 5 December 2026 · M6 operator diagnostics
 
 - **OPS-03 #74** adds a renderer-worker heartbeat and an optional operator-token diagnostics endpoint. Public liveness and SQLite readiness keep their existing contract. The diagnostics expose queue and lease counts, renderer state, recent mail and model failures, and disabled analytics. JSON failure logs carry a server-generated correlation ID.
@@ -16,7 +22,7 @@
 
 - **ADM-02 #75** adds administrator overrides for password signup, verified default-workspace enrollment, and automatic OIDC sign-in. Successful administrator sign-in through the configured issuer is required to enable the redirect. Direct password sign-in remains available at `/signin?manual=1`.
 - **Verification** lint, type checking, build, and all 13 selected foundation, administration, workspace and OIDC tests passed. The fixtures cover role denial, signup toggles and default reset, verified enrollment, support-session denial and the SSO lockout safeguard. Chromium verified the support preview and exit, and exercised signup off and reset through the settings form.
-- **M6 #7** lockfile review found six runtime entries with MIT, MIT-0 or BSD-2-Clause declarations. Both npm audit commands reported zero known advisories. Release artifact notices and licensing sign-off remain open in the [license audit](../LICENSE_AUDIT.md).
+- **Initial M6 audit** found six runtime entries with MIT, MIT-0 or BSD-2-Clause declarations. The release gate entry above records the completed license approval and package checks.
 
 ## 5 December 2026 · Free-tier launch MVP
 

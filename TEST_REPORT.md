@@ -95,3 +95,20 @@ Local verification for #8 and OPS-01 passed lint, type checking, build, 18 Node 
 ## M4 product experience and design system
 
 Ran lint, type checking, TypeScript build, 21 Node fixtures and 19 Chromium journeys. The M4 fixtures cover persistence and OS appearance, localized dashboard and editor chrome, starter and deduplicated feedback, gallery copy and withdrawal, typed token aliases and per-frame theme isolation, nested component propagation and detachment, workspace release scope and overrides, custom font and pasted transparent PNG rendering across reload, restricted HTML export, and accepted design guidance with a removed exemplar. The font and image fixtures contain original synthetic artwork. General asset ingestion, automated memory distillation, full accessibility auditing and production verification follow later milestones.
+
+## M6 release gate
+
+The 5 December 2026 review for [#7](https://github.com/Akgithub2028/DesignDesk/issues/7) builds on OPS-03 #74, ADM-01 #73 and ADM-02 #75.
+
+| Check | Observed result |
+| --- | --- |
+| `npm ci`, `npm run lint`, `npm run typecheck`, and `npm test` | Passed with 50 Node tests. Cases include tenant isolation, permission revocation, signed provider events, read-only support and safe SSO fallback. |
+| `CHROMIUM_PATH=/usr/bin/chromium node --test dist/test/browser.test.js` | Passed all 19 tests with synthetic accounts and designs. |
+| `npm audit` and `npm audit --omit=dev` | Both reported zero known advisories for the locked dependency set. |
+| Runtime notice check | A clean production-only install generated six original package notices. Modifying a copied notice in a disposable install caused verification to fail. |
+| Local production Compose package | The rebuilt app became ready and retained first-party, npm and Node.js license files. Anonymous canvas access returned 401, admin and operator diagnostics returned 404, and signup returned 403. Caddy validated the configuration. The Cloud build used the existing optional CA secret to preserve npm TLS verification. |
+| Isolated renderer | The network-disabled worker published its heartbeat, produced a 200 × 150 PNG, and retained the first-party license and Debian Chromium and Poppler copyright files. |
+| Signed native packages | The desktop fixture accepted a legacy signed install and upgraded it to a package with byte-for-byte license files. The Android debug APK build verified its signature and contained matching license and notice assets. |
+| Source and artifact licensing | The owner approved first-party Apache-2.0 after reviewing private provenance. The [license audit](LICENSE_AUDIT.md) records the source and artifact boundaries. |
+
+Public TLS on the launch host, replacement-host recovery, and public artifact release remain in M7.

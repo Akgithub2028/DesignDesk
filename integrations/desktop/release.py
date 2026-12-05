@@ -14,7 +14,9 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = "VERSION"
-FILES = ("integrations/desktop/designdesk.py", "dist/src/cli.js", "dist/src/cli-local.js")
+CLIENT_FILES = ("integrations/desktop/designdesk.py", "dist/src/cli.js", "dist/src/cli-local.js")
+FILES = (*CLIENT_FILES, "LICENSE", "NOTICE")
+LEGACY_CONTENTS = {*CLIENT_FILES, VERSION, "package.json"}
 CONTENTS = {*FILES, VERSION, "package.json"}
 MAX_PACKAGE = 512 * 1024
 SIGNATURE_SIZE = 64
@@ -71,7 +73,8 @@ def build(release, key, output):
 def unpack(data):
     with ZipFile(io.BytesIO(data)) as archive:
         names = archive.namelist()
-        if set(names) != CONTENTS or len(names) != len(CONTENTS):
+        unique = set(names)
+        if len(names) != len(unique) or unique not in (CONTENTS, LEGACY_CONTENTS):
             raise ValueError("The signed package has unexpected files.")
         if sum(entry.file_size for entry in archive.infolist()) > MAX_PACKAGE:
             raise ValueError("The unpacked release exceeds the size limit.")
