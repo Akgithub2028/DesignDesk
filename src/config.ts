@@ -80,6 +80,10 @@ export function readConfig(values: NodeJS.ProcessEnv) {
   }
   const renderSpool = values.RENDER_SPOOL || undefined
   if (renderSpool && !isAbsolute(renderSpool)) throw new Error('RENDER_SPOOL must be an absolute path')
+  const adminEmails = new Set((values.ADMIN_EMAILS ?? '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean))
+  if ([...adminEmails].some(email => email.length > 254 || !/^[^\s@]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email))) {
+    throw new Error('ADMIN_EMAILS must contain comma-separated email addresses.')
+  }
   const operationsToken = values.OPERATIONS_TOKEN || undefined
   if (operationsToken && !/^[a-f0-9]{64}$/i.test(operationsToken)) {
     throw new Error('OPERATIONS_TOKEN must contain 32 hexadecimal bytes.')
@@ -124,6 +128,7 @@ export function readConfig(values: NodeJS.ProcessEnv) {
     assetImportHosts: readAssetHosts(values.ASSET_IMPORT_HOSTS),
     assetImportProxy,
     websiteCaptureHosts: readAssetHosts(values.WEBSITE_CAPTURE_HOSTS, 'WEBSITE_CAPTURE_HOSTS'),
+    adminEmails,
     operationsToken: operationsToken ? Buffer.from(operationsToken, 'hex') : undefined,
     webhookHosts,
     webhookKey: webhookKey ? Buffer.from(webhookKey, 'hex') : undefined,

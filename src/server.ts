@@ -43,6 +43,8 @@ import { createCanvases } from './canvases.js'
 import type { Config } from './config.js'
 import { discoveryPreferences, readDiscovery, saveDiscoveryPreferences } from './discovery.js'
 import { createOperations } from './operations.js'
+import { createInstanceAdmin } from './instance-admin.js'
+import { instanceAdminPage, supportViewPage } from './ui.js'
 import { json, readBody, readBytes, RequestError, send } from './http.js'
 import { createNativeAuth } from './native-auth.js'
 import type { Frame } from './frames.js'
@@ -139,6 +141,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
   fetchStripe?: typeof fetch,
   fetchRepository?: typeof fetch,
 } = {}) {
+  const admin = createInstanceAdmin(database, config.adminEmails, options.now)
   const operations = createOperations(database, config, options.now)
   const billing = createWorkspaceBilling(database, config.stripe, () => config.origin, options.fetchStripe, options.now)
   const nativeAuth = createNativeAuth(database, options.now)
@@ -307,6 +310,35 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const api = path.startsWith('/api/')
     const method = request.method
     const post = method === 'POST'
+    const support = admin.support(token)
+    if (support) {
+      if ((path === '/admin/support' || path === '/api/v1/admin/support') && post && account && token) {
+        if (request.headers.origin !== config.origin.origin) throw new RequestError(403, 'ORIGIN_DENIED', 'Exit support from DesignDesk.')
+        const fields = await readBody(request)
+        if (fields.action !== 'exit') throw new RequestError(403, 'SUPPORT_READ_ONLY', 'Exit support view before making changes.')
+        admin.endSupport(account.id, token, support)
+        return api ? json(response, 200, { active: false }) : redirect(response, admin.allowed(account.id) ? '/admin' : '/')
+      }
+      if (method === 'GET' && path === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
+      if (method === 'GET' && (path === '/admin/support' || path === '/api/v1/admin/support' || path === '/admin/support/preview')) {
+        admin.requireAdmin(account?.id)
+        if (path === '/admin/support/preview') {
+          const frame = admin.frame(support.canvas, url.searchParams.get('frame'))
+          response.writeHead(200, {
+            'content-type': 'text/html; charset=utf-8',
+            'cache-control': 'no-store',
+            'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'",
+            'x-content-type-options': 'nosniff',
+            'referrer-policy': 'no-referrer',
+          })
+          return response.end(framePreview(frame.source, frame.fill, frame.layer_document, undefined,
+            renderMedia(database, support.canvas, frame.media_document), true))
+        }
+        const frames = admin.frames(support.canvas)
+        return api ? json(response, 200, { support, frames }) : html(response, supportViewPage(support, frames, url.searchParams.get('frame')))
+      }
+      throw new RequestError(403, 'SUPPORT_READ_ONLY', 'Exit support view before opening other routes or making changes.')
+    }
     const nativePublic = path === '/api/v1/native/challenges' || path === '/api/v1/native/exchange'
     const nativeLogout = path === '/api/v1/native/logout'
     const nativeLibrary = path === '/api/v1/native/canvases'
@@ -501,6 +533,29 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (confirmed.id !== accounts.find(token)?.id || confirmed.verificationNext !== undefined) {
         throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in again to manage your account.')
       }
+    }
+
+    if (path === '/admin' || path === '/api/v1/admin' ||
+      path === '/admin/support' || path === '/api/v1/admin/support') {
+      const actor = admin.requireAdmin(account?.id)
+      if (method === 'GET' && (path === '/admin' || path === '/api/v1/admin')) {
+        const overview = admin.overview(url.searchParams.get('q'), url.searchParams.get('page'))
+        return api ? json(response, 200, overview) : html(response, instanceAdminPage(account!.name, overview))
+      }
+      if (post && token) {
+        const fields = await readBody(request)
+        if (accounts.find(token)?.id !== actor) throw new RequestError(401, 'SESSION_REQUIRED', 'Sign in to continue.')
+        if (path.endsWith('/support') && fields.action === 'enter') {
+          const expires = admin.beginSupport(actor, token, fields)
+          return api ? json(response, 201, { active: true, expires }) : redirect(response, '/admin/support')
+        }
+        if (!path.endsWith('/support') && fields.action === 'add-member') {
+          const added = admin.addMember(actor, fields)
+          return api ? json(response, 200, { added }) : redirect(response, '/admin')
+        }
+      }
+      if (method === 'GET' && path === '/admin/support') return redirect(response, '/admin')
+      throw new RequestError(404, 'ADMIN_UNAVAILABLE', 'This administration action is unavailable.')
     }
 
     if (nativePublic && post) {
