@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Sql } from 'postgres'
-import { nestedCanvasTargets } from '../auth-return-path.js'
+import { nestedCanvasTargets, returnPath } from '../auth-return-path.js'
 import { framePreview } from '../frame-preview.js'
+import { browserAsset, browserShell, sendBrowserFrame } from './browser.js'
 import { createPostgresGallery } from './gallery.js'
 import { mediaExtension, mediaUploadLimit } from '../frame-media.js'
-import { json, readBody, readBytes, RequestError, send } from '../http.js'
+import { json, readBody, readBytes, redirect, RequestError, send } from '../http.js'
 import type { SendDigest } from '../notifications.js'
 import { createPostgresNotifications } from './notifications.js'
 import { createPostgresOperations } from './operations.js'
@@ -37,6 +38,9 @@ const approvalRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/approvals
 const publicationRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/publication$')
 const galleryRoute = new RegExp('^/api/v1/gallery(?:/(' + identifier + ')/(copy|preview))?$')
 
+const browserRoute = new RegExp('^/(?:app|gallery|workspace(?:/' + identifier + ')?|canvas/' + identifier + ')$')
+const browserFrameRoute = new RegExp('^/canvas/(' + identifier + ')/frames/(' + identifier + ')/preview$')
+
 const designRoute = /^\/api\/v1\/(workspace|canvas)(?:\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}))?$/
 
 type PostgresAppOptions = PostgresOperationsOptions & {
@@ -62,7 +66,21 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? '/', origin)
     if (request.method === 'GET' || request.method === 'HEAD') {
-      if (url.pathname === '/') return send(response, 200, 'text/html', home)
+      if (url.pathname === '/') {
+        if (auth.sessionDigest(request) && await auth.current(request)) return redirect(response, '/app')
+        return send(response, 200, 'text/html', home)
+      }
+      if (browserAsset(response, url.pathname)) return
+      const preview = browserFrameRoute.exec(url.pathname)
+      if (preview || browserRoute.test(url.pathname)) {
+        const account = await auth.current(request)
+        if (!account) return redirect(response, '/signin?next=' + encodeURIComponent(returnPath(url.pathname + url.search)))
+        if (preview) {
+          const frame = await frames.preview(account.id, preview[1]!, preview[2]!, url.searchParams.get('revision'))
+          return sendBrowserFrame(response, frame, url.searchParams.get('export') === '1')
+        }
+        return send(response, 200, 'text/html', browserShell())
+      }
       if (url.pathname === '/assets/home.css') return send(response, 200, 'text/css', homeStylesheet)
       if (url.pathname === '/assets/fieldwork.webp') return send(response, 200, 'image/webp', fieldworkImage)
     }

@@ -1,6 +1,6 @@
 # DesignDesk
 
-A collaborative workspace for designing and reviewing editable screens, under independent development. The first increment lets someone create an account, sign in, search their own canvases, create a private canvas with a starting page and rename it. Sign-out revokes the session. The remaining editor and collaboration workflows are tracked in the [implementation tracker](IMPLEMENTATION_TRACKER.md).
+A collaborative workspace for designing and reviewing editable screens, under independent development. The browser workspace includes private canvases, workspaces, an editable page and frame canvas, revision history, comments, and revocable sharing. The [implementation tracker](IMPLEMENTATION_TRACKER.md) records feature coverage.
 
 ## Run locally
 
@@ -12,7 +12,7 @@ npm run build
 npm start
 ```
 
-The server applies migrations before listening. Check `/health/ready` on port 3000. Local defaults bind to loopback. Registration is closed until you set `INVITE_SIGNUP_ENABLED=true`. Then `npm run postgres -- invite recipient@example.test` issues a one-time code. Use `npm run dev` to restart on changes to the built server.
+The server applies migrations before listening. Check `/health/ready` on port 3000. Open `/` for the public canvas preview or sign in to use `/app`. Local defaults bind to loopback. Registration is closed until you set `INVITE_SIGNUP_ENABLED=true`. Then `npm run postgres -- invite recipient@example.test` issues a one-time code. Use `npm run dev` to restart on changes to the built server.
 
 ```sh
 npm run lint

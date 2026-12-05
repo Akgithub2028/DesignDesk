@@ -28,7 +28,7 @@ export function createPostgresAuthHttp(pool: Sql, origin: URL, inviteSignupEnabl
       const token = cookies.token(request.headers.cookie)
       const options = {
         signup, canSignup: inviteSignupEnabled, canUseOidc: false, canReset: false,
-        inviteRequired: true, next: returnPath(url.searchParams.get('next')),
+        inviteRequired: true, workspaceStyle: true, next: returnPath(url.searchParams.get('next')),
       }
       if (request.method === 'GET' && !signout) {
         if (await accounts.find(token)) redirect(response, options.next)

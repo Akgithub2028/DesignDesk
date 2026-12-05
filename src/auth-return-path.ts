@@ -9,7 +9,7 @@ export function returnPath(value: unknown) {
   const [path, query] = value.split('?')
   if (!path) return '/'
   if (!query) {
-    return path === '/workspace' || path === '/gallery' || path === '/native/signin' ||
+    return path === '/app' || path === '/workspace' || path === '/gallery' || path === '/native/signin' ||
       returnRoute.test(path) || shareRoute.test(path) ? path : '/'
   }
   if (path === '/oauth/agent/consent') {

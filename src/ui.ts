@@ -55,27 +55,22 @@ function feedback(error?: string) {
 }
 
 export function authPage(options: {
-  signup: boolean, canSignup: boolean, inviteRequired?: boolean, canReset: boolean, canUseOidc: boolean, next: string, email?: string, name?: string, error?: string,
+  signup: boolean, canSignup: boolean, inviteRequired?: boolean, workspaceStyle?: boolean, canReset: boolean, canUseOidc: boolean, next: string, email?: string, name?: string, error?: string,
 }) {
   const { signup, canSignup, inviteRequired, canReset, canUseOidc, next, email, name, error } = options
   const heading = signup ? 'Create your account' : 'Sign in'
   const other = signup ? 'Sign in' : 'Create an account'
   const link = signup ? '/signin' : '/register'
-  return html(heading, `<div class="auth-layout">
-    <div class="auth-content">${brand}
-    <main id="main" class="auth-form">
-      <h1>${heading}</h1>
-      <p>${signup ? 'Start a private workspace for your designs.' : 'Open your design workspace.'}</p>
-      ${signup && inviteRequired ? '<p>Use the email address on your invitation. This pilot has no email password recovery.</p>' : ''}
+  const form = `      ${signup && inviteRequired ? '<p>Use the email address on your invitation. This pilot has no email password recovery.</p>' : ''}
       ${feedback(error)}
       <form method="post" action="${signup ? '/register' : '/signin'}">
         <input type="hidden" name="next" value="${escape(next)}">
         ${signup ? `<label>Name<input autocomplete="name" name="name" required maxlength="80" value="${escape(name ?? '')}"></label>` : ''}
-        <label>Email<input type="email" autocomplete="username" name="email" required maxlength="254" value="${escape(email ?? '')}"></label>
-        <label>Password<input type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" name="password" required ${signup ? 'minlength="12"' : ''}></label>
+        <label>Email<input type="email" autocomplete="username" name="email" placeholder="you@example.com" required maxlength="254" value="${escape(email ?? '')}"></label>
+        <label>Password<input type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" name="password" placeholder="••••••••" required ${signup ? 'minlength="12"' : ''}></label>
         ${signup ? '<small>Use at least 12 characters.</small>' : ''}
         ${signup && inviteRequired ? '<label>Invitation code<input type="password" name="invitation" autocomplete="off" required minlength="64" maxlength="64" spellcheck="false"></label>' : ''}
-        <button class="primary" type="submit">${heading}</button>
+        <button class="primary" type="submit">${signup && options.workspaceStyle ? 'Create account' : heading}</button>
       </form>
       ${!signup && canUseOidc ? `<form method="post" action="/auth/oidc">
         <input type="hidden" name="next" value="${escape(next)}">
@@ -83,6 +78,21 @@ export function authPage(options: {
       </form>` : ''}
       ${canSignup || signup ? `<a class="switch" href="${link}?next=${encodeURIComponent(next)}">${other}</a>` : ''}
       ${!signup && canReset ? '<a class="switch" href="/forgot-password">Forgot password?</a>' : ''}
+`
+  if (options.workspaceStyle) {
+    return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${heading} · DesignDesk</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/desk.css"></head>
+<body class="desk auth-screen"><div class="auth-background" aria-hidden="true"><div class="sample-art"></div></div>
+<main id="main" class="dialog auth-sheet"><a href="/" class="auth-close" aria-label="Close">×</a>
+<h1>${signup ? "Create your account." : "Welcome back."}</h1>${form}</main></body></html>`
+  }
+  return html(heading, `<div class="auth-layout">
+    <div class="auth-content">${brand}
+    <main id="main" class="auth-form">
+      <h1>${heading}</h1>
+      <p>${signup ? 'Start a private workspace for your designs.' : 'Open your design workspace.'}</p>
+      ${form}
     </main></div>
     <div class="auth-art" aria-hidden="true">
       <div class="art-frame"><div class="art-object"></div><i></i><i></i><i></i><i></i></div>
@@ -500,6 +510,40 @@ export function sharedCanvasPage(canvas: Canvas & { pages: Page[] }, path: strin
       <div class="board"><div class="blank-frame">${escape(canvas.pages[0]?.title ?? 'Canvas')}</div></div>
       ${signedIn ? commentPanel(canvas, path, comments) : ''}
     </main>${liveScript}`)
+}
+
+export function browserSharedCanvas(canvas: Canvas & { pages: Page[] }, path: string, signedIn: boolean,
+  page: Page | undefined, frames: Pick<FrameSummary, 'id' | 'title' | 'width' | 'height'>[], comments: CanvasComment[]) {
+  const canRename = canvas.role === 'owner' || canvas.role === 'edit'
+  const signIn = '/signin?next=' + encodeURIComponent(path)
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>${escape(canvas.title)} · DesignDesk</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/desk.css"><link rel="stylesheet" href="/assets/home.css">
+<script type="module" src="/assets/desk.js"></script></head>
+<body class="desk demo shared-demo" data-shared-events="${escape(path)}/events">
+<header class="demo-header">
+  <div class="floating demo-title"><a href="/" class="desk-mark" aria-label="DesignDesk home">D</a><strong data-shared-title>${escape(canvas.title)}</strong>
+  <span class="view-badge">${escape(roleLabels[canvas.role])}</span></div>
+  ${signedIn ? '<a href="/app" class="button floating">My canvases</a>' : `<a href="${signIn}" class="button floating demo-signin">Sign in</a>`}
+</header>
+<main class="demo-viewport" aria-label="Shared canvas" tabindex="0">
+  <div class="shared-content">
+    ${canvas.pages.length > 1 ? `<nav class="shared-pages" aria-label="Pages">${canvas.pages.map(item =>
+      `<a class="button" href="?page=${item.id}"${item.id === page?.id ? ' aria-current="page"' : ''}>${escape(item.title)}</a>`).join('')}</nav>` : ''}
+    <div class="shared-frames">${frames.map(frame => `<figure class="shared-frame">
+      <figcaption>${escape(frame.title)}</figcaption>
+      <div class="shared-frame-window"><iframe title="${escape(frame.title)} preview" width="${frame.width}" height="${frame.height}" loading="lazy" sandbox referrerpolicy="no-referrer"
+        src="${escape(path)}/frames/${frame.id}/preview"></iframe></div>
+    </figure>`).join('') || '<p class="shared-empty">This page is empty.</p>'}</div>
+    ${canRename ? `<form class="floating shared-comments" method="post" action="${escape(path)}">
+      <label>Canvas title<input name="title" value="${escape(canvas.title)}" required maxlength="120"></label>
+      <button type="submit">Save title</button></form>` : ''}
+    ${signedIn ? '<div class="floating shared-comments">' + commentPanel(canvas, path, comments) + '</div>' : ''}
+  </div>
+</main>
+${signedIn ? '' : `<footer class="demo-sheet"><a class="button primary" href="${signIn}">Sign in</a></footer>`}
+</body></html>`
 }
 
 function pageTools(canvasId: string, pages: Page[], active: Page | undefined, revision: number) {
