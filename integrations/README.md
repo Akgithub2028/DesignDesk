@@ -4,7 +4,25 @@
 
 Build DesignDesk with `npm run build` and run `python3 integrations/desktop/designdesk.py` with Python and Tk installed. Enter your instance origin and approve the device code in your browser. Add canvas or frame links, reorder tabs and resume them later. Tab state is scoped to your instance and account. DesignDesk checks current access before restoring or opening a tab. Tabs open the web editor in your browser. A frame tab can save a static HTML preview through the native file dialog. Choose a new filename to preserve existing files.
 
-The source launcher requires an installed Node runtime. Installer signing and update distribution remain separate platform work.
+The Linux launcher requires Node 24 and Python 3 with Tk. OpenSSL 3 is needed to build, install or update a signed package.
+
+An operator can build a signed package from a compiled checkout using an Ed25519 release key held outside the checkout. Use an increasing numeric version and distribute the ZIP and its adjacent `.sig` file together.
+
+```sh
+npm ci
+npm run build
+python3 integrations/desktop/release.py build --version 1.0.0 --signing-key /secure/release-private.pem --output designdesk-desktop.zip
+```
+
+Obtain the installer from a trusted DesignDesk checkout and confirm the release public key through a separate trusted channel. Install as your own user and keep the installation directory private.
+
+```sh
+desktop_dir="${XDG_DATA_HOME:-$HOME/.local/share}/designdesk/desktop"
+python3 integrations/desktop/release.py install designdesk-desktop.zip --directory "$desktop_dir" --public-key release-public.pem
+python3 "$desktop_dir/current/integrations/desktop/designdesk.py"
+```
+
+To update, fetch the new ZIP and signature and run the same install command without `--public-key`. The installer verifies the entire package using the installed trust key, rejects older or identical versions, and switches the launcher only after staging the verified files. Close and reopen the launcher to load the update. Old package directories can be removed once their launchers have exited. Session and tab files remain in the normal account-scoped configuration directories. Release distribution and key provisioning are operator tasks.
 
 Set `DESIGNDESK_URL` to the instance origin and run `npm run cli -- login` from the built checkout. Approve the displayed code in that instance's browser. A local client can use `npm run cli -- resolve-link --url CANVAS_URL` to confirm access before opening the returned destination in a browser. Use `npm run cli -- editor-preview --canvas CANVAS_ID --frame FRAME_ID --file preview.html` to save a static preview locally. Treat the file as private design data and remove it when finished. Run `npm run cli -- logout` to revoke the native session.
 

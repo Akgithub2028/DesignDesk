@@ -19,6 +19,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - run: python3 test/desktop-release.py
       - name: Run browser tests
         run: |
           if command -v google-chrome >/dev/null; then
