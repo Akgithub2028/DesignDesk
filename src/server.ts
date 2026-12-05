@@ -284,6 +284,9 @@ export function createApp(database: DatabaseSync, config: Config, options: {
     const post = method === 'POST'
     const nativePublic = path === '/api/v1/native/challenges' || path === '/api/v1/native/exchange'
     const nativeLogout = path === '/api/v1/native/logout'
+    const previewGrant = path === '/api/v1/native/editor-grants'
+    const previewExchange = path === '/api/v1/native/editor-exchange'
+    const nativeMonitor = /^\/api\/v1\/native\/canvases\/([a-f0-9-]{36})\/tasks\/([a-f0-9-]{36})\/monitor$/.exec(path)
 
     if (path === '/api/v1/integrations/slack/events' && post) {
       const signature = request.headers['x-slack-signature'], timestamp = request.headers['x-slack-request-timestamp']
@@ -445,7 +448,7 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       if (path === '/assets/design-tasks.js') return send(response, 200, 'text/javascript', taskStatusScript)
       if (path === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
     } else if (post && request.headers.origin !== config.origin.origin &&
-        !(request.headers.origin === undefined && (nativePublic || nativeLogout))) {
+        !(request.headers.origin === undefined && (nativePublic || nativeLogout || previewGrant || previewExchange || nativeMonitor))) {
       throw new RequestError(403, 'ORIGIN_DENIED', 'This submission must come from the DesignDesk origin.')
     }
 
@@ -468,6 +471,55 @@ export function createApp(database: DatabaseSync, config: Config, options: {
       const fields = await readBody(request)
       const grant = nativeAuth.exchange(fields.proof)
       return grant ? json(response, 200, grant) : json(response, 202, { status: 'pending' })
+    }
+
+    const nativeCanvas = /^\/api\/v1\/native\/canvases\/([a-f0-9-]{36})$/.exec(path)?.[1]
+    if (nativeCanvas && method === 'GET') {
+      const native = nativeAuth.find(request.headers.authorization)
+      if (!native) throw new RequestError(401, 'NATIVE_SESSION_REQUIRED', 'Connect your native client to continue.')
+      const canvas = canvases.getSummary(native.id, nativeCanvas)
+      const destination = new URL('/canvas/' + canvas.id, config.origin)
+      const requested = url.searchParams.get('frame')
+      if (requested !== null) {
+        const frame = canvases.frame(native.id, canvas.id, requested)
+        destination.searchParams.set('frame', frame.id)
+      }
+      return json(response, 200, { canvas, destination: destination.href })
+    }
+
+    if (previewGrant && post) {
+      const fields = await readBody(request)
+      const native = nativeAuth.find(request.headers.authorization)
+      if (!native) throw new RequestError(401, 'NATIVE_SESSION_REQUIRED', 'Connect your native client to continue.')
+      if (typeof fields.canvas !== 'string' || typeof fields.frame !== 'string' ||
+          !canvasIdPattern.test(fields.canvas) || !canvasIdPattern.test(fields.frame)) {
+        throw new RequestError(422, 'INVALID_PREVIEW_TARGET', 'Choose a saved canvas and frame.')
+      }
+      const frame = canvases.frame(native.id, fields.canvas, fields.frame)
+      return json(response, 201, nativeAuth.grantPreview(request.headers.authorization, config.origin.origin,
+        fields.canvas, frame.id, frame.revision))
+    }
+
+    if (previewExchange && post) {
+      const fields = await readBody(request)
+      const grant = nativeAuth.redeemPreview(fields.grant, config.origin.origin)
+      const frame = canvases.frame(grant.actor, grant.canvas, grant.frame)
+      if (frame.revision !== grant.revision) {
+        throw new RequestError(409, 'STALE_FRAME', 'This frame changed. Request a new editor preview.')
+      }
+      const document = framePreview(frame.source, frame.fill, frame.layer_document, undefined,
+        renderMedia(database, grant.canvas, frame.media_document), true)
+      return json(response, 200, { canvas: grant.canvas, frame: frame.id, revision: frame.revision, document })
+    }
+
+    if (nativeMonitor && (method === 'GET' || post)) {
+      const action = post ? (await readBody(request)).action : 'status'
+      const native = nativeAuth.session(request.headers.authorization)
+      if (!native) throw new RequestError(401, 'NATIVE_SESSION_REQUIRED', 'Connect your native client to continue.')
+      if (action !== 'start' && action !== 'stop' && !(method === 'GET' && action === 'status')) {
+        throw new RequestError(422, 'INVALID_MONITOR_ACTION', 'Choose whether to start or stop monitoring.')
+      }
+      return json(response, 200, taskQueue.monitor(native.account.id, native.sessionDigest, nativeMonitor[1]!, nativeMonitor[2]!, action))
     }
 
     if ((path === '/api/v1/native/session' && method === 'GET') ||

@@ -37,6 +37,8 @@ Repository-assisted screen import and exact-revision worker context are merged u
 
 INT-02 adds scoped Linear issue and agent-session handling. Live verification needs an approved Linear installation.
 
+The M5 integration branch combines signed Slack delegation and handoffs, scoped Meta creative imports, and GitHub ticket creation with durable handling of lost responses. The same branch includes browser-approved desktop links, editor preview grants and native task polling. Continue with live provider acceptance and native platform delivery as recorded in [development status](STATUS.md#5-december-2026--m5-integration-branch).
+
 ## Free production sequence
 
 1. The #8 package uses the OPS-01 storage and startup foundation. Local HTTPS, SSE, durable restart and backup/restore passed in Compose. Confirm free hosting eligibility, public TLS and replacement-host recovery before launch.

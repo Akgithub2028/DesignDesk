@@ -1,5 +1,13 @@
 # DesignDesk test report
 
+## M5 handoffs and native monitoring
+
+On 5 December 2026, the combined `integration/m5-handoffs` branch passed lint, type checking, compilation, 47 Node tests and 19 Chromium journeys. Fixtures cover scoped Slack and Meta operations, a GitHub ticket accepted before its response was lost, native preview expiry and replay, and terminal task status after a retry. SQLite upgrades from main schema version 57 and provider-stack version 59 both reached version 60 with their data and integrity checks intact.
+
+Both GitHub checks passed on each contributing PR (#138–142). Provider fixtures used controlled responses. Live provider writes and packaged native clients still need the acceptance environments listed in [development status](docs/STATUS.md#5-december-2026--m5-verification-status).
+
+## Development foundation
+
 Run on 4 December 2026 in Codex Cloud using Node.js 24.22.3 and a disposable SQLite database. The browser suite used the provided headless Chromium with a 390 × 844 touch viewport and synthetic identity and design data.
 
 | Check | Result |
