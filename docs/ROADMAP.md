@@ -43,7 +43,7 @@ OPS-03 #74, ADM-01 #73 and ADM-02 #75 shipped on main. The [M6 gate](https://git
 
 ## Hosted MVP sequence
 
-Follow the [launch tracker](MVP_LAUNCH_TRACKER.md) for PostgreSQL, the Render backend, the Vercel app frontend, and PNG and PDF acceptance under M7 #8. The Vercel marketing page follows verification of the hosted editor.
+Follow the [launch tracker](MVP_LAUNCH_TRACKER.md) for Neon PostgreSQL and the same-origin Render backend and browser app under M7 #8. PNG/PDF exports and the marketing page are deferred.
 
 ## Self-hosted sequence
 
@@ -52,4 +52,4 @@ Follow the [launch tracker](MVP_LAUNCH_TRACKER.md) for PostgreSQL, the Render ba
 3. Use IO-01 (#46) for bounded canvas ingestion, quota checks and authorized asset references. OPS-02 (#49) supplies isolated rendering and local media objects in the same SQLite backup as the design. Establish operational limits and redacted monitoring with OPS-03 (#74).
 4. Deliver scoped MCP tools with AI-07 (#45), then build the first leased, bounded BYOK workflow across AI-01 (#41), AI-03 (#43) and AI-04 (#44). Add context roles and a user-operated runner through AI-02 (#42) and AI-05 (#50). Enable providers only after fixture and live-account verification. Workspace billing (#71) and subscription workers (#72) remain open for post-MVP work. The free launch does not require a payment provider. Razorpay Payment Links are a candidate for a future India-first billing pilot.
 
-The PostgreSQL collaboration slice passed local acceptance under [M7 #8](https://github.com/Akgithub2028/DesignDesk/issues/8). The next hosted engineering stage is MVP-05 for revision-bound PNG and PDF export. Public proxy verification remains part of MVP-07. [Hosted MVP tracker](MVP_LAUNCH_TRACKER.md)
+The PostgreSQL collaboration slice passed local acceptance under [M7 #8](https://github.com/Akgithub2028/DesignDesk/issues/8). MVP-06 switches startup to PostgreSQL. MVP-07 will verify the Neon-backed Render service before the browser app is built and accepted on the same origin. [Hosted MVP tracker](MVP_LAUNCH_TRACKER.md)

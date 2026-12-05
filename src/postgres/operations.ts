@@ -10,14 +10,18 @@ export type PostgresOperationsOptions = {
   mailConfigured?: boolean
 }
 
+export async function verifyPostgresWritable(pool: Sql) {
+  // Check the application's update privilege and read-only state without changing data.
+  await pool`UPDATE designdesk.canvases SET updated_at = updated_at WHERE false`
+}
+
 export function createPostgresOperations(pool: Sql, options: PostgresOperationsOptions, now = Date.now) {
   const failures = new Map<Failure, number>()
   const recent = (kind: Failure) => (failures.get(kind) ?? -Infinity) >= now() - 900_000
 
   async function storage() {
     try {
-      // Check the application's update privilege and read-only state without changing account data.
-      await pool`UPDATE designdesk.canvases SET updated_at = updated_at WHERE false`
+      await verifyPostgresWritable(pool)
       return 'writable'
     } catch {
       return 'unavailable'

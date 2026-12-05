@@ -36,7 +36,7 @@ test('migration retains records on restart and refuses a newer schema', t => {
   reopened.close()
   assert.throws(() => openDatabase(path), /Unsupported database schema/)
 
-  const entry = fileURLToPath(new URL('../src/index.js', import.meta.url))
+  const entry = fileURLToPath(new URL('../src/legacy-index.js', import.meta.url))
   const startup = spawnSync(process.execPath, [entry], {
     env: { DATABASE_PATH: path, APP_ORIGIN: 'http://localhost:3000' },
     encoding: 'utf8',

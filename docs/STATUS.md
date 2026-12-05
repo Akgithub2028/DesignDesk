@@ -1,5 +1,11 @@
 # Development status
 
+## 5 December 2026 · MVP-06 PostgreSQL startup locally verified
+
+- **M7 #8 / OPS-01 #10, ACC-01 #11, COL-02 #26** normal start, development and the production image now use PostgreSQL. The process checks migrations and storage before listening. Invite-only registration defaults to closed, and shutdown drains HTTP and closes live streams and the PostgreSQL pool. SQLite starts only through its explicit compatibility command and remains available for regression coverage. The initial hosted database starts empty. Any legacy import requires operator identification and approval.
+- **Verification** `npm run lint`, `npm run typecheck`, `npm test` (5 PostgreSQL tests on fresh loopback PostgreSQL 18), `npm run test:legacy` (50 tests), and `CHROMIUM_PATH=/usr/bin/chromium npm run test:browser` (19 tests) passed. The process fixture verifies saved canvas and session persistence across restart and startup refusal when migration history differs. The production image started with verified TLS and required channel binding against a disposable PostgreSQL 18 service, reported writable readiness, applied all ten migrations on first boot and zero on restart, and kept registration closed. A process with an untrusted database certificate failed before listening.
+- **Next** Review the startup branch, configure the intended Neon database in Render's protected `DATABASE_URL`, and verify the single Render backend over HTTPS before building the same-origin browser frontend. Live Neon and Render are pending. MVP-05 PNG/PDF export and the landing page are deferred. GitHub Projects access was denied to the integration.
+
 ## 5 December 2026 · MVP-04 PostgreSQL collaboration ready for review
 
 - **M7 #8 / COL-05 #30, COL-02 #26, CAN-09 #28** resume from `7991b30`. Batch review checks the exact saved revision and rolls back if any target is stale. Handoff serves the approved snapshot. Metadata moves preserve approval, content changes invalidate it, and active frame streams block review and competing writes. Stream completion can replay its acknowledgment and saved checkpoints.

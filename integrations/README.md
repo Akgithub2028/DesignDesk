@@ -54,7 +54,7 @@ For clients supporting remote HTTP and OAuth, connect to `https://your-instance.
 
 For clients that use local stdio, configure a server entry that runs the Node 24 executable with the absolute path to `integrations/mcp-stdio.mjs` as its sole argument. Set `DESIGNDESK_URL` to the instance origin and provide `DESIGNDESK_AGENT_KEY` through the client's protected environment settings. Issue the key in **Agent connections**. The bridge relays MCP over HTTP with the key's existing scope. A view key cannot edit designs through either transport.
 
-Use `npm test` for permission and protocol fixtures. On a Chromium installation that permits unpacked extensions, install the Playwright browser with `npx --no-install playwright-core install --no-shell chromium` and run `node --test test/extension.browser.mjs` to verify loading and the disabled send action on an ineligible tab.
+Use `npm run test:legacy` for capture extension permission and protocol fixtures. On a Chromium installation that permits unpacked extensions, install the Playwright browser with `npx --no-install playwright-core install --no-shell chromium` and run `node --test test/extension.browser.mjs` to verify loading and the disabled send action on an ineligible tab.
 
 ## Local design runner
 

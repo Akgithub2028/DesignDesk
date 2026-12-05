@@ -4,6 +4,7 @@ services:
   app:
     build:
       context: ..
+    command: ["node", "dist/src/legacy-index.js"]
     env_file: production.env
     environment:
       NODE_ENV: production

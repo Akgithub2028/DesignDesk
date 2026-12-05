@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Sql } from 'postgres'
@@ -5,7 +6,7 @@ import { nestedCanvasTargets } from '../auth-return-path.js'
 import { framePreview } from '../frame-preview.js'
 import { createPostgresGallery } from './gallery.js'
 import { mediaExtension, mediaUploadLimit } from '../frame-media.js'
-import { json, readBody, readBytes, RequestError } from '../http.js'
+import { json, readBody, readBytes, RequestError, send } from '../http.js'
 import type { SendDigest } from '../notifications.js'
 import { createPostgresNotifications } from './notifications.js'
 import { createPostgresOperations } from './operations.js'
@@ -20,6 +21,7 @@ import { createPostgresPages } from './pages.js'
 import { editorId } from './editor-ids.js'
 import { createPostgresWorkspaces } from './workspaces.js'
 
+const stylesheet = readFileSync(new URL('../../../public/app.css', import.meta.url), 'utf8')
 const identifier = editorId.source.slice(1, -1)
 const lifecycleRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/(duplicate|delete|move)$')
 const mediaRoute = new RegExp('^/api/v1/canvas/(' + identifier + ')/media(?:/(tickets|' + identifier + '))?$')
@@ -57,6 +59,7 @@ export function createPostgresApp(pool: Sql, origin: URL, inviteSignupEnabled = 
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? '/', origin)
     if (request.method === 'GET') {
+      if (url.pathname === '/assets/app.css') return send(response, 200, 'text/css', stylesheet)
       if (url.pathname === '/health/live') return json(response, 200, { status: 'ok' })
       if (url.pathname === '/health/ready') {
         const storage = await operations.storage()

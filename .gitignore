@@ -4,5 +4,6 @@ data/
 .env
 .env.*
 !.env.example
+!.env.legacy.example
 
 /deploy/production.env

@@ -1,5 +1,9 @@
+import { spawn } from 'node:child_process'
 import { createServer, request as proxyRequest } from 'node:http'
 import { readFileSync } from 'node:fs'
+import { access, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -10,6 +14,7 @@ import { createPostgresAccounts } from '../src/postgres/accounts.js'
 import { createPostgresApp } from '../src/postgres/app.js'
 import { createPostgresPool, postgresConfig } from '../src/postgres/connection.js'
 import { createPostgresNotifications } from '../src/postgres/notifications.js'
+import { readPostgresWebConfig } from '../src/postgres/web-config.js'
 import { migratePostgres } from '../src/postgres/migrations.js'
 
 test('hosted connections retain verified TLS and cannot fall back to SQLite', () => {
@@ -18,8 +23,15 @@ test('hosted connections retain verified TLS and cannot fall back to SQLite', ()
   assert.equal(postgresConfig(url).channel_binding, 'require')
   assert.throws(() => postgresConfig(url.replace('require&channel_binding=require', 'disable')), /verified TLS/)
   assert.throws(() => postgresConfig(url + '&sslmode=disable'), /verified TLS/)
-  assert.throws(() => readConfig({ DATABASE_URL: url }), /still requires persistent SQLite/)
-  assert.throws(() => readConfig({ RENDER: 'true' }), /still requires persistent SQLite/)
+  const hosted = { RENDER: 'true', APP_ORIGIN: 'https://design.example.test', DATABASE_URL: url, PORT: '10000' }
+  assert.equal(readPostgresWebConfig(hosted).host, '0.0.0.0')
+  assert.equal(readPostgresWebConfig(hosted).port, 10000)
+  assert.equal(readPostgresWebConfig(hosted).inviteSignupEnabled, false)
+  assert.throws(() => readPostgresWebConfig({ ...hosted, APP_ORIGIN: 'http://design.example.test' }), /HTTPS/)
+  assert.throws(() => readPostgresWebConfig({ ...hosted, DATABASE_URL: undefined }), /DATABASE_URL/)
+  assert.throws(() => readPostgresWebConfig({ ...hosted, INVITE_SIGNUP_ENABLED: 'on' }), /INVITE_SIGNUP_ENABLED/)
+  assert.throws(() => readConfig({ DATABASE_URL: url }), /Use npm start for PostgreSQL/)
+  assert.throws(() => readConfig({ RENDER: 'true' }), /Use npm start for PostgreSQL/)
 })
 
 function fixture() {
@@ -639,4 +651,113 @@ test('PostgreSQL HTTP protects browser sessions and private designs across app i
   const detached = await fetch(root + teamPath, { headers: { cookie: ownerCookie } })
   assert.equal((await detached.json()).canvas.workspace_id, null)
 
+})
+
+test('normal startup uses PostgreSQL across process restarts and refuses inconsistent migrations', { timeout: 30_000 }, async t => {
+  const { url, pool } = fixture()
+  t.after(() => pool.end())
+  const directory = await mkdtemp(join(tmpdir(), 'designdesk-startup-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const sqlite = join(directory, 'unused.sqlite')
+  const entry = new URL('../src/index.js', import.meta.url)
+  const origin = 'https://pilot.example.test'
+  const operatorToken = '3'.repeat(64)
+  const reserve = createServer().listen(0, '127.0.0.1')
+  await once(reserve, 'listening')
+  const { port } = reserve.address() as AddressInfo
+  await new Promise<void>((resolve, reject) => reserve.close(error => error ? reject(error) : resolve()))
+  const root = 'http://127.0.0.1:' + port
+
+  function start(overrides: NodeJS.ProcessEnv = {}) {
+    const child = spawn(process.execPath, [entry.pathname], {
+      env: { ...process.env, NODE_ENV: 'production', RENDER: 'true', HOST: '127.0.0.1', PORT: String(port),
+        APP_ORIGIN: origin, DATABASE_URL: url, DATABASE_PATH: sqlite, INVITE_SIGNUP_ENABLED: 'false',
+        OPERATIONS_TOKEN: operatorToken, ...overrides },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let output = ''
+    let errors = ''
+    const signal = AbortSignal.timeout(10_000)
+    const exited = once(child, 'close', { signal })
+    const listening = () => new Promise<void>((resolve, reject) => {
+      function onData() {
+        if (output.includes('"event":"listening"')) resolve()
+      }
+      onData()
+      child.stdout.on('data', onData)
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      void exited.then(() => reject(new Error('Process exited before listening: ' + errors)), reject)
+    })
+    child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk })
+    child.stderr.setEncoding('utf8').on('data', chunk => { errors += chunk })
+    t.after(async () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      await exited.catch(() => undefined)
+    })
+    async function stop() {
+      child.kill('SIGTERM')
+      assert.deepEqual(await exited, [0, null])
+    }
+    return { listening, stop, exited, errors: () => errors, output: () => output }
+  }
+
+  function post(path: string, fields: Record<string, string>, cookie = '') {
+    return fetch(root + path, {
+      method: 'POST', headers: { origin, cookie }, body: new URLSearchParams(fields),
+      redirect: 'manual', signal: AbortSignal.timeout(4000),
+    })
+  }
+
+  const badConfig = start({ DATABASE_URL: 'postgresql://pilot:private-fixture-value@invalid.test/db?sslmode=disable' })
+  assert.deepEqual(await badConfig.exited, [1, null])
+  assert.match(badConfig.errors(), /"stage":"configuration"/)
+  assert.doesNotMatch(badConfig.errors(), /private-fixture-value|invalid\.test/)
+
+  const closed = start()
+  await closed.listening()
+  assert.equal((await fetch(root + '/register')).status, 403)
+  assert.equal((await fetch(root + '/health/ready')).status, 200)
+  assert.equal((await fetch(root + '/health/operations', { headers: { authorization: 'Bearer ' + operatorToken } })).status, 200)
+  await closed.stop()
+
+  const email = 'startup-pilot@example.test'
+  const invitation = await createPostgresAccounts(pool).issueInvitation(email)
+  const first = start({ INVITE_SIGNUP_ENABLED: 'true' })
+  await first.listening()
+  assert.match((await fetch(root + '/assets/app.css')).headers.get('content-type') ?? '', /^text\/css/)
+  const registered = await post('/register', { email, name: 'Startup pilot', password: 'fixture startup password', invitation })
+  assert.equal(registered.status, 303)
+  const setCookie = registered.headers.get('set-cookie')!
+  assert.match(setCookie, /^__Host-designdesk=.*; HttpOnly; SameSite=Lax; Secure$/)
+  const cookie = setCookie.split(';')[0]!
+  const created = await post('/api/v1/canvas', { title: 'Survives startup' }, cookie)
+  assert.equal(created.status, 201)
+  const { canvas } = await created.json()
+  const path = '/api/v1/canvas/' + canvas.id
+  const stream = await fetch(root + path + '/events', { headers: { cookie }, signal: AbortSignal.timeout(5000) })
+  assert.equal(stream.status, 200)
+  const reader = stream.body!.getReader()
+  assert.match(new TextDecoder().decode((await reader.read()).value), /event: canvas/)
+  await first.stop()
+  assert.equal((await reader.read()).done, true)
+
+  const restarted = start()
+  await restarted.listening()
+  assert.match(restarted.output(), /"applied":0/)
+  const reopened = await fetch(root + path, { headers: { cookie }, signal: AbortSignal.timeout(4000) })
+  assert.equal(reopened.status, 200)
+  assert.equal((await reopened.json()).canvas.title, 'Survives startup')
+  await restarted.stop()
+  await assert.rejects(access(sqlite), { code: 'ENOENT' })
+
+  const [original] = await pool<{ checksum: string }[]>`SELECT checksum FROM designdesk.schema_migrations WHERE version = 1`
+  await pool`UPDATE designdesk.schema_migrations SET checksum = 'inconsistent' WHERE version = 1`
+  try {
+    const failed = start()
+    assert.deepEqual(await failed.exited, [1, null])
+    assert.match(failed.errors(), /"stage":"migrations"/)
+    assert.doesNotMatch(failed.output(), /"event":"listening"/)
+  } finally {
+    await pool`UPDATE designdesk.schema_migrations SET checksum = ${original!.checksum} WHERE version = 1`
+  }
 })
