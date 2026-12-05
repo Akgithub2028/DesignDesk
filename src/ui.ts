@@ -55,9 +55,9 @@ function feedback(error?: string) {
 }
 
 export function authPage(options: {
-  signup: boolean, canSignup: boolean, canReset: boolean, canUseOidc: boolean, next: string, email?: string, name?: string, error?: string,
+  signup: boolean, canSignup: boolean, inviteRequired?: boolean, canReset: boolean, canUseOidc: boolean, next: string, email?: string, name?: string, error?: string,
 }) {
-  const { signup, canSignup, canReset, canUseOidc, next, email, name, error } = options
+  const { signup, canSignup, inviteRequired, canReset, canUseOidc, next, email, name, error } = options
   const heading = signup ? 'Create your account' : 'Sign in'
   const other = signup ? 'Sign in' : 'Create an account'
   const link = signup ? '/signin' : '/register'
@@ -66,6 +66,7 @@ export function authPage(options: {
     <main id="main" class="auth-form">
       <h1>${heading}</h1>
       <p>${signup ? 'Start a private workspace for your designs.' : 'Open your design workspace.'}</p>
+      ${signup && inviteRequired ? '<p>Use the email address on your invitation. This pilot has no email password recovery.</p>' : ''}
       ${feedback(error)}
       <form method="post" action="${signup ? '/register' : '/signin'}">
         <input type="hidden" name="next" value="${escape(next)}">
@@ -73,6 +74,7 @@ export function authPage(options: {
         <label>Email<input type="email" autocomplete="username" name="email" required maxlength="254" value="${escape(email ?? '')}"></label>
         <label>Password<input type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" name="password" required ${signup ? 'minlength="12"' : ''}></label>
         ${signup ? '<small>Use at least 12 characters.</small>' : ''}
+        ${signup && inviteRequired ? '<label>Invitation code<input type="password" name="invitation" autocomplete="off" required minlength="64" maxlength="64" spellcheck="false"></label>' : ''}
         <button class="primary" type="submit">${heading}</button>
       </form>
       ${!signup && canUseOidc ? `<form method="post" action="/auth/oidc">

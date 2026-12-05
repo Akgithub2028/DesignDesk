@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { readConfig } from '../src/config.js'
+import { json, RequestError } from '../src/http.js'
 import { createPostgresAccounts } from '../src/postgres/accounts.js'
+import { createPostgresAuthHttp } from '../src/postgres/auth-http.js'
 import { createPostgresPool, postgresConfig } from '../src/postgres/connection.js'
 import { migratePostgres } from '../src/postgres/migrations.js'
 
@@ -131,4 +136,81 @@ test('PostgreSQL invitation signup and sessions survive reconnect, reject replay
   await assert.rejects(reopened.register({ ...fields, email: expiringEmail, invitation: expiringInvite }, 'fixture'), { status: 403 })
   clock = started + 7 * 24 * 60 * 60_000
   assert.equal(await reopened.find(expiringSession.token), undefined)
+})
+
+test('PostgreSQL HTTP auth defaults closed and protects the browser session', async t => {
+  const { pool } = fixture()
+  t.after(() => pool.end())
+  await migratePostgres(pool)
+  const origin = new URL('https://app.example.test')
+  let auth = createPostgresAuthHttp(pool, origin)
+  const server = createServer((request, response) => {
+    void (async () => {
+      const url = new URL(request.url ?? '/', origin)
+      if (await auth.handle(request, response, url, request.socket.remoteAddress ?? 'fixture')) return
+      const account = await auth.current(request)
+      if (url.pathname === '/session' && account) json(response, 200, account)
+      else json(response, 401, { error: 'AUTH_REQUIRED' })
+    })().catch(error => {
+      if (!(error instanceof RequestError)) {
+        t.diagnostic('Unexpected auth request failure.')
+        json(response, 500, { error: 'INTERNAL_ERROR' })
+      } else {
+        json(response, error.status, { error: error.code })
+      }
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())))
+  const root = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const email = 'http-pilot@example.test'
+  const fields = { name: 'HTTP pilot', email, password: 'synthetic fixture passphrase' }
+
+  function send(path: string, fields: Record<string, string>, cookie = '', source = origin.origin) {
+    return fetch(root + path, {
+      method: 'POST', redirect: 'manual',
+      headers: { origin: source, cookie },
+      body: new URLSearchParams(fields),
+    })
+  }
+
+  function readCookie(response: Response) {
+    const header = response.headers.get('set-cookie')
+    assert.ok(header)
+    assert.match(header, /^__Host-designdesk=[a-f0-9]{64}; Path=\/; Max-Age=604800; HttpOnly; SameSite=Lax; Secure$/)
+    return header.split(';')[0]!
+  }
+
+  assert.equal((await fetch(root + '/register')).status, 403)
+  assert.equal((await send('/register', fields)).status, 403)
+  auth = createPostgresAuthHttp(pool, origin, true)
+  const signupPage = await fetch(root + '/register').then(response => response.text())
+  assert.match(signupPage, /Invitation code/)
+  assert.match(signupPage, /no email password recovery/)
+  assert.equal((await send('/register', fields)).status, 403)
+
+  const invitation = await createPostgresAccounts(pool).issueInvitation(email)
+  assert.equal((await send('/register', { ...fields, invitation }, '', 'https://other.example.test')).status, 403)
+  const created = await send('/register', { ...fields, invitation, next: '//other.example.test' })
+  assert.equal(created.status, 303)
+  assert.equal(created.headers.get('location'), '/')
+  const initial = readCookie(created)
+  assert.equal((await fetch(root + '/session')).status, 401)
+  const session = await fetch(root + '/session', { headers: { cookie: initial } })
+  assert.equal(session.status, 200)
+  assert.equal((await session.json()).email, email)
+
+  const signedIn = await send('/signin', { ...fields, next: '/workspace' }, initial)
+  assert.equal(signedIn.status, 303)
+  assert.equal(signedIn.headers.get('location'), '/workspace')
+  const rotated = readCookie(signedIn)
+  assert.equal((await fetch(root + '/session', { headers: { cookie: initial } })).status, 401)
+  assert.equal((await fetch(root + '/signout', { headers: { cookie: rotated } })).status, 405)
+  assert.equal((await send('/signout', {}, rotated, 'https://other.example.test')).status, 403)
+  assert.equal((await fetch(root + '/session', { headers: { cookie: rotated } })).status, 200)
+  const signedOut = await send('/signout', {}, rotated)
+  assert.equal(signedOut.status, 303)
+  assert.match(signedOut.headers.get('set-cookie') ?? '', /Max-Age=0; HttpOnly; SameSite=Lax; Secure/)
+  assert.equal((await fetch(root + '/session', { headers: { cookie: rotated } })).status, 401)
 })

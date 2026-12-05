@@ -1,13 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
 import { RequestError } from '../http.js'
+import { sessionLifetimeMs, sessionTokenPattern } from '../session-cookies.js'
 import { createPasswordChecks, credentials, digest, readAccountEmail } from '../passwords.js'
 
 type Account = { id: string, email: string, name: string }
 type StoredAccount = Account & { salt: string, password_hash: string }
 const invitationAge = 48 * 60 * 60_000
-const sessionAge = 7 * 24 * 60 * 60_000
-const tokenPattern = /^[a-f0-9]{64}$/
 
 export function createPostgresAccounts(pool: Sql, now = Date.now) {
   const { boundedDerive, passwordMatches } = createPasswordChecks()
@@ -15,13 +14,13 @@ export function createPostgresAccounts(pool: Sql, now = Date.now) {
   async function begin(transaction: TransactionSql, accountId: string, previousToken?: string) {
     const token = randomBytes(32).toString('hex')
     const time = now()
-    const previous = previousToken && tokenPattern.test(previousToken) ? digest(previousToken) : ''
+    const previous = previousToken && sessionTokenPattern.test(previousToken) ? digest(previousToken) : ''
     await transaction`
       DELETE FROM designdesk.sessions WHERE expires_at <= ${time} OR token_digest = ${previous}
     `
     await transaction`
       INSERT INTO designdesk.sessions (token_digest, account_id, expires_at)
-      VALUES (${digest(token)}, ${accountId}, ${time + sessionAge})
+      VALUES (${digest(token)}, ${accountId}, ${time + sessionLifetimeMs})
     `
     return token
   }
@@ -57,7 +56,7 @@ export function createPostgresAccounts(pool: Sql, now = Date.now) {
       const hash = (await boundedDerive(password, salt, address)).toString('hex')
       const account = { id: randomUUID(), email, name }
       return pool.begin(async transaction => {
-        const rows = tokenPattern.test(invitation) ? await transaction`
+        const rows = sessionTokenPattern.test(invitation) ? await transaction`
           DELETE FROM designdesk.signup_invitations
           WHERE email = ${email} AND token_digest = ${digest(invitation)} AND expires_at > ${now()}
           RETURNING email
@@ -97,7 +96,7 @@ export function createPostgresAccounts(pool: Sql, now = Date.now) {
     },
 
     async find(token: string | undefined) {
-      if (!token || !tokenPattern.test(token)) return undefined
+      if (!token || !sessionTokenPattern.test(token)) return undefined
       const [account] = await pool<Account[]>`
         SELECT a.id, a.email, a.name FROM designdesk.sessions AS s
         JOIN designdesk.accounts AS a ON a.id = s.account_id
@@ -108,7 +107,7 @@ export function createPostgresAccounts(pool: Sql, now = Date.now) {
     },
 
     async signOut(token: string | undefined) {
-      if (token && tokenPattern.test(token)) {
+      if (token && sessionTokenPattern.test(token)) {
         await pool`DELETE FROM designdesk.sessions WHERE token_digest = ${digest(token)}`
       }
     },

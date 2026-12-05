@@ -16,6 +16,11 @@ export function send(response: ServerResponse, status: number, type: string, bod
   response.end(body)
 }
 
+export function redirect(response: ServerResponse, location: string) {
+  response.setHeader('location', location)
+  send(response, 303, 'text/plain', '')
+}
+
 export function json(response: ServerResponse, status: number, body: unknown) {
   send(response, status, 'application/json', JSON.stringify(body))
 }

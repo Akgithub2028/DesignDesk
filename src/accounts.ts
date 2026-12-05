@@ -4,8 +4,8 @@ import type { Config } from './config.js'
 import { RequestError } from './http.js'
 import { applyVerifiedWorkspaceInvites } from './workspaces.js'
 import { createPasswordChecks, credentials, digest } from './passwords.js'
+import { createSessionCookies, sessionLifetimeMs } from './session-cookies.js'
 
-const sessionAge = 7 * 24 * 60 * 60
 type Account = { id: string, email: string, name: string }
 type Credentials = Account & { salt: string, password_hash: string }
 const verificationLifetime = 30 * 60_000
@@ -17,11 +17,7 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
   signupEnabled = () => config.passwordSignup, enrollVerified?: (actor: string) => void) {
   const { boundedDerive, countAttempt, passwordMatches } = createPasswordChecks()
 
-  const cookieName = config.origin.protocol === 'https:' ? '__Host-designdesk' : 'designdesk'
-  function sessionCookie(token: string, maxAge: number) {
-    const secure = config.origin.protocol === 'https:' ? '; Secure' : ''
-    return `${cookieName}=${token}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`
-  }
+  const cookies = createSessionCookies(config.origin)
 
   function expiredVerification() {
     return new RequestError(422, 'VERIFICATION_EXPIRED', 'This verification link is expired or has already been used.')
@@ -194,11 +190,7 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
       }
     },
 
-    token(cookie: string | undefined) {
-      const value = cookie?.split(';').map(part => part.trim())
-        .find(part => part.startsWith(`${cookieName}=`))?.slice(cookieName.length + 1)
-      return value && /^[a-f0-9]{64}$/.test(value) ? value : undefined
-    },
+    token: cookies.token,
 
     find(token: string | undefined) {
       if (!token) return undefined
@@ -217,18 +209,18 @@ export function createAccounts(database: DatabaseSync, config: Config, now = Dat
       try {
         database.prepare('DELETE FROM sessions WHERE expires_at <= ? OR token_digest = ?')
           .run(now, previousToken ? digest(previousToken) : '')
-        database.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(digest(token), accountId, now + sessionAge * 1000)
+        database.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(digest(token), accountId, now + sessionLifetimeMs)
         database.exec('COMMIT')
       } catch (error) {
         database.exec('ROLLBACK')
         throw error
       }
-      return sessionCookie(token, sessionAge)
+      return cookies.begin(token)
     },
 
     end(token: string | undefined) {
       if (token) database.prepare('DELETE FROM sessions WHERE token_digest = ?').run(digest(token))
-      return sessionCookie('', 0)
+      return cookies.end()
     },
   }
 }

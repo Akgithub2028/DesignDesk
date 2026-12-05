@@ -4,7 +4,7 @@ Implementation and new-product tests are pending for every row. The reference ev
 
 The [M6 release gate evidence](../../TEST_REPORT.md#m6-release-gate) covers the full regression and production package checks that supplement individual acceptance cases. First-party provenance approval and bundled license files are recorded in the [license audit](../../LICENSE_AUDIT.md).
 
-The [M7 hosted MVP tracker](../MVP_LAUNCH_TRACKER.md) adds deployment evidence for OPS-01, ACC-01, COL-02 and IO-07. The initial PostgreSQL fixture verifies the storage foundation. The corresponding hosted user journeys still require acceptance.
+The [M7 hosted MVP tracker](../MVP_LAUNCH_TRACKER.md) adds deployment evidence for OPS-01, ACC-01, COL-02 and IO-07. The PostgreSQL fixtures verify the storage foundation and the invite-only HTTP identity handler for ACC-01. The corresponding hosted user journeys still require acceptance.
 
 | Feature | Priority and evidence | Requirements | Journey | Acceptance | Reference evidence |
 |---|---|---|---|---|---|
