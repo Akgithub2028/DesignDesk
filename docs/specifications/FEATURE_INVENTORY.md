@@ -1126,6 +1126,8 @@ Each feature entry gives the observed behavior, user purpose, boundaries and a b
 
 ## MOB-01 Native iOS library and design editing
 
+**Delivery status** Deferred to the backlog in issue #68.
+
 **Classification and priority** Optional, P2. Evidence S.
 
 **Purpose and interaction** Browse/search, pan/zoom, edit supported properties, undo, comment/reply, send prompts, follow work and open settings links.
@@ -1168,9 +1170,9 @@ Each feature entry gives the observed behavior, user purpose, boundaries and a b
 
 **Classification and priority** Optional, P2. Evidence S.
 
-**Purpose and interaction** Observe iOS Live Activities or Android ongoing notification; stop monitoring/sign out.
+**Purpose and interaction** Opt in to Android ongoing task notifications, stop monitoring or sign out.
 
-**Preconditions and inputs** Opted-in device and eligible current membership. Inputs include the following. Task state, device registration/push token or foreground monitor preference.
+**Preconditions and inputs** Opted-in device and eligible current membership. Inputs include the following. Task state, foreground monitor preference and Android notification permission.
 
 **State transitions and expected outputs** Pending/active → finished/stale/retired; reconnect updates.
 
@@ -1178,11 +1180,11 @@ Each feature entry gives the observed behavior, user purpose, boundaries and a b
 
 **Validation and failure conditions** Version/config gating, dedupe, revoke registrations on sign-out or access loss.
 
-**Edge case** A duplicate push-to-start and local start arrive for the same task.
+**Edge case** Android 13 or later denies notification permission, or the user starts monitoring the same task twice.
 
-**Dependencies** MOB-01, MOB-02, AI-03.
+**Dependencies** MOB-02, AI-03.
 
-**Success and acceptance** A stopped task ends status, and revoking access or signing out prevents further design status delivery. See AC-MOB-03.
+**Success and acceptance** Granting notification permission on Android 13 or later starts monitoring. Denial starts no monitor. A stopped task, access revocation or sign-out ends status delivery. See AC-MOB-03.
 
 ## OPS-01 Self-host lifecycle and runtime configuration
 

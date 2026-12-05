@@ -1,5 +1,10 @@
 # Development status
 
+## 5 December 2026 · M5 Android mobile scope
+
+- **MOB-01 #68** is deferred to the backlog. Apple client and Live Activities work are outside M5.
+- **MOB-03 #70** covers Android ongoing task notifications. API 28 emulator evidence covers queued status and removal after a task stops. The native HTTP fixture covers duplicate starts, access revocation and sign-out. Android 13+ notification permission denial and grant remain to be verified.
+
 ## 5 December 2026 · M5 desktop tabs and native save
 
 - **CLI-02 #55** adds a Tk desktop launcher with browser approval, account- and instance-scoped tab persistence, tab reordering, authorized browser handoff and a native save dialog for static frame previews. The CLI verifies the selected account before opening, exporting or ending its session.
