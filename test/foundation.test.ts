@@ -126,6 +126,7 @@ test('operator diagnostics keep canvas writes available during renderer failure 
 
   const heartbeat = join(spool, '.renderer-heartbeat')
   writeFileSync(heartbeat, '')
+  utimesSync(heartbeat, new Date(clock), new Date(clock))
   const healthy = await diagnostics(token)
   assert.equal(healthy.headers.get('cache-control'), 'no-store')
   const report = await healthy.json()
